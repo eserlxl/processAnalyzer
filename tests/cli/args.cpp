@@ -12,6 +12,9 @@
 #include <optional>
 #include <span>
 #include <csignal>
+#include <iostream>
+#include <sstream>
+#include <utility>
 
 // Define a test fixture to manage argument buffers and ensure thread-safety.
 class ArgsTestFixture : public ::testing::Test {
@@ -593,7 +596,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"user", "root", "--net-protocol", "tcp", "-s", "S"}, .refusedOption = {}},
         {.args = {"show", "--pid", "1", "--network"}, .refusedOption = {}},
         {.args = {"pid", "1", "--columns", "pid"}, .refusedOption = {}},
-        {.args = {"top", "-p", "1", "--ppid", "2", "--cmdline", "--watch", "--count", "5", "--mem", "-o", "json"}, .refusedOption = {}},
+        {.args = {"top", "-p", "1", "--ppid", "2", "--cmdline=--watch", "--count", "5", "--mem", "-o", "json"}, .refusedOption = {}},
         {.args = {"system", "--output", "json"}, .refusedOption = {}},
         {.args = {"summary", "--output", "json"}, .refusedOption = {}},
         {.args = {"signal", "--help"}, .refusedOption = {}},
@@ -1129,7 +1132,7 @@ TEST_F(ArgsTestFixture, MinThreadsInvalidValueReturnsNullopt) {
 }
 
 TEST_F(ArgsTestFixture, UidFilterIsSet) {
-    constexpr int kTestUid = 1000;
+    constexpr uint32_t kTestUid = 1000;
     auto argv = makeArgv({"processAnalyzer", "list", "--uid", "1000"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
     ASSERT_TRUE(parsed.has_value());
@@ -1728,4 +1731,167 @@ TEST_F(ArgsTestFixture, ParseAffinityCommandRejectsMissingPid) {
     std::optional<ParsedArguments> parsedArgs =
         parseCommandLine(static_cast<int>(argv.size()), argv);
     EXPECT_FALSE(parsedArgs.has_value());
+}
+
+class OptionValueTest : public ArgsTestFixture {
+protected:
+    void SetUp() override {
+        ArgsTestFixture::SetUp();
+        originalError = std::cerr.rdbuf(error.rdbuf());
+    }
+
+    void TearDown() override {
+        std::cerr.rdbuf(originalError);
+        ArgsTestFixture::TearDown();
+    }
+
+    std::optional<ParsedArguments> parse(std::vector<std::string> args) {
+        args.insert(args.begin(), "processAnalyzer");
+        const auto argv = makeArgv(args);
+        return parseCommandLine(static_cast<int>(argv.size()), argv);
+    }
+
+    void expectRejection(const std::vector<std::string>& args,
+                         std::initializer_list<std::string_view> diagnostics) {
+        SCOPED_TRACE(testing::PrintToString(args));
+        error.str("");
+        EXPECT_FALSE(parse(args));
+        const auto message = error.str();
+        for (const auto diagnostic : diagnostics) {
+            EXPECT_TRUE(message.contains(diagnostic)) << message;
+        }
+    }
+
+private:
+    std::ostringstream error;
+    std::streambuf* originalError = nullptr;
+};
+
+TEST_F(OptionValueTest, PreservesTracingStopAndValidatesOtherStates) {
+    for (const auto& [input, expected] : std::to_array<std::pair<const char*, char>>({
+             {"t", 't'}, {"T", 'T'}, {"r", 'R'}, {"x", 'X'}, {"i", 'I'},
+         })) {
+        SCOPED_TRACE(input);
+        const auto parsed = parse({"list", "--state", input});
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->stateFilter, expected);
+    }
+    expectRejection({"list", "--state", "A"}, {"Invalid state", "'A'"});
+}
+
+TEST_F(OptionValueTest, AcceptsUnsignedUidThroughKernelMaximum) {
+    for (const auto& [input, expected] : std::to_array<std::pair<const char*, uint32_t>>({
+             {"0", 0U}, {"3000000000", 3000000000U}, {" +4294967294 ", 4294967294U},
+         })) {
+        SCOPED_TRACE(input);
+        const auto parsed = parse({"list", "--uid", input});
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->uidFilter, expected);
+    }
+    for (const char* input : {"4294967295", "4294967296", "3000000000x", "-1"}) {
+        expectRejection({"list", "--uid", input}, {"Invalid UID", input});
+    }
+}
+
+TEST_F(OptionValueTest, RecognizedOptionsRequireAnExplicitTextValue) {
+    expectRejection({"list", "--name", "--user", "root"}, {"'--user'", "--name=VALUE"});
+    expectRejection({"list", "--name", "--brief"}, {"'--brief'", "--name=VALUE"});
+    expectRejection({"list", "--name", "--user=root"}, {"'--user=root'", "--name=VALUE"});
+    expectRejection({"list", "--cmdline-regex", "-o"}, {"'-o'", "--cmdline-regex=VALUE"});
+    expectRejection({"list", "-u", "--help"}, {"'--help'", "--user=VALUE"});
+    expectRejection({"name", "--brief"}, {"'--brief'", "list --name=VALUE"});
+    expectRejection({"user", "--name=worker"}, {"'--name=worker'", "list --user=VALUE"});
+
+    const auto literal = parse({
+        "list", "--name=--user", "--cmdline", "--config", "--exec-path", "--output json",
+        "--remote-addr=", "--name-regex=--brief",
+    });
+    ASSERT_TRUE(literal);
+    EXPECT_EQ(literal->name, "--user");
+    EXPECT_EQ(literal->cmdlineFilter, "--config");
+    EXPECT_EQ(literal->executablePathFilter, "--output json");
+    EXPECT_EQ(literal->networkRemoteAddrFilter, "");
+    EXPECT_EQ(literal->nameRegexPattern, "--brief");
+}
+
+TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
+    for (const auto& args : std::to_array<std::vector<std::string>>({
+             {"list", "-h"}, {"show", "--help"}, {"pid", "-h"}, {"name", "--help"},
+             {"user", "-h"}, {"system", "--help"}, {"top", "-h"}, {"summary", "--help"},
+             {"signal", "--help"}, {"signal", "1", "--help"}, {"renice", "1", "-h"},
+             {"affinity", "1", "--help"}, {"name", "worker", "-h"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(args));
+        const auto parsed = parse(args);
+        ASSERT_TRUE(parsed);
+        EXPECT_TRUE(parsed->showHelp);
+    }
+}
+
+TEST_F(OptionValueTest, RejectsUnknownNetworkProtocolAndListsValidNames) {
+    expectRejection({"list", "--net-protocol", "tpc"}, {"'tpc'", "TCP UDP TCP6 UDP6"});
+    const auto parsed = parse({"list", "--net-protocol=tCp6"});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->networkProtocol, "TCP6");
+}
+
+TEST_F(OptionValueTest, RejectsUnknownNetworkStateAndListsValidNames) {
+    expectRejection({"list", "--net-state", "LISTENING"}, {
+        "'LISTENING'",
+        "ESTABLISHED SYN_SENT SYN_RECV FIN_WAIT1 FIN_WAIT2 TIME_WAIT CLOSE CLOSE_WAIT LAST_ACK LISTEN CLOSING UNKNOWN UNCONN",
+    });
+    const auto parsed = parse({"list", "--net-state=uNcOnN"});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->networkState, "UNCONN");
+}
+
+TEST_F(OptionValueTest, ResolvesAdditionalSignalNames) {
+    const auto signals = std::to_array<std::pair<const char*, int>>({
+        {"URG", SIGURG}, {"SIGXCPU", SIGXCPU}, {"XFSZ", SIGXFSZ}, {"VTALRM", SIGVTALRM},
+        {"PROF", SIGPROF}, {"IO", SIGIO}, {"poll", SIGIO}, {"PWR", SIGPWR}, {"SYS", SIGSYS},
+#ifdef SIGSTKFLT
+        {"STKFLT", SIGSTKFLT},
+#endif
+    });
+    for (const auto& [input, expected] : signals) {
+        SCOPED_TRACE(input);
+        const auto parsed = parse({"signal", "1", input});
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->signalNumber, expected);
+    }
+}
+
+TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
+    const auto list = parse({"list", "--pid=1", "--network=443", "--field=pid"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(list->pid, 1);
+    EXPECT_EQ(list->networkPortFilter, 443);
+    EXPECT_EQ(list->singleField, "pid");
+
+    const auto show = parse({"show", "--pid=1", "--perf=50", "--network"});
+    ASSERT_TRUE(show);
+    EXPECT_EQ(show->perfDurationMs, 50);
+    EXPECT_TRUE(show->showNetworkConnections);
+
+    const auto system = parse({"system", "--watch=3"});
+    ASSERT_TRUE(system);
+    EXPECT_EQ(system->watchIntervalSeconds, 3);
+
+    expectRejection({"show", "--pid=1", "--network="}, {"Invalid port", "--network"});
+    expectRejection({"show", "--pid=1", "--perf=0"}, {"--perf", "'0'"});
+    expectRejection({"system", "--watch=abc"}, {"--watch", "'abc'"});
+    expectRejection({"list", "--brief=yes"}, {"--brief does not take a value"});
+    expectRejection({"list", "--help=yes"}, {"--help does not take a value"});
+    expectRejection({"list", "-u=root"}, {"Unknown option '-u=root'"});
+}
+
+TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {
+    constexpr int repeats = 100;
+    std::string cpus = "4095";
+    for (int i = 0; i < repeats; ++i) {
+        cpus += ",2-4,0-3";
+    }
+    const auto parsed = parse({"affinity", "1", cpus});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->affinityCpus, (std::vector<int>{0, 1, 2, 3, 4, 4095}));
 }

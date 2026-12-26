@@ -4,6 +4,7 @@
 #ifndef CLI_ARGS_H
 #define CLI_ARGS_H
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <optional>
@@ -40,7 +41,7 @@ struct ParsedArguments {
     std::optional<long long> maxRssKb;        // Maximum resident memory in KB (--max-rss).
     std::optional<long> minThreads;           // Minimum thread count (--min-threads).
     std::optional<long> maxThreads;           // Maximum thread count (--max-threads).
-    std::optional<int> uidFilter;             // Filter by numeric UID (--uid).
+    std::optional<uint32_t> uidFilter;        // Filter by numeric UID (--uid).
     std::optional<std::string> cmdlineFilter; // Filter by cmdline substring (--cmdline).
     std::optional<std::string> nameRegexPattern;    // Filter by name regex (--name-regex).
     std::optional<std::string> cmdlineRegexPattern; // Filter by cmdline regex (--cmdline-regex).

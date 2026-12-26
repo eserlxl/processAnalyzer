@@ -38,8 +38,12 @@ int runSignal(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                   << result.error().message() << "\n";
         return 1;
     }
-    std::cout << "Sent signal " << *args.signalNumber
-              << " to process " << *args.pid << ".\n";
+    if (*args.signalNumber == 0) {
+        std::cout << "Process " << *args.pid << " exists and can be signaled.\n";
+    } else {
+        std::cout << "Sent signal " << *args.signalNumber
+                  << " to process " << *args.pid << ".\n";
+    }
     return 0;
 }
 

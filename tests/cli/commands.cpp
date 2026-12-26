@@ -7,9 +7,13 @@
 #include "cli/commands.h"
 #include "utils/testing_framework.h"
 
+#include <array>
+#include <cerrno>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 
@@ -115,6 +119,31 @@ TEST_F(CliCommandsTest, ListFiltersByPid) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[\n  {\n    \"pid\": 200,\n    \"name\": \"worker\"\n  }\n]\n");
+}
+
+TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
+    MockProc::ProcStatData stat;
+    stat.pid = parentPid;
+    stat.comm = "parent";
+    stat.state = 'T';
+    mockProc.createStat(parentPid, stat);
+    stat.pid = workerPid;
+    stat.comm = "worker";
+    stat.state = 't';
+    mockProc.createStat(workerPid, stat);
+
+    std::string program = "processAnalyzer";
+    std::string command = "list";
+    std::string filter = "--state";
+    std::string state = "t";
+    const std::array argv{program.data(), command.data(), filter.data(), state.data()};
+    const auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
+    ASSERT_TRUE(parsed);
+    args = *parsed;
+    args.singleField = "pid";
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "200\n");
 }
 
 TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
@@ -250,6 +279,28 @@ TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {
     EXPECT_EQ(runCommand(args, analyzer), 1);
     EXPECT_EQ(err.str(), "Error: Unknown command 'unknown'.\n");
     EXPECT_TRUE(out.str().starts_with("Usage: processAnalyzer"));
+}
+
+TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
+    const auto child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::_exit(0);
+    }
+
+    const auto pid = std::to_string(child);
+    mockProc.createDirectoryAt(pid);
+    args.command = "signal";
+    args.pid = child;
+    args.signalNumber = 0;
+    expectSuccess();
+
+    pid_t waited = 0;
+    do {
+        waited = ::waitpid(child, nullptr, 0);
+    } while (waited < 0 && errno == EINTR);
+    EXPECT_EQ(waited, child);
+    EXPECT_EQ(out.str(), "Process " + pid + " exists and can be signaled.\n");
 }
 
 } // namespace

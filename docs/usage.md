@@ -41,6 +41,7 @@ processAnalyzer [command] [options]
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
 The CLI reports unsupported options and conflicting combinations on standard error and exits with status 1.
+Use `--help` or `-h` after a command to display help.
 
 **Common Commands:**
 
@@ -183,6 +184,7 @@ targeting a process you do not own).
 Send a signal to a process by PID. The signal may be a number or a name, with an
 optional `SIG` prefix (case-insensitive). Both the PID and the signal are
 required — there is no implicit default — so a signal is never sent by accident.
+A successful signal 0 probe reports that the process exists and can be signaled.
 
 ```bash
 ./processAnalyzer signal 4242 TERM     # graceful termination
@@ -216,6 +218,10 @@ affinity with `show --pid <PID> --affinity`.
 
 ## ⚙️ Options Reference
 
+A long option can also take its value as `--option=VALUE`.
+Use that form when a text filter value matches an option name, as in
+`list --name=--user`.
+
 ### Filtering Options
 
 Apply these options with `list`, `name`, or `user` to narrow down results. The six
@@ -228,8 +234,8 @@ those three commands.
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
 | `--name <name>` | Filter by process name (case-insensitive substring). | `--name nginx` |
 | `--user <user>` | Filter by username. | `--user root` |
-| `--uid <N>` | Filter by numeric User ID (non-negative integer). | `--uid 1000` |
-| `--state <char>` | Filter by process state (e.g., 'R', 'S', 'Z'). | `--state Z` |
+| `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
+| `--state <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline --config` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--name-regex <pattern>` | Filter by process name using a regular expression. | `--name-regex '^(fire\|chrom)'` |
@@ -248,7 +254,7 @@ those three commands.
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. | `--remote-addr-regex '^192\.168\.'` |
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
-| `--net-state <state>` | Filter by connection state (case-insensitive: LISTEN, ESTABLISHED, …). | `--net-state listen` |
+| `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
 ### Sorting Options
 
