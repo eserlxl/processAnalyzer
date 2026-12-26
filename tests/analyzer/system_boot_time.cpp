@@ -42,6 +42,16 @@ TEST_F(GetSystemBootTimeTest, ParsesBootTimeFromStatFile) {
     EXPECT_EQ(result.value(), kBootTime);
 }
 
+TEST_F(GetSystemBootTimeTest, ParsesBootTimeFromSingleRecordMockSystemStat) {
+    MockProc::SystemStatData data;
+    data.btime = static_cast<unsigned long long>(kBootTime);
+    mockProc->createSystemStat(data);
+
+    auto result = analyzer.getSystemBootTimeUnix();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value(), kBootTime);
+}
+
 TEST_F(GetSystemBootTimeTest, MissingStatFileReturnsError) {
     auto result = analyzer.getSystemBootTimeUnix();
     EXPECT_FALSE(result.has_value());

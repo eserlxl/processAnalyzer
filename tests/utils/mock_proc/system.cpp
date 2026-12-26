@@ -282,8 +282,9 @@ TEST_F(MockProcTest, CreateSystemStatEmptyPerCpu) {
     if (content) {
         std::string expectedContent =
             "cpu  0 0 0 0 0 0 0 0 0 0\n"
-            "processes 0\n"
-            "ctxt 0\n";
+            "ctxt 0\n"
+            "btime 0\n"
+            "processes 0\n";
         EXPECT_EQ(*content, expectedContent);
     } else {
         FAIL() << "Expected to read file content.";
@@ -330,8 +331,9 @@ TEST_F(MockProcTest, SystemStatDataZeroValues) {
     if (content) {
         std::string expectedContent = 
             "cpu  0 0 0 0 0 0 0 0 0 0\n"
-            "processes 0\n"
-            "ctxt 0\n";
+            "ctxt 0\n"
+            "btime 0\n"
+            "processes 0\n";
         EXPECT_EQ(*content, expectedContent);
     } else {
         FAIL() << "Expected to read file content.";
@@ -354,7 +356,7 @@ TEST_F(MockProcTest, NetDevStatsZeroValues) {
         std::string expected = 
             "Inter-|   Receive                                                |  Transmit\n"
             " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
-            "   eth0:        0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n";
+            "  eth0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n";
         EXPECT_EQ(*content, expected);
     } else {
         FAIL() << "Expected to read file content.";
@@ -427,8 +429,9 @@ TEST_F(MockProcTest, SystemStatDataDefaultValues) {
     if (content) {
         std::string expectedContent = 
             "cpu  " + std::to_string(userDefault) + " 0 0 0 0 0 0 0 0 0\n" // user set, others default 0
-            "processes 0\n"
-            "ctxt 0\n";
+            "ctxt 0\n"
+            "btime 0\n"
+            "processes 0\n";
         EXPECT_EQ(*content, expectedContent);
     } else {
         FAIL() << "Expected to read file content.";
@@ -452,7 +455,7 @@ TEST_F(MockProcTest, NetDevStatsDefaultValues) {
         std::string expected = 
             "Inter-|   Receive                                                |  Transmit\n"
             " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
-            "   default_eth0:    100       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n";
+            "default_eth0:     100       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n";
         EXPECT_EQ(*content, expected);
     } else {
         FAIL() << "Expected to read file content.";

@@ -81,3 +81,42 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {
     // Expect analyzerParsingError because it's empty
     EXPECT_EQ(statsResult.error().value(), static_cast<int>(utils::UtilsError::analyzerParsingError)); 
 }
+
+TEST_F(GetNetworkInterfaceStatsTest, ParsesWideCountersGeneratedByMockProc) {
+    constexpr unsigned long long wideRxBytes = 1234567890ULL;
+    constexpr unsigned long long wideRxPackets = 9876543210ULL;
+    constexpr unsigned long long wideRxErrs = 123456ULL;
+    constexpr unsigned long long wideRxDrop = 654321ULL;
+    constexpr unsigned long long wideTxBytes = 1122334455ULL;
+    constexpr unsigned long long wideTxPackets = 5544332211ULL;
+    constexpr unsigned long long wideTxErrs = 77777ULL;
+    constexpr unsigned long long wideTxDrop = 88888ULL;
+
+    MockProc::NetDevStats wide;
+    wide.interface = "enp0s31f6";
+    wide.rx_bytes = wideRxBytes;
+    wide.rx_packets = wideRxPackets;
+    wide.rx_errs = wideRxErrs;
+    wide.rx_drop = wideRxDrop;
+    wide.tx_bytes = wideTxBytes;
+    wide.tx_packets = wideTxPackets;
+    wide.tx_errs = wideTxErrs;
+    wide.tx_drop = wideTxDrop;
+
+    mockProc->createNetDev({wide});
+
+    auto statsResult = analyzer.getNetworkInterfaceStats();
+    ASSERT_TRUE(statsResult.has_value());
+    ASSERT_EQ(statsResult.value().size(), 1U);
+
+    const auto& dev = statsResult.value()[0];
+    EXPECT_EQ(dev.interfaceName, "enp0s31f6");
+    EXPECT_EQ(dev.rxBytes, wideRxBytes);
+    EXPECT_EQ(dev.rxPackets, wideRxPackets);
+    EXPECT_EQ(dev.rxErrors, wideRxErrs);
+    EXPECT_EQ(dev.rxDropped, wideRxDrop);
+    EXPECT_EQ(dev.txBytes, wideTxBytes);
+    EXPECT_EQ(dev.txPackets, wideTxPackets);
+    EXPECT_EQ(dev.txErrors, wideTxErrs);
+    EXPECT_EQ(dev.txDropped, wideTxDrop);
+}

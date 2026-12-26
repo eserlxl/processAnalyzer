@@ -90,3 +90,23 @@ TEST_F(GetProcessMemoryMapsTest, MissingMapsFileReturnsError) {
     auto result = analyzer.getProcessMemoryMaps(kNoMapsPid);
     EXPECT_FALSE(result.has_value());
 }
+
+TEST_F(GetProcessMemoryMapsTest, EscapedNewlineInMappedPathStaysSingleEntry) {
+    constexpr int newlineMapPid = 7002;
+    mockProc->buildProcess(newlineMapPid).withName("nlmap").withParent(1).create();
+
+    MockProc::ProcMapEntry entry;
+    entry.addressRange = "7f0000000000-7f0000010000";
+    entry.perms = "r-xp";
+    entry.offset = kOffset;
+    entry.dev = "08:01";
+    entry.inode = kInode;
+    entry.pathname = "/tmp/real\n7f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake";
+    mockProc->createMaps(newlineMapPid, {entry});
+
+    auto result = analyzer.getProcessMemoryMaps(newlineMapPid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result.value().size(), 1U);
+    EXPECT_EQ(result.value()[0].pathname,
+              "/tmp/real\\0127f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake");
+}

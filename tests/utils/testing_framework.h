@@ -155,6 +155,7 @@ public:
     struct AddProcessOptions {
         std::string name;
         std::vector<std::string> cmdlineArgs;
+        bool hasExplicitCmdline = false;
         fs::path exePath;
         fs::path cwdPath;
         fs::path rootPath;

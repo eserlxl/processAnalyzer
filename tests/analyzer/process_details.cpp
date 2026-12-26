@@ -216,3 +216,66 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesCommWithParentheses) {
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value().name, "weird)proc");
 }
+
+TEST_F(ProcessDetailsTest, GetProcessDetailsParsesNonzeroStatFlags) {
+    constexpr int flaggedPid = 4403;
+    constexpr unsigned int statFlags = 42U;
+    constexpr unsigned long statUtime = 300UL;
+    constexpr unsigned long statStime = 120UL;
+
+    MockProc::ProcStatData stat;
+    stat.flags = statFlags;
+    stat.utime = statUtime;
+    stat.stime = statStime;
+
+    mockProc->buildProcess(flaggedPid)
+        .withName("flagged")
+        .withParent(kInitPpid)
+        .withStat(stat)
+        .create();
+
+    auto result = analyzer.getProcessDetails(flaggedPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().ppid, kInitPpid);
+    EXPECT_EQ(result.value().cpuUserTimeTicks, static_cast<long long>(statUtime));
+    EXPECT_EQ(result.value().cpuKernelTimeTicks, static_cast<long long>(statStime));
+}
+
+TEST_F(ProcessDetailsTest, GetProcessDetailsAllowsEmptyCmdlineFromBuilder) {
+    constexpr int kworkerPid = 4404;
+    mockProc->buildProcess(kworkerPid)
+        .withName("kworker")
+        .withParent(0)
+        .withCmdline({})
+        .create();
+
+    auto result = analyzer.getProcessDetails(kworkerPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().name, "kworker");
+    EXPECT_TRUE(result.value().cmdline.empty());
+}
+
+TEST_F(ProcessDetailsTest, GetProcessDetailsPreservesTrailingSpaceInCmdlineArgument) {
+    constexpr int spaceArgPid = 4405;
+    mockProc->buildProcess(spaceArgPid)
+        .withName("spacearg")
+        .withParent(kInitPpid)
+        .withCmdline({"arg "})
+        .create();
+
+    auto result = analyzer.getProcessDetails(spaceArgPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().cmdline, "arg ");
+}
+
+TEST_F(ProcessDetailsTest, GetProcessDetailsDoesNotParseEscapedStatusNameAsFields) {
+    constexpr int escapedNamePid = 4406;
+    mockProc->buildProcess(escapedNamePid)
+        .withName("evil\\name\nVmRSS: 99999 kB")
+        .withParent(kInitPpid)
+        .create();
+
+    auto result = analyzer.getProcessDetails(escapedNamePid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().residentMemory, 0LL);
+}

@@ -67,6 +67,18 @@ TEST_F(GetProcessThreadsTest, EnumeratesMainAndAddedThread) {
     EXPECT_EQ(workerName, "worker");
 }
 
+TEST_F(GetProcessThreadsTest, WorkerThreadsAreNotPidsAndLeaderStatSurvives) {
+    auto pidsResult = analyzer.getPids();
+    ASSERT_TRUE(pidsResult.has_value());
+    EXPECT_EQ(pidsResult.value(), (std::vector<int>{kPid}));
+
+    auto detailsResult = analyzer.getProcessDetails(kPid);
+    ASSERT_TRUE(detailsResult.has_value());
+    EXPECT_EQ(detailsResult.value().pid, kPid);
+    EXPECT_EQ(detailsResult.value().ppid, 1);
+    EXPECT_EQ(detailsResult.value().name, "main");
+}
+
 class GetOpenFilesTest : public ::testing::Test {
 protected:
     ProcessAnalyzer analyzer;

@@ -205,17 +205,26 @@ TEST_F(MockProcTest, CreateIo) {
 }
 
 TEST_F(MockProcTest, ProcStatDataToString) {
+    constexpr unsigned int testFlags = 42U;
+    constexpr unsigned long testWchan = 48879UL;
+    constexpr size_t flagsIndex = 8;
+    constexpr size_t wchanIndex = 34;
+
     MockProc::ProcStatData data;
     data.pid = pid123;
     data.comm = "test_proc";
     data.state = 'S';
     data.ppid = 1;
+    data.flags = testFlags;
     data.utime = utime100;
     data.stime = stime50;
     data.vsize = vsize;
     data.rss = rss1000;
+    data.wchan = testWchan;
 
     std::string statContent = data.toString();
+    ASSERT_FALSE(statContent.empty());
+    EXPECT_EQ(statContent.back(), '\n');
     
     std::vector<std::string> parts;
     std::stringstream ss(statContent);
@@ -229,10 +238,12 @@ TEST_F(MockProcTest, ProcStatDataToString) {
     ASSERT_EQ(parts[1], "(" + data.comm + ")");
     ASSERT_EQ(parts[2][0], data.state);
     ASSERT_EQ(std::stoi(parts[3]), data.ppid);
+    ASSERT_EQ(parts[flagsIndex], "42");
     ASSERT_EQ(std::stoul(parts[13]), data.utime);
     ASSERT_EQ(std::stoul(parts[14]), data.stime);
     ASSERT_EQ(std::stoul(parts[22]), data.vsize);
     ASSERT_EQ(std::stol(parts[23]), data.rss);
+    ASSERT_EQ(parts[wchanIndex], "48879");
 }
 
 TEST_F(MockProcTest, CreateStat) {
@@ -270,7 +281,7 @@ TEST_F(MockProcTest, AddProcessMinimal) {
     ASSERT_TRUE(fs::exists(pidPath / "status"));
     auto statusContent = readFileContent(pidPath / "status");
     if (statusContent) {
-        EXPECT_TRUE(statusContent.value().find("Name: min_proc") != std::string::npos);
+        EXPECT_TRUE(statusContent.value().find("Name:\tmin_proc") != std::string::npos);
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -304,6 +315,7 @@ TEST_F(MockProcTest, AddProcessWithCmdline) {
 }
 
 TEST_F(MockProcTest, AddProcessWithCmdlineFallbackToName) {
+    using namespace std::string_literals;
     const int testPid = 202;
     MockProc::AddProcessOptions options;
     options.name = "cmd_fallback";
@@ -313,6 +325,7 @@ TEST_F(MockProcTest, AddProcessWithCmdlineFallbackToName) {
     fs::path pidPath = mockRootPath / std::to_string(testPid);
     ASSERT_TRUE(fs::is_directory(pidPath));
     ASSERT_TRUE(fs::exists(pidPath / "cmdline"));
+    EXPECT_EQ(readFileContent(pidPath / "cmdline"), std::optional<std::string>("cmd_fallback\0"s));
     ASSERT_EQ(readNullSeparatedStrings(pidPath / "cmdline"), std::vector<std::string>{"cmd_fallback"});
 }
 
@@ -549,7 +562,9 @@ TEST_F(MockProcTest, AddThread) {
     const int parentPid = 400;
     const int threadId = 401;
     
-    mockProc->buildProcess(parentPid).withName("parent").create();
+    mockProc->buildProcess(parentPid).withName("parent").withParent(1).create();
+    const auto leaderStatBefore = readFileContent(mockRootPath / std::to_string(parentPid) / "stat");
+    ASSERT_TRUE(leaderStatBefore.has_value());
     
     MockProc::AddThreadOptions options;
     options.name = "child_thread";
@@ -561,18 +576,20 @@ TEST_F(MockProcTest, AddThread) {
     fs::path threadPath = mockRootPath / std::to_string(threadId);
     fs::path taskPath = mockRootPath / std::to_string(parentPid) / "task" / std::to_string(threadId);
     
-    ASSERT_TRUE(fs::exists(threadPath));
+    ASSERT_FALSE(fs::exists(threadPath));
     ASSERT_TRUE(fs::exists(taskPath));
+    EXPECT_EQ(readFileContent(mockRootPath / std::to_string(parentPid) / "stat"), leaderStatBefore);
     
-    auto statContent = readFileContent(threadPath / "stat");
+    auto statContent = readFileContent(taskPath / "stat");
     if (statContent) {
-        EXPECT_TRUE(statContent.value().find("(child_thread)") != std::string::npos);
-        EXPECT_TRUE(statContent.value().find(std::to_string(threadId)) != std::string::npos);
+        EXPECT_TRUE(statContent.value().contains("(child_thread)"));
+        EXPECT_TRUE(statContent.value().contains(std::to_string(threadId)));
+        EXPECT_EQ(statContent.value().back(), '\n');
     } else {
         FAIL() << "Expected to read file content.";
     }
     
-    ASSERT_TRUE(fs::is_symlink(threadPath / "exe"));
-    fs::path symlinkTarget = fs::read_symlink(threadPath / "exe");
-    EXPECT_EQ(symlinkTarget.string(), "../" + std::to_string(parentPid) + "/exe");
+    ASSERT_TRUE(fs::is_symlink(taskPath / "exe"));
+    fs::path symlinkTarget = fs::read_symlink(taskPath / "exe");
+    EXPECT_EQ(symlinkTarget.string(), "../../exe");
 }

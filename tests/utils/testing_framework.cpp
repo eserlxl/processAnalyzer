@@ -154,30 +154,62 @@ std::string currentTestLabel(const std::string& fallback) {
     return fallback;
 }
 
+std::string escapeStatusName(const std::string& name) {
+    std::string escaped;
+    escaped.reserve(name.size());
+    for (char ch : name) {
+        if (ch == '\\') {
+            escaped += "\\\\";
+        } else if (ch == '\n') {
+            escaped += "\\n";
+        } else {
+            escaped.push_back(ch);
+        }
+    }
+    return escaped;
+}
+
+std::string escapeMapPath(const std::string& path) {
+    std::string escaped;
+    escaped.reserve(path.size());
+    for (char ch : path) {
+        if (ch == '\n') {
+            escaped += "\\012";
+        } else {
+            escaped.push_back(ch);
+        }
+    }
+    return escaped;
+}
+
+void appendSystemStatMetadata(std::ostringstream& ss, const MockProc::SystemStatData& data) {
+    ss << "ctxt " << data.ctxt << '\n'
+       << "btime " << data.btime << '\n'
+       << "processes " << data.processes << '\n';
+}
+
 } // namespace
 
-constexpr int flagsWidth = 16;
 constexpr int addressPartWidth = 16;
-constexpr int procStatPrecision = 6;
 
-// Constants for /proc/net/dev formatting
-constexpr int netDevInterfaceWidth = 7;
+// Column widths matching Linux net/core/net-procfs.c dev_seq_printf_stats.
+constexpr int netDevInterfaceWidth = 6;
 constexpr int netDevRxBytesWidth = 7;
-constexpr int netDevRxPacketsWidth = 8;
-constexpr int netDevRxErrsWidth = 5;
-constexpr int netDevRxDropWidth = 5;
-constexpr int netDevRxFifoWidth = 5;
-constexpr int netDevRxFrameWidth = 6;
-constexpr int netDevRxCompressedWidth = 11;
-constexpr int netDevRxMulticastWidth = 10;
-constexpr int netDevTxBytesWidth = 9;
-constexpr int netDevTxPacketsWidth = 8;
-constexpr int netDevTxErrsWidth = 5;
-constexpr int netDevTxDropWidth = 5;
-constexpr int netDevTxFifoWidth = 5;
-constexpr int netDevTxCollsWidth = 6;
-constexpr int netDevTxCarrierWidth = 8;
-constexpr int netDevTxCompressedWidth = 11;
+constexpr int netDevRxPacketsWidth = 7;
+constexpr int netDevRxErrsWidth = 4;
+constexpr int netDevRxDropWidth = 4;
+constexpr int netDevRxFifoWidth = 4;
+constexpr int netDevRxFrameWidth = 5;
+constexpr int netDevRxCompressedWidth = 10;
+constexpr int netDevRxMulticastWidth = 9;
+constexpr int netDevTxBytesWidth = 8;
+constexpr int netDevTxPacketsWidth = 7;
+constexpr int netDevTxErrsWidth = 4;
+constexpr int netDevTxDropWidth = 4;
+constexpr int netDevTxFifoWidth = 4;
+constexpr int netDevTxCollsWidth = 5;
+constexpr int netDevTxCarrierWidth = 7;
+constexpr int netDevTxCompressedWidth = 10;
 
 MockProc::MockProc(const std::string& basePath)
     : root(createUniqueTempDir(basePath, "mock_proc")) {
@@ -236,11 +268,9 @@ void MockProc::createSymlinkAt(const std::filesystem::path& relativeLinkPath, co
 
 void MockProc::createCmdline(int pid, const std::vector<std::string>& args) {
     std::string content;
-    for (size_t i = 0; i < args.size(); ++i) {
-        content += args[i];
-        if (i < args.size() - 1) {
-            content.push_back('\0');
-        }
+    for (const auto& arg : args) {
+        content += arg;
+        content.push_back('\0');
     }
     createProcFile(pid, "cmdline", content);
 }
@@ -248,20 +278,17 @@ void MockProc::createCmdline(int pid, const std::vector<std::string>& args) {
 void MockProc::createStatus(int pid, const std::map<std::string, std::string>& data) {
     std::string content;
     for (const auto& pair : data) {
-        content += pair.first + ": " + pair.second + '\n';
+        const std::string value = (pair.first == "Name") ? escapeStatusName(pair.second) : pair.second;
+        content += pair.first + ":\t" + value + '\n';
     }
     createProcFile(pid, "status", content);
 }
 
 void MockProc::createEnviron(int pid, const std::map<std::string, std::string>& envVars) {
     std::string content;
-    bool first = true;
     for (const auto& pair : envVars) {
-        if (!first) {
-            content.push_back('\0');
-        }
         content += pair.first + "=" + pair.second;
-        first = false;
+        content.push_back('\0');
     }
     createProcFile(pid, "environ", content);
 }
@@ -286,7 +313,7 @@ std::string MockProc::ProcMapEntry::toString() const {
        << dev << " "
        << std::dec << inode;
     if (!pathname.empty()) {
-        ss << " " << pathname.string();
+        ss << " " << escapeMapPath(pathname.string());
     }
     return ss.str();
 }
@@ -304,27 +331,22 @@ std::string MockProc::ProcIoStats::toString() const {
 }
 
 std::string MockProc::ProcStatData::toString() const {
-    std::stringstream ss;
+    std::ostringstream ss;
     ss << pid << " (" << comm << ") "
        << state << " "
        << ppid << " " << pgrp << " " << session << " " << tty_nr << " " << tpgid << " "
-       << std::hex << std::setfill('0') << std::setw(flagsWidth) << flags << " "
-       << std::dec << std::setfill('0')
+       << flags << " "
        << minflt << " " << cminflt << " " << majflt << " " << cmajflt << " "
        << utime << " " << stime << " "
        << cutime << " " << cstime << " "
        << priority << " " << nice << " "
        << num_threads << " "
-       // itrealvalue: The time the process was waiting for the CPU to become free (float).
-       // Formatting as fixed precision float for consistency.
-       << std::fixed << std::setprecision(procStatPrecision) << itrealvalue << " "
+       << itrealvalue << " "
        << starttime << " " << vsize << " " << rss << " " << rsslim << " "
        << startcode << " " << endcode << " " << startstack << " "
        << kstkesp << " " << kstkeip << " "
        << signal << " " << blocked << " " << sigignore << " " << sigcatch << " "
-       // wchan: The address of the kernel function in which the process is sleeping.
-       // Printing as hex, as it's typically a memory address. Empty if not sleeping.
-       << std::hex << std::setfill('0') << wchan << " " << std::dec << std::setfill('0')
+       << wchan << " "
        << nswap << " " << cnswap << " "
        << exit_signal << " " << processor << " "
        << rt_priority << " " << policy << " "
@@ -332,7 +354,7 @@ std::string MockProc::ProcStatData::toString() const {
        << guest_time << " " << cguest_time << " "
        << start_data << " " << end_data << " " << start_brk << " "
        << arg_start << " " << arg_end << " " << env_start << " " << env_end << " "
-       << std::dec << exit_code;
+       << exit_code << '\n';
     return ss.str();
 }
 
@@ -369,24 +391,24 @@ std::string MockProc::SystemStatData::toString() const {
 }
 
 std::string MockProc::NetDevStats::toString() const {
-    std::stringstream ss;
-    ss << "   " << std::left << std::setw(netDevInterfaceWidth) << (interface + ":") << std::right
-       << std::setw(netDevRxBytesWidth) << rx_bytes
-       << std::setw(netDevRxPacketsWidth) << rx_packets
-       << std::setw(netDevRxErrsWidth) << rx_errs
-       << std::setw(netDevRxDropWidth) << rx_drop
-       << std::setw(netDevRxFifoWidth) << fifo_rx // Use member for RX FIFO
-       << std::setw(netDevRxFrameWidth) << frame_rx // Use member for RX frame
-       << std::setw(netDevRxCompressedWidth) << compressed_rx // Use member for RX compressed
-       << std::setw(netDevRxMulticastWidth) << multicast_rx // Use member for RX multicast
-       << std::setw(netDevTxBytesWidth) << tx_bytes
-       << std::setw(netDevTxPacketsWidth) << tx_packets
-       << std::setw(netDevTxErrsWidth) << tx_errs
-       << std::setw(netDevTxDropWidth) << tx_drop
-       << std::setw(netDevTxFifoWidth) << fifo_tx // Use member for TX FIFO
-       << std::setw(netDevTxCollsWidth) << colls_tx // Use member for TX collisions
-       << std::setw(netDevTxCarrierWidth) << carrier_tx // Use member for TX carrier
-       << std::setw(netDevTxCompressedWidth) << compressed_tx; // Use member for TX compressed
+    std::ostringstream ss;
+    ss << std::right << std::setw(netDevInterfaceWidth) << interface << ':'
+       << ' ' << std::setw(netDevRxBytesWidth) << rx_bytes
+       << ' ' << std::setw(netDevRxPacketsWidth) << rx_packets
+       << ' ' << std::setw(netDevRxErrsWidth) << rx_errs
+       << ' ' << std::setw(netDevRxDropWidth) << rx_drop
+       << ' ' << std::setw(netDevRxFifoWidth) << fifo_rx
+       << ' ' << std::setw(netDevRxFrameWidth) << frame_rx
+       << ' ' << std::setw(netDevRxCompressedWidth) << compressed_rx
+       << ' ' << std::setw(netDevRxMulticastWidth) << multicast_rx
+       << ' ' << std::setw(netDevTxBytesWidth) << tx_bytes
+       << ' ' << std::setw(netDevTxPacketsWidth) << tx_packets
+       << ' ' << std::setw(netDevTxErrsWidth) << tx_errs
+       << ' ' << std::setw(netDevTxDropWidth) << tx_drop
+       << ' ' << std::setw(netDevTxFifoWidth) << fifo_tx
+       << ' ' << std::setw(netDevTxCollsWidth) << colls_tx
+       << ' ' << std::setw(netDevTxCarrierWidth) << carrier_tx
+       << ' ' << std::setw(netDevTxCompressedWidth) << compressed_tx;
     return ss.str();
 }
 
@@ -420,30 +442,23 @@ void MockProc::createCpuinfo(const std::vector<CpuinfoData>& cores) {
 }
 
 void MockProc::createSystemStat(const SystemStatData& data) {
-    std::stringstream ss;
-    ss << "cpu  " << data.toString() << "\n";
-    ss << "processes " << data.processes << "\n";
-    ss << "ctxt " << data.ctxt << "\n";
+    std::ostringstream ss;
+    ss << "cpu  " << data.toString() << '\n';
+    appendSystemStatMetadata(ss, data);
     createFileAt("stat", ss.str());
 }
 
 void MockProc::createSystemStat(const std::vector<SystemStatData>& perCpuData) {
-    std::stringstream ss;
-    if (!perCpuData.empty()) {
-        ss << "cpu  " << perCpuData[0].toString() << "\n";
-        for (size_t i = 1; i < perCpuData.size(); ++i) {
-            ss << "cpu" << (i - 1) << " " << perCpuData[i].toString() << "\n";
-        }
-        ss << "ctxt " << perCpuData[0].ctxt << "\n";
-        ss << "btime " << perCpuData[0].btime << "\n";
-        ss << "processes " << perCpuData[0].processes << "\n";
-    } else {
-        // Handle empty vector case by creating a default stat file
-        SystemStatData defaultData;
-        ss << "cpu  " << defaultData.toString() << "\n";
-        ss << "processes " << defaultData.processes << "\n";
-        ss << "ctxt " << defaultData.ctxt << "\n";
+    if (perCpuData.empty()) {
+        createSystemStat(SystemStatData{});
+        return;
     }
+    std::ostringstream ss;
+    ss << "cpu  " << perCpuData[0].toString() << '\n';
+    for (size_t i = 1; i < perCpuData.size(); ++i) {
+        ss << "cpu" << (i - 1) << ' ' << perCpuData[i].toString() << '\n';
+    }
+    appendSystemStatMetadata(ss, perCpuData[0]);
     createFileAt("stat", ss.str());
 }
 
@@ -472,9 +487,6 @@ void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& op
     const fs::path taskRelPath = fs::path(std::to_string(parentPid)) / "task" / std::to_string(threadId);
     createDirectoryAt(taskRelPath);
 
-    const fs::path threadRelPath = fs::path(std::to_string(threadId));
-    createDirectoryAt(threadRelPath);
-
     ProcStatData stat = options.statData;
     if (options.populateDefaultStat) {
         if (stat.pid == 0) stat.pid = threadId;
@@ -483,15 +495,10 @@ void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& op
         if (stat.state == '\0') stat.state = 'R';
     }
 
-    const std::string statContent = stat.toString();
-    createFileAt(taskRelPath / "stat", statContent);
-    createFileAt(threadRelPath / "stat", statContent);
+    createFileAt(taskRelPath / "stat", stat.toString());
 
     auto createLinkToParent = [&](const std::string& name) {
-        const fs::path target = fs::path("..") / std::to_string(parentPid) / name;
-        if (threadId != parentPid) {
-            createSymlinkAt(threadRelPath / name, target);
-        }
+        const fs::path target = fs::path("..") / ".." / name;
         createSymlinkAt(taskRelPath / name, target);
     };
 
@@ -503,31 +510,42 @@ void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& op
 
     if (!options.name.empty()) {
         createFileAt(taskRelPath / "comm", options.name + "\n");
-        createFileAt(threadRelPath / "comm", options.name + "\n");
     }
 }
 
 void MockProc::addProcess(int pid, const AddProcessOptions& options) {
     createDirectoryAt(std::to_string(pid));
 
+    const bool shouldCreateStat = (options.statData.pid != 0) || options.populateDefaultStat;
+    ProcStatData statToCreate = options.statData;
+    if (shouldCreateStat) {
+        if (options.populateDefaultStat) {
+            if (statToCreate.pid == 0) statToCreate.pid = pid;
+            if (statToCreate.comm.empty() && !options.name.empty()) statToCreate.comm = options.name;
+            if (statToCreate.ppid == 0) statToCreate.ppid = 1;
+            if (statToCreate.state == '\0') statToCreate.state = 'R';
+        }
+        if (options.ppid != -1) {
+            statToCreate.ppid = options.ppid;
+        }
+    }
+
     std::map<std::string, std::string> statusData;
     statusData["Name"] = options.name;
     statusData["Pid"] = std::to_string(pid);
-    if (options.ppid != -1) {
-        statusData["PPid"] = std::to_string(options.ppid);
-    } else if (options.statData.pid != 0 || options.populateDefaultStat) {
-        statusData["PPid"] = std::to_string(options.statData.ppid);
-    }
-    if (options.statData.pid != 0 || options.populateDefaultStat) {
-        statusData["State"] = std::string(1, options.statData.state);
+    if (shouldCreateStat) {
+        statusData["PPid"] = std::to_string(statToCreate.ppid);
+        statusData["State"] = std::string(1, statToCreate.state);
         statusData["Tgid"] = std::to_string(pid);
+    } else if (options.ppid != -1) {
+        statusData["PPid"] = std::to_string(options.ppid);
     }
     for (const auto& pair : options.statusExtra) {
         statusData[pair.first] = pair.second;
     }
     createStatus(pid, statusData);
 
-    if (!options.cmdlineArgs.empty()) {
+    if (options.hasExplicitCmdline || !options.cmdlineArgs.empty()) {
         createCmdline(pid, options.cmdlineArgs);
     } else if (!options.name.empty()) {
         createCmdline(pid, {options.name});
@@ -550,18 +568,7 @@ void MockProc::addProcess(int pid, const AddProcessOptions& options) {
         createIo(pid, options.ioStats);
     }
 
-    bool shouldCreateStat = (options.statData.pid != 0) || options.populateDefaultStat;
     if (shouldCreateStat) {
-        ProcStatData statToCreate = options.statData;
-        if (options.populateDefaultStat) {
-            if (statToCreate.pid == 0) statToCreate.pid = pid;
-            if (statToCreate.comm.empty() && !options.name.empty()) statToCreate.comm = options.name;
-            if (statToCreate.ppid == 0) statToCreate.ppid = 1; // Default PPID to 1 if not specified and populating defaults
-            if (statToCreate.state == '\0') statToCreate.state = 'R';
-        }
-        if (options.ppid != -1) {
-            statToCreate.ppid = options.ppid;
-        }
         createStat(pid, statToCreate);
     }
 
@@ -584,6 +591,7 @@ ProcessBuilder& ProcessBuilder::withName(const std::string& name) {
 }
 ProcessBuilder& ProcessBuilder::withCmdline(const std::vector<std::string>& args) {
     options_.cmdlineArgs = args;
+    options_.hasExplicitCmdline = true;
     return *this;
 }
 ProcessBuilder& ProcessBuilder::withParent(int ppid) {
