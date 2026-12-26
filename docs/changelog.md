@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Commands now reject previously ignored options, name them on standard error, and exit with status 1.
 - `summary` rejects filters. Its only option besides help is `--output json`.
 - `pid`, `signal`, `renice`, and `affinity` reject `--pid` and `-p`. Supply a positive PID as the first operand.
-- `signal`, `renice`, and `affinity` reject options other than help and refuse a proc tree from another PID namespace.
+- `signal`, `renice`, and `affinity` reject options other than help and refuse thread IDs other than the process ID. They also refuse a proc tree from another PID namespace.
 - `affinity` rejects CPU numbers above 1023 and prints the CPUs the kernel actually allowed.
 - `top` rejects listing options such as `--sort-by` and `--columns`.
 - `top` and `system` reject `--watch` with `--output json`.
@@ -20,27 +20,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--field` conflicts with `--columns` and `--output`.
 - `--columns` rejects repeated names and conflicts with tree and vertical output.
 - Text filters reject another option in place of a value. Use `--name=--user` to search for the literal text `--user`.
+- `name` rejects `--name`, and `user` rejects `--user` and `-u`.
+- `list`, `name`, and `user` require a port from 1 to 65535 with `--network`. Range errors for `--network`, `--watch`, and `--perf` name the option and the accepted values.
 - Connection filters reject unknown values for `--net-protocol` and `--net-state`.
+- `list`, `name`, `user`, `top`, and `summary` report an error and exit with status 1 if they cannot read the proc directory.
 - Empty listings produce `[]` in JSON, just the header in CSV, and no output with NDJSON or `--field`.
 - JSON and NDJSON replace invalid UTF-8 bytes with U+FFFD.
 - A one-column CSV quotes an empty field as `""`.
-- Human-readable reports escape control characters and invalid UTF-8 bytes in process text and paths.
-- Tables separate columns, keep numbers intact, and truncate text only between characters.
+- Human-readable reports escape control characters and invalid UTF-8 bytes in process text and paths. Each byte of a Unicode text direction control appears as `\xNN`.
+- Tables separate columns, keep numbers intact, and truncate text only between characters. The `uid` column is 10 characters wide and `system` uses 15 characters for interface names.
 - Tables and vertical reports label start times as UTC.
 - Unknown UIDs, start times, and elapsed times appear as `N/A` in text and `null` in JSON and NDJSON.
-- `show` and `pid` report failed sections on standard error, print the other sections, and exit with status 1 if any requested section fails.
+- `show` and `pid` report failed sections on standard error, print the other sections, and exit with status 1 if any requested section fails. A process that ended meanwhile gives `Process not found`.
 - `show --threads` includes thread state and CPU ticks.
 - `show --descendants` prints an indented tree.
 - `show --network` prints local and remote ports and widens the columns to fit IPv6 addresses.
 - UDP sockets show `ESTABLISHED` or `UNCONN`.
-- `top --io` puts processes with unreadable counters last and shows `N/A` in the table or `null` in JSON.
+- Sorted process lists put unknown values last in both directions for `uid`, `user`, `io-read`, and `io-write`. `top --io` also puts unreadable counters last and shows `N/A` in the table or `null` in JSON.
 - `system` names unreadable sections on standard error and exits with status 1 if all sections fail.
-- `top --watch` and `system --watch` clear only terminals and separate frames with a blank line when redirected.
-- Commands report failed output writes and exit with status 1, including during `--watch`.
+- `system` collects all sections before printing the report and samples rates in sequence when sampling threads cannot start.
+- `top --watch` and `system --watch` clear the terminal after sampling, just before printing the next report, and separate reports with a blank line when redirected.
+- Commands report failed output writes and exit with status 1, including for `--help` and during `--watch`. A closed pipe can end the command with `SIGPIPE` before it reports the error.
 - `signal` reports that the process exists and can be signaled after a successful signal 0 probe.
 - `renice` and `affinity` identify the main thread as the target.
 - The default preset builds in Release mode and requires CMake 3.21 or newer.
-- `cmake --install` installs only the executable.
+- The top-level build installs only the executable. Projects using `add_subdirectory()` get only the library targets.
 - The license changed from GPL-3.0-only to GPL-3.0-or-later.
 
 ### Removed
@@ -58,26 +62,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `list`, `name`, `user`, and `top` apply `--pid` together with the other filters.
+- `list`, `name`, `user`, and `top` apply `--pid` together with the other filters. A thread ID other than the process ID matches no process and is refused by `show` and `pid`. `top --mem --pid <pid>` reads only the requested process record.
 - `name` and `--name` ignore ASCII case.
-- Regular expressions without back-references avoid excessive backtracking on long inputs.
+- Regular expression filters honor anchors in lookaheads. Patterns without back-references avoid excessive backtracking on long inputs.
 - `--state t` selects tracing stops.
 - `--uid` accepts values through 4294967294 and skips processes with an unknown owner.
-- `list`, `name`, and `user` keep equal sort keys in PID order and compare start times in clock ticks.
+- `list`, `name`, `user`, and `top` keep equal sort keys in PID order. Start time sorts compare clock ticks.
 - `--output tree` preserves the requested order among roots and siblings.
 - A process record no longer mixes data from processes that reuse a PID.
-- Process titles keep trailing spaces.
+- Process titles keep trailing spaces. Command lines drop all trailing NUL bytes, including the separator for an empty final argument.
 - The `nice` column and vertical reports show the nice value. Priority filters and sorting still use kernel priority.
 - `show` and `pid` include all requested sections with `--output vertical`.
-- `show --network` and connection filters match sockets by inode in each process's network namespace and skip malformed rows.
-- `top` and `show --perf` measure elapsed time per process, discard samples from reused PIDs, and count falling counters as zero.
+- `show --network` and connection filters match sockets by inode in each process's network namespace and skip malformed rows. Filters count sockets only for the process whose record was read.
+- `top` and `show --perf` time CPU and disk I/O samples between their own pairs of reads, discard samples from reused PIDs, and count falling counters as zero.
 - `show --perf` samples CPU and disk I/O in one wait and shows `N/A` when I/O is unavailable.
-- `system` lists overlay and FUSE mounts with capacity, decodes escaped paths, and lists each mount point once.
+- `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once.
 - `system` measures rates over elapsed time, matches CPUs by number, skips missing devices, and treats counter resets as zero.
-- `signal` uses a PID file descriptor when available to avoid signaling a replacement process.
-- Clang builds work with libstdc++ 14. Warnings count as errors only in project code.
-- Builds without tests skip GoogleTest. Test builds use an installed copy when available.
-- Coverage builds instrument both libraries.
+- `signal` uses a PID file descriptor and falls back to signaling by PID only if `pidfd_open` returns `ENOSYS` or `EPERM`.
+- Clang builds work with libstdc++ 14. The top-level build treats warnings as errors only in project code and honors a supplied `CMAKE_CXX_CLANG_TIDY`.
+- Builds without tests skip GoogleTest. Test builds accept an installed GoogleTest package only if it declares a compatible version of 1.14 or newer.
+- Coverage builds instrument both libraries. Clang coverage uses a matching `llvm-cov` when available.
 
 ### Added
 
@@ -104,21 +108,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `utils/path.h` no longer declares `createSymlink()`, `readSymlink()`, or `isSymlink()`. Include `utils/filesystem_operations.h` for the first two and `utils/filesystem_attributes.h` for `isSymlink()`.
 - `ProcessInfo` separates `nice` from `priority` and adds `uidKnown`, `ioAvailable`, and `startTimeKnown`. `ProcessDiskIoUsage` also has `ioAvailable`.
 - [`getProcessUsage()`](api-reference.md#process-performance-metrics) returns `ProcessUsage` records for several PIDs in one wait. `ProcessUsageMode` selects CPU, disk I/O, or both.
-- `ProcessFilter::pidFilter` limits `queryProcesses()` and `streamQueryProcesses()` to a single PID.
+- `ProcessFilter::pidFilter` limits `queryProcesses()` and `streamQueryProcesses()` to a single PID. A thread ID other than the process ID yields no matches.
 - `streamQueryProcesses()` takes its filter by value so a saved generator can outlive the original filter.
-- `getPids()` and `getProcessThreads()` return results in ID order and report directory access errors.
+- `getPids()` returns PIDs in order. It reports an unreadable proc directory with `fileNotFound` for a missing directory, `analyzerPermissionDenied` for denied access, or the original system code for other errors.
+- `getProcessThreads()` returns threads in ID order, skips threads that exit before their record is read, and fails on other read errors or invalid counter fields. If no threads remain, it returns `analyzerProcessNotFound`.
+- `queryProcesses()`, `snapshot()`, and process usage scans stop and return the system error when a process read runs out of file descriptors or memory.
 - `getParentProcess()` recognizes PID 1 as a parent. `getAllDescendantProcesses()` returns descendants once each, level by level.
 - `getNetworkConnections()` reports socket table and descriptor read errors. Connection filters skip unreadable processes.
-- `getProcessOpenFileDetails()` identifies deleted files by their open descriptors.
-- `getProcessEnvironment()` returns a vector of `KEY=VALUE` strings.
-- Process control uses `sendSignal()`, `setProcessPriority()`, and `setProcessCpuAffinity()`.
+- `getProcessOpenFileDetails()` classifies deleted regular files as `file` and sockets opened with `O_PATH` as `socket`. It skips descriptors that are gone when checked and omits its own directory handle when listing the calling process.
+- `getProcessEnvironment()` returns a vector of `KEY=VALUE` strings, empty for zombies.
+- `getProcessDetails()`, `sendSignal()`, `setProcessPriority()`, and `setProcessCpuAffinity()` return `analyzerProcessNotFound` for thread IDs other than the process ID. Control operations that fail with `EINVAL` return `invalidArgument`.
+- `getSystemMemoryInfo()` returns `analyzerParsingError` if `MemTotal` is missing or zero.
+- `getSystemDiskIoStats()` and `getNetworkInterfaceStats()` return `analyzerParsingError` on a malformed counter row.
 - The CLI library exposes `runCommand()`, `compileFilterRegex()`, and `escapeForTerminal()`. `ParsedArguments::uidFilter` now holds an optional unsigned 32-bit UID.
 - Utilities add `readTextFileAt()`, `hasEmbeddedNul()`, and `ScopedFd`.
 - `traverseDirectory()` handles dangling links and avoids cycles. `TraversalControl` now uses an 8-bit underlying type.
-- `moveFile()` preserves the destination if a copy across filesystems fails.
+- `moveFile()` refuses to move anything onto itself or onto another name of the same file, and a symbolic link onto its target. It can replace a symbolic link with its target file. A failed copy across filesystems preserves the destination. A detected change to the source file during the copy returns `std::errc::device_or_resource_busy`.
+- `copyFile()`, `moveFile()`, and `createSymlink()` reject an empty destination, a trailing slash, or a final `.` or `..`, including when renaming directories.
+- `remove()` refuses `/` and paths ending in `.` or `..`. A trailing slash is valid only for directories and symbolic links. Removing a link with a trailing slash leaves its target intact.
+- Path utilities that return `Result<T>` reject embedded NUL bytes with `invalidArgument`.
+- `isFile()`, `isDirectory()`, and `isSymlink()` return `false` for a path below a regular file.
+- `makeRelative()` treats paths with a leading `./` the same as paths without it, even when the paths do not exist.
 - `createTemporaryFile()` and `createTemporaryDirectory()` create private entries and reject slashes and NUL bytes in name parts.
 - `executeCommand()` captures output without temporary files.
-- Utility errors in `Result<T>` (`std::expected`) compare equal to their `std::errc` equivalents.
+- `formatTimestamp()` rounds fractional seconds before 1970 down to the preceding whole second.
+- Utility errors in `Result<T>` compare equal to their `std::errc` equivalents when one exists. `analyzerSystemError`, `commandExecutionError`, `commandFailed`, and `processSpawnFailure` keep their own error conditions.
 
 ## [0.1.0] - 2026-02-08
 
