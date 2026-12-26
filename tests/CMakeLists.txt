@@ -21,3 +21,18 @@ set_target_properties(ProcessAnalyzerTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "
 
 include(GoogleTest)
 gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)
+
+add_test(NAME Program.HelpSucceeds
+    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
+        -Darguments=--help -Dexpected_status=0 "-Dexpected_output=^Usage: processAnalyzer"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+add_test(NAME Program.UnknownCommandFails
+    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
+        -Darguments=unknown-command -Dexpected_status=1
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+add_test(NAME Program.FailedCommandFails
+    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
+        "-Darguments=pid;2147483647" -Dexpected_status=1
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+set_tests_properties(Program.HelpSucceeds Program.UnknownCommandFails Program.FailedCommandFails
+    PROPERTIES TIMEOUT 120)

@@ -67,7 +67,7 @@ To verify the build, run the unit tests. Tests are built automatically unless `-
     The project builds a single test executable at `build/tests/ProcessAnalyzerTests`. Running it directly is useful for debugging or filtering tests with GoogleTest flags.
 
     ```bash
-    # Run all tests directly
+    # Run all unit tests
     ./build/tests/ProcessAnalyzerTests
 
     # List available test suites and cases

@@ -2,6 +2,8 @@
 
 The project uses **GoogleTest** for unit testing. Tests are automatically discovered and built when you follow the standard build instructions.
 
+CTest also runs `processAnalyzer` to check that `--help` prints usage and exits with status 0, while an unknown command and a lookup for a nonexistent PID both exit with status 1.
+
 ## Running the Test Suite
 
 After building the project, you can run tests in two ways:
@@ -16,7 +18,7 @@ After building the project, you can run tests in two ways:
     This method allows for more granular control, such as running specific test cases or using GoogleTest flags. The single test executable is located at `build/tests/ProcessAnalyzerTests`.
 
     ```bash
-    # Run all tests directly
+    # Run all unit tests
     ./build/tests/ProcessAnalyzerTests
 
     # Example: Run only the UtilsTest suite
