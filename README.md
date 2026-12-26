@@ -20,7 +20,7 @@
 - [Key Features](#-key-features)
 - [Project Structure](#️-project-structure)
 - [System Requirements](#-system-requirements)
-- [Build and Installation](#-build-and-installation)
+- [Build and Installation](#%EF%B8%8F-build-and-installation)
   - [Prerequisites](#prerequisites)
   - [Basic Build Steps](#basic-build-steps)
 - [CLI Quick Start](#-cli-quick-start)

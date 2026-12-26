@@ -22,7 +22,7 @@ namespace Internal { // NOLINT(readability-identifier-naming) -- existing intern
 
 class ProcessDirectory {
 public:
-    ProcessDirectory(int fd, pid_t pid) noexcept : fd(fd), pid(pid) {}
+    ProcessDirectory(int directoryFd, pid_t processId) noexcept : fd(directoryFd), pid(processId) {}
 
     static utils::Result<ProcessDirectory> open(const std::filesystem::path& procPath, pid_t pid);
     [[nodiscard]] utils::Result<std::string> readFile(const char* name) const;

@@ -3,28 +3,32 @@
 
 cmake_minimum_required(VERSION 3.21)
 project(processAnalyzer VERSION 1.0.0 LANGUAGES CXX)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 add_library(processAnalyzerWarnings INTERFACE)
 if(MSVC)
-    target_compile_options(processAnalyzerWarnings INTERFACE /W4 /WX)
+    target_compile_options(processAnalyzerWarnings INTERFACE /W4)
 else()
-    target_compile_options(processAnalyzerWarnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(processAnalyzerWarnings INTERFACE -Wall -Wextra -Wpedantic)
 endif()
 
-# Find clang-tidy for static analysis
-find_program(CLANG_TIDY_EXE clang-tidy)
-if(CLANG_TIDY_EXE)
-    set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};-p;${CMAKE_BINARY_DIR}")
-else()
-    message(WARNING "clang-tidy not found. Static analysis will be skipped.")
-endif()
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    if(MSVC)
+        target_compile_options(processAnalyzerWarnings INTERFACE /WX)
+    else()
+        target_compile_options(processAnalyzerWarnings INTERFACE -Werror)
+    endif()
 
-# Code Coverage
-option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
+    find_program(CLANG_TIDY_EXE clang-tidy)
+    if(CLANG_TIDY_EXE)
+        set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};-p;${CMAKE_BINARY_DIR}")
+    else()
+        message(WARNING "clang-tidy not found. Static analysis will be skipped.")
+    endif()
+endif()
 
 # Create a library for the core logic to be shared with tests
 add_library(processAnalyzerLib STATIC
@@ -60,6 +64,12 @@ add_library(processAnalyzerCliLib STATIC
 target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib PRIVATE processAnalyzerWarnings)
 
+if(NOT PROJECT_IS_TOP_LEVEL)
+    return()
+endif()
+
+# Code Coverage
+option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
 if(ENABLE_COVERAGE)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         message(STATUS "Code coverage enabled.")
@@ -90,11 +100,8 @@ target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnaly
 include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-# Enable testing
-if(PROJECT_IS_TOP_LEVEL)
-    include(CTest)
-endif()
-if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+include(CTest)
+if(BUILD_TESTING)
     find_package(GTest 1.14 QUIET)
     if(NOT TARGET GTest::gtest_main)
         include(FetchContent)

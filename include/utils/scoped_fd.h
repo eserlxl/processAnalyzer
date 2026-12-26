@@ -10,7 +10,7 @@ namespace utils {
 
 class ScopedFd {
 public:
-  explicit ScopedFd(int fd) noexcept : fd(fd) {}
+  explicit ScopedFd(int descriptor) noexcept : fd(descriptor) {}
   ~ScopedFd() { close(); }
 
   ScopedFd(const ScopedFd&) = delete;

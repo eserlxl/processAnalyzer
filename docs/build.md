@@ -106,3 +106,5 @@ add_subdirectory(path/to/processAnalyzer)
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE processAnalyzerLib)
 ```
+
+With `add_subdirectory`, the parent project gets only the library targets and no install rules.
