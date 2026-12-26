@@ -382,10 +382,11 @@ Use these names with `--columns` or `--field`.
 
 Use these options with the default detailed report from `show` or `pid`, which
 is also `--output vertical`, to include additional sections. Some sections may
-require `sudo`. When a section cannot be read, the error is reported on standard
-error, the other sections are still printed, and the exit status is 1. Inspection
-options conflict with `--columns`, `--field`, and explicit table, CSV, JSON,
-NDJSON, or tree output.
+require `sudo`. If a section cannot be read, the process has exited, or the PID
+now belongs to another process, the command skips that section and reports the
+error on standard error. It prints the other sections and exits with status 1.
+Inspection options conflict with `--columns`, `--field`, and explicit table,
+CSV, JSON, NDJSON, or tree output.
 
 | Option | Description |
 | :--- | :--- |

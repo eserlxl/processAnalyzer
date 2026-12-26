@@ -984,7 +984,14 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         SectionCheck check;
         const auto section = [&](bool requested, auto read, std::string_view name, auto print) {
             if (!requested) return;
-            if (const auto result = (analyzer.*read)(targetPid); check(result, name)) print(*result);
+            auto result = (analyzer.*read)(targetPid);
+            // Data and errors of a process that got the number meanwhile do not belong here.
+            const auto current = Internal::ProcessDirectory::open(analyzer.getProcPath(), targetPid)
+                .and_then([](const auto& directory) { return directory.readStat(); });
+            if (!current || current->startTimeTicks != infoResult->startTimeTicks) {
+                result = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+            }
+            if (check(result, name)) print(*result);
         };
         printVerticalProcessDetails(*infoResult);
         section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children",

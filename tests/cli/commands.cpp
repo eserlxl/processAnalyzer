@@ -641,6 +641,49 @@ TEST_F(CliCommandsTest, FailedSectionExitsOne) {
     }
 }
 
+using ShowSectionOwnerTest = CliCommandsTest;
+
+TEST_F(ShowSectionOwnerTest, RejectsEnvironmentWhenPidIsReusedDuringRead) {
+    const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+    ASSERT_EQ(::mkfifo((dir / "environ").c_str(), 0600), 0);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showEnv = true;
+
+    const std::jthread replace([&] {
+        std::ofstream env(dir / "environ");
+        fs::rename(dir, analyzer.getProcPath() / "old");
+        mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .starttime = 1});
+        env << "OWNER=replacement";
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_TRUE(out.str().contains("worker\n"));
+    EXPECT_FALSE(out.str().contains("OWNER=replacement"));
+    EXPECT_EQ(err.str(), "Error reading environment: Analyzer: Process not found\n");
+}
+
+TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendants) {
+    const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showChildren = true;
+    args.showDescendants = true;
+
+    // The initial record ends with the I/O read, before either section is requested.
+    const std::jthread ending([&] {
+        const std::ofstream io(dir / "io");
+        fs::rename(dir, analyzer.getProcPath() / "old");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_FALSE(out.str().contains("No children found."));
+    EXPECT_FALSE(out.str().contains("No descendants found."));
+    EXPECT_EQ(err.str(), "Error reading children: Analyzer: Process not found\n"
+                         "Error reading descendants: Analyzer: Process not found\n");
+}
+
 using UsageSamplingTest = MockProcTest;
 
 TEST_F(UsageSamplingTest, PerfWaitsOnce) {
