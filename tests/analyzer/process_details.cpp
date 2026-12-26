@@ -142,7 +142,7 @@ TEST_F(ProcessDetailsTest, GetParentProcessReturnsParent) {
 }
 
 TEST_F(ProcessDetailsTest, GetParentProcessOfInitChildReturnsError) {
-    // kStandalonePid has ppid 1, which has no meaningful parent.
+    // kStandalonePid has ppid 1, and PID 1 is absent from this fixture's mock /proc.
     auto result = analyzer.getParentProcess(kStandalonePid);
     EXPECT_FALSE(result.has_value());
 }
@@ -429,4 +429,177 @@ TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
         if ((event.mask & IN_OPEN) != 0U) ++opens;
     }
     EXPECT_EQ(opens, 1);
+}
+
+class HierarchyScanTest : public MockProcTest {
+protected:
+    static std::vector<pid_t> pidsInOrder(const std::vector<ProcessInfo>& procs) {
+        std::vector<pid_t> out;
+        out.reserve(procs.size());
+        for (const auto& proc : procs) {
+            out.push_back(proc.pid);
+        }
+        return out;
+    }
+};
+
+TEST_F(HierarchyScanTest, DescendantsFollowBreadthFirstOrder) {
+    constexpr int rootPid = 10;
+    constexpr int childLow = 20;
+    constexpr int childHigh = 30;
+    constexpr int grandFromHigh = 35;
+    constexpr int grandFromLowA = 40;
+    constexpr int grandFromLowB = 50;
+    constexpr int greatGrand = 60;
+    constexpr int unrelatedPid = 99;
+
+    mockProc->buildProcess(rootPid).withName("root").withParent(0).create();
+    mockProc->buildProcess(childLow).withName("child-low").withParent(rootPid).create();
+    mockProc->buildProcess(childHigh).withName("child-high").withParent(rootPid).create();
+    // grandFromHigh has a smaller PID than grandFromLowA, so BFS order differs from PID order.
+    mockProc->buildProcess(grandFromHigh).withName("grand-high").withParent(childHigh).create();
+    mockProc->buildProcess(grandFromLowA).withName("grand-low-a").withParent(childLow).create();
+    mockProc->buildProcess(grandFromLowB).withName("grand-low-b").withParent(childLow).create();
+    mockProc->buildProcess(greatGrand).withName("great-grand").withParent(grandFromLowA).create();
+    mockProc->buildProcess(unrelatedPid).withName("unrelated").withParent(0).create();
+
+    auto result = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(pidsInOrder(*result),
+              (std::vector<pid_t>{childLow, childHigh, grandFromLowA, grandFromLowB,
+                                  grandFromHigh, greatGrand}));
+}
+
+TEST_F(HierarchyScanTest, DescendantsSkipCycleAndExcludeRoot) {
+    constexpr int cycleA = 30;
+    constexpr int cycleB = 31;
+    constexpr int cycleChild = 32;
+    constexpr int selfLoopPid = 40;
+
+    mockProc->buildProcess(cycleA).withName("cycle-a").withParent(cycleB).create();
+    mockProc->buildProcess(cycleB).withName("cycle-b").withParent(cycleA).create();
+    mockProc->buildProcess(cycleChild).withName("cycle-child").withParent(cycleB).create();
+    mockProc->buildProcess(selfLoopPid).withName("self-loop").withParent(selfLoopPid).create();
+
+    ProcessAnalyzer analyzer(mockRootPath);
+
+    auto descendants = analyzer.getAllDescendantProcesses(cycleA);
+    ASSERT_TRUE(descendants.has_value());
+    EXPECT_EQ(pidsInOrder(*descendants), (std::vector<pid_t>{cycleB, cycleChild}));
+
+    auto selfDescendants = analyzer.getAllDescendantProcesses(selfLoopPid);
+    ASSERT_TRUE(selfDescendants.has_value());
+    EXPECT_TRUE(selfDescendants->empty());
+
+    auto selfChildren = analyzer.getChildProcesses(selfLoopPid);
+    ASSERT_TRUE(selfChildren.has_value());
+    EXPECT_TRUE(selfChildren->empty());
+}
+
+TEST_F(HierarchyScanTest, InitParentAndChildrenAgree) {
+    constexpr int initPid = 1;
+    constexpr int servicePid = 100;
+
+    mockProc->buildProcess(initPid).withName("init").withParent(0).create();
+    mockProc->buildProcess(servicePid).withName("service").withParent(initPid).create();
+
+    ProcessAnalyzer analyzer(mockRootPath);
+
+    auto parent = analyzer.getParentProcess(servicePid);
+    ASSERT_TRUE(parent.has_value());
+    EXPECT_EQ(parent->pid, initPid);
+    EXPECT_EQ(parent->name, "init");
+
+    auto children = analyzer.getChildProcesses(initPid);
+    ASSERT_TRUE(children.has_value());
+    EXPECT_EQ(pidsInOrder(*children), (std::vector<pid_t>{servicePid}));
+
+    auto initParent = analyzer.getParentProcess(initPid);
+    ASSERT_FALSE(initParent.has_value());
+    EXPECT_EQ(initParent.error(),
+              utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+}
+
+TEST_F(HierarchyScanTest, DescendantsScanOnce) {
+    constexpr int rootPid = 10;
+    constexpr int childLow = 20;
+    constexpr int childHigh = 30;
+    constexpr int grandLow = 40;
+    constexpr int grandHigh = 50;
+
+    mockProc->createFileAt("stat", "btime 1700000000\n");
+    mockProc->buildProcess(rootPid).withName("root").withParent(0).create();
+    mockProc->buildProcess(childLow).withName("child-low").withParent(rootPid).create();
+    mockProc->buildProcess(childHigh).withName("child-high").withParent(rootPid).create();
+    mockProc->buildProcess(grandLow).withName("grand-low").withParent(childLow).create();
+    mockProc->buildProcess(grandHigh).withName("grand-high").withParent(childHigh).create();
+
+    const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    ASSERT_GE(notifications.get(), 0);
+    // Close events keep consecutive opens from being coalesced into one event.
+    ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "stat").c_str(),
+                                  IN_OPEN | IN_CLOSE_NOWRITE), 0);
+
+    auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
+    ASSERT_TRUE(descendants.has_value());
+    EXPECT_EQ(pidsInOrder(*descendants),
+              (std::vector<pid_t>{childLow, childHigh, grandLow, grandHigh}));
+
+    int opens = 0;
+    while (true) {
+        inotify_event event{};
+        const auto size = ::read(notifications.get(), &event, sizeof(event));
+        if (size < 0 && errno == EAGAIN) break;
+        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+        if ((event.mask & IN_OPEN) != 0U) ++opens;
+    }
+    EXPECT_EQ(opens, 1);
+}
+
+TEST_F(HierarchyScanTest, UnreadableRootReturnsPermissionDenied) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    constexpr int rootPid = 10;
+    constexpr int childPid = 20;
+    mockProc->buildProcess(rootPid).withName("root").withParent(0).create();
+    mockProc->buildProcess(childPid).withName("child").withParent(rootPid).create();
+
+    const auto rootDir = mockRootPath / std::to_string(rootPid);
+    std::filesystem::permissions(rootDir, std::filesystem::perms::none);
+
+    ProcessAnalyzer analyzer(mockRootPath);
+    auto children = analyzer.getChildProcesses(rootPid);
+    auto descendants = analyzer.getAllDescendantProcesses(rootPid);
+
+    std::filesystem::permissions(rootDir, std::filesystem::perms::owner_all);
+
+    const auto denied = utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
+    ASSERT_FALSE(children.has_value());
+    EXPECT_EQ(children.error(), denied);
+    ASSERT_FALSE(descendants.has_value());
+    EXPECT_EQ(descendants.error(), denied);
+}
+
+TEST_F(HierarchyScanTest, UnlistableProcRootReturnsPermissionDenied) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    constexpr int rootPid = 10;
+    constexpr int childPid = 20;
+    mockProc->buildProcess(rootPid).withName("root").withParent(0).create();
+    mockProc->buildProcess(childPid).withName("child").withParent(rootPid).create();
+
+    // Execute-only lets the root directory check pass while listing mockRootPath fails.
+    std::filesystem::permissions(mockRootPath, std::filesystem::perms::owner_exec);
+
+    ProcessAnalyzer analyzer(mockRootPath);
+    auto children = analyzer.getChildProcesses(rootPid);
+    auto descendants = analyzer.getAllDescendantProcesses(rootPid);
+
+    std::filesystem::permissions(mockRootPath, std::filesystem::perms::owner_all);
+
+    const auto denied = utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
+    ASSERT_FALSE(children.has_value());
+    EXPECT_EQ(children.error(), denied);
+    ASSERT_FALSE(descendants.has_value());
+    EXPECT_EQ(descendants.error(), denied);
 }

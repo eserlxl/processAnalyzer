@@ -27,9 +27,9 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `snapshot()`: Returns a `std::vector<ProcessInfo>` containing details for all running processes at a single point in time. This is useful for creating a complete system snapshot.
 
 ### Process Hierarchy and Relationships
--   `getParentProcess(pid)`: Gets the parent process details for a given PID.
--   `getChildProcesses(pid)`: Gets a list of immediate child processes.
--   `getAllDescendantProcesses(pid)`: Recursively finds all descendant processes (children, grandchildren, etc.).
+-   `getParentProcess(pid)`: Returns the parent process details for a given PID. Only parent PID `0` is treated as having no parent (`analyzerProcessNotFound`); parent PID `1` is looked up like any other process.
+-   `getChildProcesses(pid)`: Filters one snapshot for immediate child processes in ascending PID order. An absent parent returns an empty list, denied access to the parent or proc directory returns `analyzerPermissionDenied`, and individual unreadable processes are skipped.
+-   `getAllDescendantProcesses(pid)`: Takes one snapshot, indexes it by parent PID, and returns descendants in breadth-first order (level by level, parents in discovery order, siblings by PID) without revisiting any PID or including the root. An absent root returns an empty list, denied access to the root or proc directory returns `analyzerPermissionDenied`, and individual unreadable processes are skipped.
 
 ### Detailed Process Context
 -   `getProcessThreads(pid)` returns thread details in ascending thread ID order. It reports denied access to the task directory as `analyzerPermissionDenied`.

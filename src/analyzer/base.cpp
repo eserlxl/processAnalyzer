@@ -4,9 +4,11 @@
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
 #include "analyzer/internal/filter_helpers.h"
-#include <algorithm>
 #include <filesystem>
+#include <queue>
 #include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility> // For std::move
 #include <vector>
 
@@ -45,9 +47,9 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
     if (!processInfoResult) {
         return std::unexpected(processInfoResult.error());
     }
-    pid_t ppid = processInfoResult->ppid;
-    if (ppid == 0 || ppid == 1) { // 0 for kernel threads, 1 for init/systemd
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)); // No meaningful parent
+    const pid_t ppid = processInfoResult->ppid;
+    if (ppid == 0) { // No parent, or one outside this PID namespace
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     }
     return getProcessDetails(ppid);
 }
@@ -55,7 +57,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int pid) const {
     std::vector<ProcessInfo> children;
-    
+
     // Check if the parent PID exists and we have permissions to access it
     auto checkParent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
     if (!checkParent) {
@@ -67,22 +69,15 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int p
         return std::unexpected(checkParent.error());
     }
 
-    auto pidsResult = getPids();
-    if (!pidsResult) {
-        return std::unexpected(pidsResult.error());
+    auto snapshotResult = snapshot();
+    if (!snapshotResult) {
+        return std::unexpected(snapshotResult.error());
     }
-    auto context = makeProcessRecordContext();
 
-    for (int currentPid : pidsResult.value()) {
-        if (currentPid == pid) continue; // A process is not its own child
-        
-        auto processDetailsResult = readProcessDetails(currentPid, context);
-        if (processDetailsResult) {
-            if (processDetailsResult->ppid == pid) {
-                children.push_back(processDetailsResult.value());
-            }
+    for (auto& process : *snapshotResult) {
+        if (process.pid != pid && process.ppid == pid) {
+            children.push_back(std::move(process));
         }
-        // If we can't get details for a process, skip it, don't propagate error
     }
     return children;
 }
@@ -90,31 +85,51 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int p
 // Implement getAllDescendantProcesses
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
     std::vector<ProcessInfo> descendants;
-    std::vector<int> pidsToExplore;
-    pidsToExplore.push_back(pid);
 
-    std::vector<int> visitedPids;
+    // As in getChildProcesses(), an absent root has no descendants.
+    auto checkParent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
+    if (!checkParent) {
+        if (checkParent.error() == utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)) {
+            return descendants;
+        }
+        return std::unexpected(checkParent.error());
+    }
 
-    while (!pidsToExplore.empty()) {
-        int currentParentPid = pidsToExplore.back();
-        pidsToExplore.pop_back();
+    auto snapshotResult = snapshot();
+    if (!snapshotResult) {
+        return std::unexpected(snapshotResult.error());
+    }
 
-        // Avoid infinite loops with circular parent-child relationships (though rare in /proc)
-        if (std::ranges::find(visitedPids, currentParentPid) != visitedPids.end()) {
+    // The snapshot is in PID order, so the children of each parent are too.
+    auto& processes = *snapshotResult;
+    std::unordered_map<pid_t, std::vector<size_t>> childrenByParent;
+    childrenByParent.reserve(processes.size());
+    for (size_t i = 0; i < processes.size(); ++i) {
+        childrenByParent[processes[i].ppid].push_back(i);
+    }
+
+    std::queue<pid_t> pending;
+    std::unordered_set<pid_t> visited;
+    visited.reserve(processes.size() + 1);
+    // The root counts as visited, so a loop never lists it as its own descendant.
+    visited.insert(pid);
+    pending.push(pid);
+
+    while (!pending.empty()) {
+        const pid_t currentParent = pending.front();
+        pending.pop();
+
+        auto it = childrenByParent.find(currentParent);
+        if (it == childrenByParent.end()) {
             continue;
         }
-        visitedPids.push_back(currentParentPid);
-
-        auto childrenResult = getChildProcesses(currentParentPid);
-        if (!childrenResult) {
-            // Log error or continue, depending on desired robustness.
-            // For now, if we can't get children for a process, skip it.
-            continue;
-        }
-
-        for (const auto& child : childrenResult.value()) {
-            descendants.push_back(child);
-            pidsToExplore.push_back(child.pid); // Add children to explore their descendants
+        for (size_t index : it->second) {
+            const pid_t childPid = processes[index].pid;
+            if (!visited.insert(childPid).second) {
+                continue;
+            }
+            descendants.push_back(std::move(processes[index]));
+            pending.push(childPid);
         }
     }
     return descendants;
