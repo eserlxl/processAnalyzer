@@ -5,6 +5,7 @@
 #include "utils/path.h"
 #include "utils/scoped_fd.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <vector>
@@ -212,112 +213,99 @@ stageSymlink(const std::filesystem::path& source,
   return std::unexpected(make_error_code(UtilsError::ioError));
 }
 #endif
+
+Result<void> checkIsDirectory(const std::filesystem::path& path) {
+  std::error_code ec;
+  const auto type = std::filesystem::status(path, ec).type();
+  if (type == std::filesystem::file_type::not_found) {
+    return std::unexpected(make_error_code(UtilsError::fileNotFound));
+  }
+  if (ec) {
+    return std::unexpected(ec);
+  }
+  if (type != std::filesystem::file_type::directory) {
+    return std::unexpected(make_error_code(UtilsError::notADirectory));
+  }
+  return {};
+}
+
+// Names a folder whatever path leads to it.
+using DirectoryId = std::pair<dev_t, ino_t>;
+
+// ancestors holds the folders on the current path, and only while links are
+// followed. It is passed by value because each level adds its own folder.
+Result<void> walkDirectory(const std::filesystem::path& dir, int depth,
+                           TraversalCallback& callback,
+                           const TraversalOptions& options,
+                           std::vector<DirectoryId> ancestors) {
+  if (options.followSymlinks) {
+    struct stat st {};
+    if (::stat(dir.c_str(), &st) != 0) {
+      return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+    const DirectoryId id{st.st_dev, st.st_ino};
+    if (std::ranges::contains(ancestors, id)) {
+      return {};
+    }
+    ancestors.push_back(id);
+  }
+
+  std::error_code ec;
+  std::filesystem::directory_iterator it(dir, ec);
+  for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+    const auto& entry = *it;
+
+    // These two use the type from the listing, so most entries need no stat.
+    std::error_code typeEc;
+    const bool isLink = entry.is_symlink(typeEc);
+    const bool isDir = !typeEc && (!isLink || options.followSymlinks) &&
+                       entry.is_directory(typeEc);
+    const bool isMissing = typeEc == std::errc::no_such_file_or_directory ||
+                           typeEc == std::errc::not_a_directory;
+    if (isMissing && !isLink) {
+      continue; // Removed since the folder was listed.
+    }
+    // A link that leads nowhere is handed over as a file.
+    if (typeEc && !isMissing &&
+        typeEc != std::errc::too_many_symbolic_link_levels) {
+      return std::unexpected(typeEc);
+    }
+
+    auto control = TraversalControl::Continue;
+    if (isDir ? options.includeDirectories : options.includeFiles) {
+      control = callback(entry);
+    }
+    if (control == TraversalControl::stop) {
+      return std::unexpected(make_error_code(UtilsError::traversalStopped));
+    }
+    if (!isDir || !options.recursive || control == TraversalControl::skipDir ||
+        depth == options.maxDepth) {
+      continue;
+    }
+
+    const auto walked =
+        walkDirectory(entry.path(), depth + 1, callback, options, ancestors);
+    // A folder that was removed during the walk is no error.
+    if (!walked && walked.error() != std::errc::no_such_file_or_directory) {
+      return walked;
+    }
+  }
+  if (ec) {
+    return std::unexpected(ec);
+  }
+  return {};
+}
 }
 
 Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dirPath, ec) || !std::filesystem::is_directory(dirPath, ec)) {
-         return std::unexpected(make_error_code(UtilsError::fileNotFound));
+    if (!callback || options.maxDepth < -1) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
-
-    auto traverseImpl = [&](auto&& self, const std::filesystem::path& currentDir, int currentDepth) -> Result<void> {
-        if (options.maxDepth != -1 && currentDepth > options.maxDepth) {
-            return {};
-        }
-
-                std::error_code iterEc; // Error code for directory_iterator operations
-                std::filesystem::directory_iterator dirIterator(currentDir, iterEc);
-        
-                if (iterEc) {
-                    // Error during directory_iterator construction (e.g., directory not accessible)
-                    return std::unexpected(iterEc);
-                }
-        
-                // The default-constructed directory_iterator is the end iterator
-                auto endIterator = std::filesystem::directory_iterator();
-        
-                while (dirIterator != endIterator) {
-                    // Check for errors from the *previous* increment operation or constructor
-                    if (iterEc) {
-                        return std::unexpected(iterEc);
-                    }
-        
-                    const auto& entry = *dirIterator; // Get the current directory entry
-        
-                    // Check for errors when stat-ing the entry (e.g., permissions, broken symlink)
-                    std::error_code entryStatusEc;
-                    bool isDir = false;
-                    bool isSymlink = false;
-        
-                    // Determine if it's a directory. Needed both to decide recursion and to
-                    // keep directories out of the file callback when includeDirectories is
-                    // false (line 105 gates the file callback on !isDir), so it must be
-                    // computed in every configuration, not only when recursing.
-                    isDir = entry.is_directory(entryStatusEc);
-                    if (entryStatusEc) {
-                        // Error getting directory status. Propagate this error.
-                        return std::unexpected(entryStatusEc);
-                    }
-        
-                    // Determine if it's a symlink. Only needed if !options.followSymlinks.
-                    if (!options.followSymlinks) {
-                        isSymlink = entry.is_symlink(entryStatusEc);
-                        if (entryStatusEc) {
-                            // Error getting symlink status. Propagate this error.
-                            return std::unexpected(entryStatusEc);
-                        }
-                    }
-        
-                    // Now that we have safely determined properties of the entry, call the callback if needed.
-                    bool shouldCallback = (isDir && options.includeDirectories) || (!isDir && options.includeFiles);
-                    
-                    TraversalControl control = TraversalControl::Continue;
-                    if (shouldCallback) {
-                        control = callback(entry);
-                    }
-        
-                    if (control == TraversalControl::stop) {
-                         // The callback requested to stop the traversal.
-                         // UtilsError::traversalStopped is used to signal this intentional stop.
-                         // Callers should check for this specific error code to differentiate
-                         // it from actual filesystem errors. This addresses the ambiguity noted in the audit.
-                         return std::unexpected(make_error_code(UtilsError::traversalStopped)); // Represents a graceful stop.
-                    }
-        
-                    // Handle recursion for directories
-                    if (isDir && options.recursive && control != TraversalControl::skipDir) {
-                        // Skip following symlinks if the option is disabled
-                        if (isSymlink && !options.followSymlinks) {
-                            // Increment iterator and continue to next entry
-                            ++dirIterator;
-                            continue;
-                        }
-                        
-                        // Recurse into the subdirectory
-                        auto recursiveResult = self(self, entry.path(), currentDepth + 1);
-                        if (!recursiveResult) {
-                            // Propagate any result (including traversalStopped if it occurred in a deeper call)
-                            return recursiveResult;
-                        }
-                    }
-                    
-                    // Move to the next directory entry
-                    ++dirIterator;
-                }
-                
-                // Check for any errors that occurred during the last increment or after the loop finished
-                if (iterEc) {
-                    return std::unexpected(iterEc);
-                }
-                
-                return {}; // Directory traversal successful for this level
-            };
-            
-            // Initial call to the recursive lambda
-            auto res = traverseImpl(traverseImpl, dirPath, 0);
-            // Propagate the final result (could be success, traversalStopped, or another filesystem error)
-            return res;
-        }
+    if (auto root = checkIsDirectory(dirPath); !root) {
+        return root;
+    }
+    return walkDirectory(dirPath, 0, callback, options, {});
+}
 
 Result<void> createDirectories(const std::filesystem::path& path) {
     std::error_code ec;
@@ -395,22 +383,15 @@ Result<void> remove(const std::filesystem::path& path, bool recursive) {
 }
 
 Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        if (ec) return std::unexpected(ec);
-        return std::unexpected(make_error_code(UtilsError::fileNotFound));
-    }
-    if (!std::filesystem::is_directory(path, ec)) {
-        if (ec) return std::unexpected(ec);
-        return std::unexpected(make_error_code(UtilsError::ioError));
+    if (auto root = checkIsDirectory(path); !root) {
+        return std::unexpected(root.error());
     }
 
     std::vector<std::filesystem::path> entries;
-    for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
-        if (ec) {
-            return std::unexpected(ec);
-        }
-        entries.push_back(entry.path());
+    std::error_code ec;
+    std::filesystem::directory_iterator it(path, ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        entries.push_back(it->path());
     }
     if (ec) {
         return std::unexpected(ec);

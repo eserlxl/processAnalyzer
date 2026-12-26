@@ -103,7 +103,7 @@ File I/O functions reject paths containing embedded NUL bytes with `UtilsError::
 - `Result<void> remove(const std::filesystem::path& path, bool recursive = false)`: Removes a file, symbolic link, or directory. Symbolic links (including dangling links and links to directories) are removed directly without touching their target. If `recursive` is `true` and `path` is a directory, removes it and all its contents. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
 - `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file.
 - `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory.
-- `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory.
+- `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory. A missing path returns `UtilsError::fileNotFound`, and anything that is not a directory returns `UtilsError::notADirectory`.
 - `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Copies a file from `source` to `destination`.
 - `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Moves or renames a file or symbolic link from `source` to `destination`, creating any missing parent directories for `destination`. Across filesystems (`EXDEV`), regular files (with their permissions and modification time, but without set-user-ID and set-group-ID) and symbolic links are staged under a hidden name in the destination directory and renamed into place before removing `source`, so failures leave both `source` and `destination` untouched; moving directories across filesystems is refused. If only removing `source` fails after replacing `destination`, that error is returned and both copies exist. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
 - `Result<uintmax_t> getFileSize(const std::filesystem::path& filePath)`: Gets the size of a file in bytes.
@@ -143,6 +143,8 @@ This powerful API allows you to recursively scan directories and act on files an
   - `bool includeFiles = true`: Invoke the callback for file entries.
   - `int maxDepth = -1`: Maximum recursion depth (`-1` for unlimited).
 - `Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {})`: Traverses a directory, invoking the callback for each entry that matches the options.
+  - **Links:** without `followSymlinks` every link is passed to the callback as a file and never entered. With it, links to directories are entered, links that lead nowhere are passed as files, and a directory that is already on the current path is passed to the callback but not entered again.
+  - **Errors:** a missing root returns `UtilsError::fileNotFound`, a root that is not a directory `UtilsError::notADirectory`, and an empty callback or a `maxDepth` below `-1` `UtilsError::invalidArgument`. When the callback returns `TraversalControl::stop`, the result is `UtilsError::traversalStopped`. A directory that cannot be opened ends the walk with the operating system's error. A directory removed during the walk is skipped.
 
 **Example: Find all `.cpp` files in a directory**
 ```cpp

@@ -226,7 +226,7 @@ TEST_F(FilesystemOperationsTest, ListDirectoryErrorHandling) {
     
     result = utils::listDirectory(fileInsteadOfDir);
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::ioError)); 
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::notADirectory));
 
     fs::path inaccessibleDir = testDir / "inaccessible_for_list";
     fs::create_directory(inaccessibleDir);
@@ -866,4 +866,310 @@ TEST_F(FilesystemOperationsTest, SymlinkManagement) {
     auto readDanglingResult = utils::readSymlink(danglingLink);
     ASSERT_TRUE(readDanglingResult.has_value());
     EXPECT_EQ(readDanglingResult.value(), testDir / "nonexistent_target");
+}
+
+namespace {
+
+class ScopedPermissionsGuard {
+public:
+    ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
+        : targetPath(std::move(path)) {
+        std::error_code ec;
+        fs::permissions(targetPath, temporaryPerms, fs::perm_options::replace, ec);
+    }
+
+    ~ScopedPermissionsGuard() {
+        std::error_code ec;
+        fs::permissions(targetPath, fs::perms::owner_all, fs::perm_options::replace, ec);
+    }
+
+    ScopedPermissionsGuard(const ScopedPermissionsGuard&) = delete;
+    ScopedPermissionsGuard& operator=(const ScopedPermissionsGuard&) = delete;
+    ScopedPermissionsGuard(ScopedPermissionsGuard&&) = delete;
+    ScopedPermissionsGuard& operator=(ScopedPermissionsGuard&&) = delete;
+
+private:
+    fs::path targetPath;
+};
+
+} // namespace
+
+class TraversalRobustnessTest : public TempDirTest {};
+
+TEST_F(TraversalRobustnessTest, LinkThatLeadsNowhereIsReportedAsFile) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path root = testDir / "dangling_root";
+    ASSERT_TRUE(fs::create_directory(root));
+    ASSERT_TRUE(utils::writeTextFile(root / "a.txt", "a").has_value());
+    ASSERT_TRUE(utils::writeTextFile(root / "z.txt", "z").has_value());
+
+    std::error_code ec;
+    const fs::path dangling = root / "dangling_link";
+    fs::create_symlink(root / "missing_target", dangling, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    const fs::path selfLink = root / "self_link";
+    fs::create_symlink(selfLink, selfLink, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    for (const bool followLinks : {false, true}) {
+        std::vector<fs::path> visitedAll;
+        utils::TraversalOptions allOpts;
+        allOpts.followSymlinks = followLinks;
+
+        auto allRes = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+            visitedAll.push_back(entry.path());
+            return utils::TraversalControl::Continue;
+        }, allOpts);
+        ASSERT_TRUE(allRes.has_value()) << allRes.error().message();
+        EXPECT_EQ(visitedAll.size(), 4U);
+        EXPECT_NE(std::ranges::find(visitedAll, dangling), visitedAll.end());
+        EXPECT_NE(std::ranges::find(visitedAll, selfLink), visitedAll.end());
+
+        std::vector<fs::path> filesOnly;
+        utils::TraversalOptions fileOpts;
+        fileOpts.followSymlinks = followLinks;
+        fileOpts.includeDirectories = false;
+        fileOpts.includeFiles = true;
+
+        auto filesRes = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+            filesOnly.push_back(entry.path());
+            return utils::TraversalControl::Continue;
+        }, fileOpts);
+        ASSERT_TRUE(filesRes.has_value()) << filesRes.error().message();
+        EXPECT_EQ(filesOnly.size(), 4U);
+        EXPECT_NE(std::ranges::find(filesOnly, dangling), filesOnly.end());
+
+        std::vector<fs::path> dirsOnly;
+        utils::TraversalOptions dirOpts;
+        dirOpts.followSymlinks = followLinks;
+        dirOpts.includeDirectories = true;
+        dirOpts.includeFiles = false;
+
+        auto dirsRes = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+            dirsOnly.push_back(entry.path());
+            return utils::TraversalControl::Continue;
+        }, dirOpts);
+        ASSERT_TRUE(dirsRes.has_value()) << dirsRes.error().message();
+        EXPECT_TRUE(dirsOnly.empty());
+    }
+}
+
+TEST_F(TraversalRobustnessTest, SymlinkToDirectoryReportedAsFileWhenNotFollowing) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path root = testDir / "nofollow_link_type";
+    ASSERT_TRUE(fs::create_directories(root / "realdir"));
+    ASSERT_TRUE(utils::writeTextFile(root / "realdir" / "inside.txt", "data").has_value());
+
+    std::error_code ec;
+    const fs::path linkDir = root / "linkdir";
+    fs::create_directory_symlink(root / "realdir", linkDir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    std::vector<fs::path> filesVisited;
+    utils::TraversalOptions fileOpts;
+    fileOpts.recursive = true;
+    fileOpts.followSymlinks = false;
+    fileOpts.includeDirectories = false;
+    fileOpts.includeFiles = true;
+
+    auto filesRes = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+        filesVisited.push_back(entry.path());
+        return utils::TraversalControl::Continue;
+    }, fileOpts);
+    ASSERT_TRUE(filesRes.has_value()) << filesRes.error().message();
+    EXPECT_EQ(filesVisited.size(), 2U);
+    EXPECT_NE(std::ranges::find(filesVisited, linkDir), filesVisited.end());
+    EXPECT_NE(std::ranges::find(filesVisited, root / "realdir" / "inside.txt"), filesVisited.end());
+
+    std::vector<fs::path> dirsVisited;
+    utils::TraversalOptions dirOpts;
+    dirOpts.recursive = true;
+    dirOpts.followSymlinks = false;
+    dirOpts.includeDirectories = true;
+    dirOpts.includeFiles = false;
+
+    auto dirsRes = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+        dirsVisited.push_back(entry.path());
+        return utils::TraversalControl::Continue;
+    }, dirOpts);
+    ASSERT_TRUE(dirsRes.has_value()) << dirsRes.error().message();
+    ASSERT_EQ(dirsVisited.size(), 1U);
+    EXPECT_EQ(dirsVisited.front(), root / "realdir");
+}
+
+TEST_F(TraversalRobustnessTest, FollowSymlinksBreaksAncestorCycleAfterReportingLinkOnce) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path root = testDir / "cycle_root";
+    const fs::path sub = root / "sub";
+    ASSERT_TRUE(fs::create_directories(sub));
+    const fs::path file = sub / "leaf.txt";
+    ASSERT_TRUE(utils::writeTextFile(file, "leaf").has_value());
+
+    std::error_code ec;
+    const fs::path toRoot = sub / "to_root";
+    const fs::path toSelf = sub / "to_self";
+    fs::create_directory_symlink(root, toRoot, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    fs::create_directory_symlink(sub, toSelf, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    std::vector<fs::path> visited;
+    utils::TraversalOptions opts;
+    opts.recursive = true;
+    opts.followSymlinks = true;
+    opts.maxDepth = -1;
+
+    auto res = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+        visited.push_back(entry.path());
+        return utils::TraversalControl::Continue;
+    }, opts);
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+
+    EXPECT_EQ(visited.size(), 4U);
+    EXPECT_EQ(std::ranges::count(visited, sub), 1);
+    EXPECT_EQ(std::ranges::count(visited, file), 1);
+    EXPECT_EQ(std::ranges::count(visited, toRoot), 1);
+    EXPECT_EQ(std::ranges::count(visited, toSelf), 1);
+}
+
+TEST_F(TraversalRobustnessTest, FollowSymlinksTraversesNonCycleSiblingLink) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path root = testDir / "diamond_root";
+    const fs::path targetDir = root / "target_dir";
+    ASSERT_TRUE(fs::create_directories(targetDir));
+    ASSERT_TRUE(utils::writeTextFile(targetDir / "item.txt", "x").has_value());
+
+    std::error_code ec;
+    fs::create_directory_symlink(targetDir, root / "alias_dir", ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    std::vector<fs::path> visitedFiles;
+    utils::TraversalOptions opts;
+    opts.recursive = true;
+    opts.followSymlinks = true;
+    opts.includeDirectories = false;
+    opts.includeFiles = true;
+
+    auto res = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+        visitedFiles.push_back(entry.path());
+        return utils::TraversalControl::Continue;
+    }, opts);
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+
+    EXPECT_EQ(visitedFiles.size(), 2U);
+    EXPECT_NE(std::ranges::find(visitedFiles, targetDir / "item.txt"), visitedFiles.end());
+    EXPECT_NE(std::ranges::find(visitedFiles, root / "alias_dir" / "item.txt"), visitedFiles.end());
+}
+
+TEST_F(TraversalRobustnessTest, RootErrorsDistinguishMissingFileAndLockedParent) {
+    const auto noopCallback = [](const fs::directory_entry&) {
+        return utils::TraversalControl::Continue;
+    };
+
+    auto missingRes = utils::traverseDirectory(testDir / "does_not_exist", noopCallback);
+    ASSERT_FALSE(missingRes.has_value());
+    EXPECT_EQ(missingRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+
+    const fs::path regularFile = testDir / "plain_file.txt";
+    ASSERT_TRUE(utils::writeTextFile(regularFile, "not a folder").has_value());
+
+    auto fileRes = utils::traverseDirectory(regularFile, noopCallback);
+    ASSERT_FALSE(fileRes.has_value());
+    EXPECT_EQ(fileRes.error(), utils::make_error_code(utils::UtilsError::notADirectory));
+
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root.";
+    }
+
+    const fs::path lockedParent = testDir / "locked_parent";
+    const fs::path childDir = lockedParent / "child_dir";
+    ASSERT_TRUE(fs::create_directories(childDir));
+    ScopedPermissionsGuard lockGuard(lockedParent, fs::perms::none);
+
+    auto lockedRes = utils::traverseDirectory(childDir, noopCallback);
+    ASSERT_FALSE(lockedRes.has_value());
+    EXPECT_EQ(lockedRes.error(), std::errc::permission_denied);
+    EXPECT_NE(lockedRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+
+    auto listLockedRes = utils::listDirectory(childDir);
+    ASSERT_FALSE(listLockedRes.has_value());
+    EXPECT_EQ(listLockedRes.error(), std::errc::permission_denied);
+}
+
+TEST_F(TraversalRobustnessTest, RejectsInvalidMaxDepthAndEmptyCallback) {
+    const fs::path root = testDir / "invalid_options_root";
+    ASSERT_TRUE(fs::create_directory(root));
+    ASSERT_TRUE(utils::writeTextFile(root / "file.txt", "x").has_value());
+
+    bool callbackInvoked = false;
+    utils::TraversalOptions badDepthOpts;
+    badDepthOpts.maxDepth = -2;
+
+    auto badDepthRes = utils::traverseDirectory(root, [&](const fs::directory_entry&) {
+        callbackInvoked = true;
+        return utils::TraversalControl::Continue;
+    }, badDepthOpts);
+    ASSERT_FALSE(badDepthRes.has_value());
+    EXPECT_EQ(badDepthRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    EXPECT_FALSE(callbackInvoked);
+
+    utils::TraversalCallback emptyCallback;
+    auto emptyCbRes = utils::traverseDirectory(root, emptyCallback);
+    ASSERT_FALSE(emptyCbRes.has_value());
+    EXPECT_EQ(emptyCbRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+}
+
+TEST_F(TraversalRobustnessTest, UnreadableSubfolderReturnsPermissionErrorWithoutThrowing) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root.";
+    }
+
+    const fs::path root = testDir / "unreadable_sub_root";
+    const fs::path lockedSub = root / "locked_sub";
+    ASSERT_TRUE(fs::create_directories(lockedSub));
+    ASSERT_TRUE(utils::writeTextFile(lockedSub / "hidden.txt", "secret").has_value());
+    ScopedPermissionsGuard lockGuard(lockedSub, fs::perms::none);
+
+    utils::TraversalOptions opts;
+    opts.recursive = true;
+    auto res = utils::traverseDirectory(root, [](const fs::directory_entry&) {
+        return utils::TraversalControl::Continue;
+    }, opts);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), std::errc::permission_denied);
+}
+
+TEST_F(TraversalRobustnessTest, FolderRemovedDuringWalkIsSkipped) {
+    const fs::path root = testDir / "vanishing_root";
+    const fs::path first = root / "a";
+    const fs::path second = root / "b";
+    for (const bool followLinks : {false, true}) {
+        ASSERT_TRUE(fs::create_directories(first));
+        ASSERT_TRUE(fs::create_directories(second));
+        ASSERT_TRUE(utils::writeTextFile(root / "file.txt", "x").has_value());
+
+        bool fileVisited = false;
+        utils::TraversalOptions opts;
+        opts.followSymlinks = followLinks;
+        auto res = utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+            fileVisited |= entry.path().filename() == "file.txt";
+            fs::remove(first);
+            fs::remove(second);
+            return utils::TraversalControl::Continue;
+        }, opts);
+        EXPECT_TRUE(res.has_value()) << res.error().message();
+        EXPECT_TRUE(fileVisited);
+    }
 }

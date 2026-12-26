@@ -43,9 +43,13 @@ struct TraversalOptions {
     bool followSymlinks = false;    // Follow symbolic links to directories
     bool includeDirectories = true; // Include directories in the callback
     bool includeFiles = true;       // Include files in the callback
-    int maxDepth = -1;              // Maximum recursion depth (-1 for unlimited)
+    int maxDepth = -1;              // Maximum recursion depth (-1 for unlimited; values below -1 are invalid)
 };
 
+// Calls callback for every matching entry below dirPath. A link is handed over as
+// a file unless followSymlinks is set and it leads to a folder. A folder that is
+// already on the current path is handed over but not entered again.
+// A stop from the callback is returned as UtilsError::traversalStopped.
 Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {});
 
 // Moves or renames a file or symbolic link from source to destination, creating
