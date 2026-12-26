@@ -6,6 +6,9 @@
 
 #include <vector>
 #include <string>
+#include <string_view>
+#include <initializer_list>
+#include <array>
 #include <optional>
 #include <span>
 #include <csignal>
@@ -536,6 +539,185 @@ TEST_F(PidOptionTest, RejectsNonPositivePids) {
             auto argv = makeArgv(args);
             EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
         }
+    }
+}
+
+class OptionScopeTest : public ArgsTestFixture {
+protected:
+    void expectParse(std::vector<std::string> args,
+                     std::initializer_list<std::string_view> diagnostics = {}) {
+        SCOPED_TRACE(testing::PrintToString(args));
+        args.insert(args.begin(), "processAnalyzer");
+        const auto argv = makeArgv(args);
+        testing::internal::CaptureStderr();
+        const auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
+        const std::string error = testing::internal::GetCapturedStderr();
+        EXPECT_EQ(parsed.has_value(), diagnostics.size() == 0) << error;
+        if (diagnostics.size() == 0) {
+            EXPECT_TRUE(error.empty()) << error;
+        } else {
+            EXPECT_TRUE(error.starts_with("Error: ")) << error;
+            for (const auto diagnostic : diagnostics) {
+                EXPECT_TRUE(error.contains(diagnostic)) << error;
+            }
+        }
+    }
+};
+
+TEST_F(OptionScopeTest, ChecksCommandOptions) {
+    struct Case {
+        std::vector<std::string> args;
+        std::string_view refusedOption;
+    };
+    const auto cases = std::to_array<Case>({
+        {.args = {"summary", "--user", "root"}, .refusedOption = "--user cannot be used with the 'summary' command."},
+        {.args = {"summary", "--output", "csv"}, .refusedOption = "--output csv"},
+        {.args = {"system", "--field", "pid"}, .refusedOption = "--field"},
+        {.args = {"system", "-o", "vertical"}, .refusedOption = "-o vertical"},
+        {.args = {"top", "--sort-by", "pid"}, .refusedOption = "--sort-by"},
+        {.args = {"top", "--sort-order", "desc"}, .refusedOption = "--sort-order"},
+        {.args = {"top", "--network", "8080"}, .refusedOption = "--network"},
+        {.args = {"show", "--pid", "1", "--name", "other"}, .refusedOption = "--name"},
+        {.args = {"show", "--pid", "1", "--network", "8080"}, .refusedOption = "--network"},
+        {.args = {"pid", "1", "--ppid", "2"}, .refusedOption = "--ppid"},
+        {.args = {"pid", "1", "-p", "2"}, .refusedOption = "-p"},
+        {.args = {"list", "--network"}, .refusedOption = "--network"},
+        {.args = {"list", "--watch"}, .refusedOption = "--watch"},
+        {.args = {"name", "worker", "--io"}, .refusedOption = "--io"},
+        {.args = {"user", "root", "--threads"}, .refusedOption = "--threads"},
+        {.args = {"signal", "1", "0", "--output", "json"}, .refusedOption = "--output"},
+        {.args = {"renice", "1", "5", "-u", "root"}, .refusedOption = "-u"},
+        {.args = {"affinity", "1", "0", "-b"}, .refusedOption = "-b"},
+        {.args = {"list", "--network", "8080", "--sort-by", "pid"}, .refusedOption = {}},
+        {.args = {"name", "worker", "--remote-port", "443", "--field", "pid"}, .refusedOption = {}},
+        {.args = {"user", "root", "--net-protocol", "tcp", "-s", "S"}, .refusedOption = {}},
+        {.args = {"show", "--pid", "1", "--network"}, .refusedOption = {}},
+        {.args = {"pid", "1", "--columns", "pid"}, .refusedOption = {}},
+        {.args = {"top", "-p", "1", "--ppid", "2", "--cmdline", "--watch", "--count", "5", "--mem", "-o", "json"}, .refusedOption = {}},
+        {.args = {"system", "--output", "json"}, .refusedOption = {}},
+        {.args = {"summary", "--output", "json"}, .refusedOption = {}},
+        {.args = {"signal", "--help"}, .refusedOption = {}},
+        {.args = {"renice", "1", "5", "-h"}, .refusedOption = {}},
+        {.args = {"affinity", "--help"}, .refusedOption = {}},
+    });
+
+    for (const auto& [args, refusedOption] : cases) {
+        if (refusedOption.empty()) {
+            expectParse(args);
+        } else {
+            expectParse(args, {refusedOption, "'" + args.front() + "' command"});
+        }
+    }
+}
+
+TEST_F(OptionScopeTest, ChecksConflictingOptions) {
+    struct Case {
+        std::vector<std::string> args;
+        std::string_view option;
+        std::string_view conflict;
+    };
+    const auto cases = std::to_array<Case>({
+        {.args = {"top", "--output", "json", "--watch"}, .option = "--watch", .conflict = "--output json"},
+        {.args = {"system", "--watch", "1", "-o", "JSON"}, .option = "--watch", .conflict = "--output json"},
+        {.args = {"top", "--io", "--mem"}, .option = "--io", .conflict = "--mem"},
+        {.args = {"list", "--output", "json", "--field", "pid"}, .option = "--field", .conflict = "--output"},
+        {.args = {"list", "--field", "pid", "--output", "table"}, .option = "--field", .conflict = "--output"},
+        {.args = {"pid", "1", "--field", "pid", "--columns", "pid"}, .option = "--field", .conflict = "--columns"},
+        {.args = {"list", "--columns", "pid", "--output", "vertical"}, .option = "--columns", .conflict = "--output vertical"},
+        {.args = {"list", "--output", "tree", "--columns", "rss"}, .option = "--columns", .conflict = "--output tree"},
+        {.args = {"show", "--pid", "1", "--threads", "--output", "json"}, .option = "--threads", .conflict = "--output json"},
+        {.args = {"show", "--pid", "1", "--output", "table", "--children"}, .option = "--children", .conflict = "--output table"},
+        {.args = {"show", "--pid", "1", "--perf", "100", "-o", "csv"}, .option = "--perf", .conflict = "--output csv"},
+        {.args = {"pid", "1", "--output", "ndjson", "--environment"}, .option = "--environment", .conflict = "--output ndjson"},
+        {.args = {"pid", "1", "--network", "--output", "tree"}, .option = "--network", .conflict = "--output tree"},
+        {.args = {"pid", "1", "--open-files", "--columns", "pid"}, .option = "--open-files", .conflict = "--columns"},
+        {.args = {"pid", "1", "--field", "pid", "--maps"}, .option = "--maps", .conflict = "--field"},
+        {.args = {"list", "--columns", "pid,pid"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
+        {.args = {"list", "--columns", "PID,name, pid ", "--output", "json"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
+    });
+
+    for (const auto& [args, option, conflict] : cases) {
+        expectParse(args, {option, conflict, "'" + args.front() + "' command"});
+    }
+
+    expectParse({"pid", "1", "--threads", "--output", "vertical"});
+    expectParse({"list", "--brief", "--columns", "pid"});
+    for (const char* format : {"table", "csv", "json", "ndjson", "tree", "vertical"}) {
+        expectParse({"list", "--no-truncate-cmdline", "--output", format});
+    }
+}
+
+TEST_F(OptionScopeTest, ParsesUsageExamples) {
+    // Shell wrappers and pipelines are stripped, and PID placeholders use example values.
+    const auto examples = std::to_array<std::vector<std::string>>({
+        {"list"},
+        {"show", "--pid", "1"},
+        {"system"},
+        {"--help"},
+        {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc"},
+        {"show", "--pid", "1", "--children", "--open-files"},
+        {"system", "--watch", "1"},
+        {"top"},
+        {"top", "--io", "--count", "10"},
+        {"top", "--output", "json"},
+        {"top", "--watch", "2"},
+        {"top", "--user", "www-data", "--count", "10"},
+        {"summary"},
+        {"summary", "--output", "json"},
+        {"signal", "4242", "TERM"},
+        {"signal", "4242", "KILL"},
+        {"signal", "4242", "9"},
+        {"signal", "4242", "0"},
+        {"renice", "4242", "10"},
+        {"renice", "4242", "-5"},
+        {"affinity", "4242", "0,2-3"},
+        {"affinity", "4242", "0"},
+        {"show", "--pid", "1", "--affinity"},
+        {"list", "--pid", "1"},
+        {"list", "--ppid", "1"},
+        {"list", "--name", "nginx"},
+        {"list", "--user", "root"},
+        {"list", "--uid", "1000"},
+        {"list", "--state", "Z"},
+        {"list", "--cmdline", "--config"},
+        {"list", "--exec-path", "/usr/bin"},
+        {"list", "--name-regex", "^(fire|chrom)"},
+        {"list", "--cmdline-regex", R"(\.py$)"},
+        {"list", "--exec-path-regex", R"(/bin/python3(\.\d+)?$)"},
+        {"list", "--min-rss", "51200"},
+        {"list", "--max-rss", "102400"},
+        {"list", "--min-vm", "1024"},
+        {"list", "--max-vm", "524288"},
+        {"list", "--min-threads", "4"},
+        {"list", "--max-threads", "16"},
+        {"list", "--min-priority", "0"},
+        {"list", "--max-priority", "19"},
+        {"list", "--network", "8080"},
+        {"list", "--remote-port", "443"},
+        {"list", "--remote-addr", "10.0.0"},
+        {"list", "--remote-addr-regex", R"(^192\.168\.)"},
+        {"list", "--net-protocol", "tcp"},
+        {"list", "--net-state", "listen"},
+        {"list", "--field", "pid"},
+        {},
+        {"list", "--name", "bash"},
+        {"list", "--sort-by", "rss", "--sort-order", "desc"},
+        {"list", "--user", "myuser", "--sort-by", "cpu-time", "--sort-order", "desc"},
+        {"show", "--pid", "1234"},
+        {"show", "--pid", "1234", "--children", "--threads", "--open-files", "--network"},
+        {"list", "--name", "nginx", "--columns", "pid"},
+        {"show", "--pid", "1234", "--network"},
+        {"list", "--user", "myuser", "--output", "json"},
+        {"list", "--columns", "pid,name,state,rss", "--output", "csv"},
+        {"list", "--output", "tree"},
+        {"show", "--pid", "1", "--output", "vertical"},
+        {"list", "--name", "nginx", "--sort-by", "rss", "--sort-order", "desc"},
+        {"show", "--pid", "1", "--open-files", "--network"},
+        {"list", "--user", "www-data", "--output", "json"},
+    });
+
+    for (const auto& args : examples) {
+        expectParse(args);
     }
 }
 

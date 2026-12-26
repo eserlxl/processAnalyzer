@@ -11,8 +11,42 @@
 #include <regex>
 #include <csignal>
 #include <unordered_map>
+#include <utility>
 
 namespace {
+    constexpr std::string_view listingCommands = " list name user ";
+    constexpr std::string_view filterCommands = " list name user top ";
+    constexpr std::string_view inspectionCommands = " show pid ";
+    constexpr std::string_view processOutputCommands = " list name user show pid ";
+
+    constexpr auto optionScopes = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"--pid", " list name user show top "}, {"-p", " list name user show top "},
+        {"--name", filterCommands}, {"--user", filterCommands}, {"-u", filterCommands},
+        {"--state", filterCommands}, {"-s", filterCommands}, {"--ppid", filterCommands},
+        {"--uid", filterCommands}, {"--min-rss", filterCommands}, {"--max-rss", filterCommands},
+        {"--min-threads", filterCommands}, {"--max-threads", filterCommands},
+        {"--cmdline", filterCommands}, {"--exec-path", filterCommands},
+        {"--name-regex", filterCommands}, {"--cmdline-regex", filterCommands},
+        {"--exec-path-regex", filterCommands}, {"--min-vm", filterCommands}, {"--max-vm", filterCommands},
+        {"--min-priority", filterCommands}, {"--max-priority", filterCommands},
+        {"--network <port>", listingCommands}, {"--remote-port", listingCommands},
+        {"--remote-addr", listingCommands}, {"--remote-addr-regex", listingCommands},
+        {"--net-protocol", listingCommands}, {"--net-state", listingCommands},
+        {"--sort-by", listingCommands}, {"--sort-order", listingCommands},
+        {"--brief", listingCommands}, {"-b", listingCommands},
+        {"--columns", processOutputCommands}, {"--field", processOutputCommands},
+        {"--no-truncate-cmdline", processOutputCommands},
+        {"--output", processOutputCommands}, {"--output json", " list name user show pid top system summary "},
+        {"--children", inspectionCommands}, {"--descendants", inspectionCommands},
+        {"--threads", inspectionCommands}, {"--open-files", inspectionCommands},
+        {"--network", inspectionCommands}, {"--env", inspectionCommands},
+        {"--environment", inspectionCommands}, {"--maps", inspectionCommands},
+        {"--limits", inspectionCommands}, {"--cgroup", inspectionCommands},
+        {"--affinity", inspectionCommands}, {"--perf", inspectionCommands},
+        {"--watch", " system top "},
+        {"--count", " top "}, {"--io", " top "}, {"--mem", " top "},
+    });
+
     constexpr std::array<std::string_view, 15> validColumns = {
         "pid", "ppid", "uid", "user", "name", "state", "rss", "vm",
         "threads", "cmdline", "start-time", "elapsed-time",
@@ -163,11 +197,12 @@ void printUsage() {
               << "  --count <N>              Limit the ranking to the top N processes (default 15)\n"
               << "  --io                     Rank by disk I/O instead of CPU\n"
               << "  --mem                    Rank by resident memory (no sampling delay; excludes --io)\n"
-              << "  --output json            Emit the ranking as JSON (system and top accept json only)\n"
+              << "  --output json            Emit the ranking as JSON\n"
               << "  --name/--user/--state    Rank only processes matching the standard filters\n"
               << "\nOptions:\n"
               << "  -h, --help               Show this help message\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
+              << "                           Cannot be combined with --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show, list, name, user, or top\n"
               << "  --name <name>            Filter processes by name (contains)\n"
               << "  -u, --user <username>    Filter processes by username\n"
@@ -178,21 +213,27 @@ void printUsage() {
               << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
               << "  -b, --brief              Show brief process information (less columns)\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"
+              << "                           Use distinct columns with table, csv, json, or ndjson.\n"
               << "                           Valid: pid, ppid, uid, user, name, state, rss, vm,\n"
               << "                           threads, cmdline, start-time, elapsed-time, exec-path, nice, cwd\n"
               << "  --no-truncate-cmdline    Do not truncate command line output\n"
-              << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree, default: table)\n"
+              << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
+              << "                           Top, system, and summary accept only json with --output.\n"
               << "  --field <NAME>           Emit one column's raw value per process, one per line (no header/quoting;\n"
-              << "                           for scripting). Same field names as --columns.\n"
-              << "  --descendants            (With 'show' or 'pid') Show the full descendant subtree\n"
-              << "  --open-files             (With 'show' or 'pid') Show open files for process\n"
-              << "  --threads                (With 'show' or 'pid') Show threads for process\n"
-              << "  --network                (With 'show' or 'pid') Show network connections for process\n"
-              << "  --env, --environment     (With 'show' or 'pid') Show environment variables\n"
-              << "  --maps                   (With 'show' or 'pid') Show memory maps\n"
-              << "  --limits                 (With 'show' or 'pid') Show resource limits\n"
-              << "  --cgroup                 (With 'show' or 'pid') Show cgroup membership\n"
-              << "  --affinity               (With 'show' or 'pid') Show CPU affinity mask\n"
+              << "                           for scripting). Uses column names and excludes --output and --columns.\n"
+              << "\nInspection options for the default show and pid reports:\n"
+              << "  --children               Show direct child processes\n"
+              << "  --descendants            Show the full descendant subtree\n"
+              << "  --open-files             Show open files\n"
+              << "  --threads                Show threads\n"
+              << "  --network                Show network connections\n"
+              << "  --env, --environment     Show environment variables\n"
+              << "  --maps                   Show memory maps\n"
+              << "  --limits                 Show resource limits\n"
+              << "  --cgroup                 Show cgroup membership\n"
+              << "  --affinity               Show CPU affinity mask\n"
+              << "  --perf [MS]              Show sampled CPU and disk I/O usage (default 200 ms)\n"
+              << "\nFiltering options:\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"
               << "  --min-rss <KB>           Filter processes with RSS >= KB\n"
@@ -204,6 +245,7 @@ void printUsage() {
               << "  --name-regex <pattern>   Filter processes by name (regular expression)\n"
               << "  --cmdline-regex <pattern> Filter processes by command line (regular expression)\n"
               << "  --exec-path-regex <pattern> Filter processes by executable path (regular expression)\n"
+              << "  --network <port>         Filter by a connection's local port (list, name, user)\n"
               << "  --remote-port <port>     Filter by a connection's remote port (list)\n"
               << "  --remote-addr <pattern>  Filter by a connection's remote address (contains; list)\n"
               << "  --remote-addr-regex <pattern> Filter by remote address (regular expression; list)\n"
@@ -235,6 +277,10 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 potentialCommand == "summary") {
                 args.command = potentialCommand;
                 cliArgs.erase(cliArgs.begin()); // Consume the command
+                if (!cliArgs.empty() && (cliArgs.front() == "--help" || cliArgs.front() == "-h")) {
+                    args.showHelp = true;
+                    return args;
+                }
                 if (args.command == "pid") {
                     if (cliArgs.empty()) {
                         std::cerr << "Error: 'pid' command requires a PID value.\n";
@@ -347,26 +393,21 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
     }
 
     // If no explicit command like "list" or "show" was given, default to "list".
-    // This happens if cliArgs[0] was a flag, or cliArgs was empty after the command was consumed,
-    // or if cliArgs was initially empty (argc <= 1 handled earlier for --help).
-    if (args.command.empty() && !args.showHelp) {
+    if (args.command.empty()) {
         args.command = "list";
     }
 
     // Parse remaining arguments
+    std::vector<std::string_view> options;
     for (size_t i = 0; i < cliArgs.size(); ++i) {
-        std::string arg = cliArgs[i];
+        const std::string& arg = cliArgs[i];
+        std::string_view option = arg;
 
         if (arg == "--help" || arg == "-h") {
             args.showHelp = true;
             return args;
         }
         if (arg == "--pid" || arg == "-p") {
-            if (args.command != "show" && args.command != "list" && args.command != "name" &&
-                args.command != "user" && args.command != "top") {
-                std::cerr << "Error: " << arg << " cannot be used with '" << args.command << "'.\n";
-                return std::nullopt;
-            }
             if (i + 1 >= cliArgs.size()) {
                 std::cerr << "Error: --pid requires an argument.\n";
                 return std::nullopt;
@@ -433,10 +474,15 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             args.selectedColumns = utils::split(cliArgs[++i], ',');
-            for (auto& column : args.selectedColumns) {
-                column = utils::toLower(utils::trim(column));
-                if (!isValidColumn(column)) {
-                    std::cerr << "Error: Invalid column '" << column << "'.\n";
+            for (auto column = args.selectedColumns.begin(); column != args.selectedColumns.end(); ++column) {
+                *column = utils::toLower(utils::trim(*column));
+                if (!isValidColumn(*column)) {
+                    std::cerr << "Error: Invalid column '" << *column << "'.\n";
+                    return std::nullopt;
+                }
+                if (std::ranges::find(args.selectedColumns.begin(), column, *column) != column) {
+                    std::cerr << "Error: Duplicate column '" << *column << "' in --columns for the '"
+                              << args.command << "' command.\n";
                     return std::nullopt;
                 }
             }
@@ -489,6 +535,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             // If the next token is a valid port number, treat as list-filter.
             if (i + 1 < cliArgs.size()) {
                 if (auto port = parsePort(cliArgs[i + 1])) {
+                    option = "--network <port>";
                     args.networkPortFilter = port;
                     ++i;
                 } else {
@@ -710,86 +757,74 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             std::cerr << "Error: Unknown option '" << arg << "'.\n";
             return std::nullopt;
         } else {
-            // If it's not an option, and the command hasn't been set yet, it's the command.
-            // If the command has already been set, then this is an unexpected argument.
-            if (args.command.empty()) {
-                args.command = arg;
-            } else {
-                std::cerr << "Error: Unexpected argument '" << arg << "'.\n";
-                return std::nullopt;
-            }
+            std::cerr << "Error: Unexpected argument '" << arg << "'.\n";
+            return std::nullopt;
         }
+        options.push_back(option);
     }
 
-    // Final validation
-    if (args.command.empty() && !args.showHelp) {
-        std::cerr << "Error: No command provided. Use 'list' or 'show'.\n";
-        return std::nullopt;
+    // Match a whole command name in the space-delimited scope lists.
+    const std::string command = " " + args.command + " ";
+    std::string_view inspectionOption;
+    for (const auto option : options) {
+        const bool isOutput = option == "--output" || option == "-o";
+        std::string_view scopeOption = option;
+        if (isOutput) {
+            scopeOption = args.outputFormat == "json" ? "--output json" : "--output";
+        }
+        const auto scope = std::ranges::find_if(optionScopes, [scopeOption](const auto& entry) {
+            return entry.first == scopeOption;
+        });
+        if (scope == optionScopes.end() || !scope->second.contains(command)) {
+            std::cerr << "Error: " << option;
+            if (isOutput) {
+                std::cerr << ' ' << *args.outputFormat;
+            }
+            std::cerr << " cannot be used with the '" << args.command << "' command.\n";
+            return std::nullopt;
+        }
+        if (scope->second == inspectionCommands) {
+            inspectionOption = option;
+        }
     }
 
     if (args.command == "show" && !args.pid.has_value()) {
         std::cerr << "Error: 'show' command requires a PID using --pid or -p.\n";
         return std::nullopt;
     }
-    if (args.command == "pid" && !args.pid.has_value()) {
-        std::cerr << "Error: 'pid' command requires a PID value.\n";
-        return std::nullopt;
-    }
-
-    // Inspection flags are only valid with 'show' or 'pid' commands.
-    if ((args.showChildren || args.showDescendants || args.showOpenFiles || args.showNetworkConnections ||
-         args.showThreads || args.showEnv || args.showMemoryMaps ||
-         args.showLimits || args.showCgroupInfo || args.showAffinity || args.showPerf) &&
-        args.command != "show" && args.command != "pid") {
-        std::cerr << "Error: --children, --descendants, --open-files, --threads, --network, --env, --maps, --limits, --cgroup, --affinity, and --perf are only valid with 'show' or 'pid' commands.\n";
-        return std::nullopt;
-    }
-
-    // Network connection filters (--network <port>, --remote-port, --remote-addr,
-    // --remote-addr-regex, --net-protocol, --net-state) are only valid with the
-    // list-style commands.
-    const bool anyNetworkFilter = args.networkPortFilter.has_value() ||
-        args.networkRemotePort.has_value() || args.networkRemoteAddrFilter.has_value() ||
-        args.networkRemoteAddrRegexPattern.has_value() || args.networkProtocol.has_value() ||
-        args.networkState.has_value();
-    if (anyNetworkFilter &&
-        args.command != "list" && args.command != "name" && args.command != "user") {
-        std::cerr << "Error: network connection filters are only valid with the 'list' command.\n";
-        return std::nullopt;
-    }
-
-    // --ppid cannot be used with single-PID commands.
-    if (args.ppidFilter.has_value() && (args.command == "show" || args.command == "pid")) {
-        std::cerr << "Error: --ppid cannot be used with 'show' or 'pid' command.\n";
-        return std::nullopt;
-    }
-
-    // --watch refreshes the system and top commands.
-    if (args.watchIntervalSeconds.has_value() &&
-        args.command != "system" && args.command != "top") {
-        std::cerr << "Error: --watch is only valid with the 'system' and 'top' commands.\n";
-        return std::nullopt;
-    }
-
-    // --count, --io, and --mem only apply to the top command.
-    if ((args.topCount.has_value() || args.topByIo || args.topByMem) && args.command != "top") {
-        std::cerr << "Error: --count, --io, and --mem are only valid with the 'top' command.\n";
-        return std::nullopt;
-    }
-    // --io and --mem select mutually exclusive ranking modes.
     if (args.topByIo && args.topByMem) {
-        std::cerr << "Error: --io and --mem cannot be combined.\n";
+        std::cerr << "Error: --io and --mem cannot be combined for the 'top' command.\n";
         return std::nullopt;
     }
-
-    // The system and top commands render only their own human report or a JSON
-    // payload; csv/table/vertical are accepted by the generic --output parser but
-    // never honored here, so reject them instead of silently discarding the flag.
-    if ((args.command == "system" || args.command == "top") &&
-        args.outputFormat.has_value() && *args.outputFormat != "json") {
-        std::cerr << "Error: the '" << args.command
-                  << "' command supports '--output json' only.\n";
+    if (args.watchIntervalSeconds && args.outputFormat == "json") {
+        std::cerr << "Error: --watch cannot be combined with --output json for the '"
+                  << args.command << "' command.\n";
         return std::nullopt;
+    }
+    if (args.singleField && (args.outputFormat || !args.selectedColumns.empty())) {
+        std::cerr << "Error: --field cannot be combined with " << (args.outputFormat ? "--output" : "--columns")
+                  << " for the '" << args.command << "' command.\n";
+        return std::nullopt;
+    }
+    if (!args.selectedColumns.empty() && (args.outputFormat == "vertical" || args.outputFormat == "tree")) {
+        std::cerr << "Error: --columns cannot be combined with --output " << *args.outputFormat
+                  << " for the '" << args.command << "' command.\n";
+        return std::nullopt;
+    }
+    if (!inspectionOption.empty()) {
+        std::string conflict;
+        if (args.outputFormat && *args.outputFormat != "vertical") {
+            conflict = "--output " + *args.outputFormat;
+        } else if (args.singleField) {
+            conflict = "--field";
+        } else if (!args.selectedColumns.empty()) {
+            conflict = "--columns";
+        }
+        if (!conflict.empty()) {
+            std::cerr << "Error: " << inspectionOption << " cannot be combined with " << conflict
+                      << " for the '" << args.command << "' command.\n";
+            return std::nullopt;
+        }
     }
 
     return args;

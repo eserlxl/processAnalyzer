@@ -40,6 +40,8 @@ processAnalyzer [command] [options]
 -   **`[command]`**: The action to perform, such as `list` or `show`. If no command is provided, `list` is used by default.
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
+The CLI reports unsupported options and conflicting combinations on standard error and exits with status 1.
+
 **Common Commands:**
 
 -   `./processAnalyzer list`: List all running processes.
@@ -118,7 +120,8 @@ The `system` command prints a snapshot of system-wide resource usage.
 
 **Live monitoring:** pass `--watch [SECONDS]` to refresh the report continuously
 (clearing the screen each cycle) until interrupted with Ctrl-C. The interval
-defaults to 2 seconds.
+defaults to 2 seconds. Use `--output json` for a single JSON snapshot. Choose
+either `--watch` or `--output json`.
 ```bash
 ./processAnalyzer system --watch 1
 ```
@@ -143,8 +146,8 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--io` — rank by disk I/O (read + write bytes per second) instead of CPU.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
-- `--watch [SECONDS]` — refresh the ranking continuously (clearing the screen each cycle) until interrupted with Ctrl-C; defaults to 2 seconds.
-- The standard process filters (`--name`, `--user`, `--state`, `--uid`, `--min-rss`, `--name-regex`, ...) narrow the ranking to matching processes across all three modes.
+- `--watch [SECONDS]` — refresh the ranking continuously until interrupted with Ctrl-C. The display clears each cycle and the interval defaults to 2 seconds. Choose either `--watch` or `--output json`.
+- The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
 ```bash
 ./processAnalyzer top --io --count 10
@@ -159,6 +162,7 @@ The `summary` command aggregates the whole process population into the
 one-glance triage numbers that neither `system` (system-wide metrics) nor `top`
 (per-process ranking) reports: the total process count, a breakdown by state,
 the zombie count, and the total thread, resident, and virtual memory footprint.
+Its only command-specific option is `--output json`.
 
 ```bash
 # Human-readable population summary
@@ -214,10 +218,13 @@ affinity with `show --pid <PID> --affinity`.
 
 ### Filtering Options
 
-Apply these options with the `list` command to narrow down results.
+Apply these options with `list`, `name`, or `user` to narrow down results. The six
+connection filters, from `--network <port>` through `--net-state`, apply only to
+those three commands.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
+| `--pid <pid>` | Filter by process ID. | `--pid 1` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
 | `--name <name>` | Filter by process name (case-insensitive substring). | `--name nginx` |
 | `--user <user>` | Filter by username. | `--user root` |
@@ -245,7 +252,7 @@ Apply these options with the `list` command to narrow down results.
 
 ### Sorting Options
 
-Apply these options with the `list` command to order the results.
+Apply these options with `list`, `name`, or `user` to order the results.
 
 | Option | Description |
 | :--- | :--- |
@@ -280,15 +287,18 @@ Use these values with `--sort-by`:
 
 ### Output Control
 
-Customize the appearance of the output for the `list` command.
+Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
+option applies only to `list`, `name`, and `user`.
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>` | Output format. Options: `table` (default), `csv`, `json`, `ndjson`, `vertical`, `tree`. The `tree` format renders the listed processes as an indented parent/child forest keyed on ppid (like `pstree`). The `ndjson` format emits newline-delimited JSON — one object per line with no enclosing array — for streaming into tools like `jq` or log pipelines. |
-| `--columns <c1,c2...>`| Comma-separated list of columns to display. See [Column Reference](#column-reference) for valid names. |
+| `--output <format>` | Output format. Options: `table`, `csv`, `json`, `ndjson`, `vertical`, `tree`. Listings default to a table and `show` and `pid` default to a detailed report. The `tree` format renders the listed processes as an indented parent/child forest keyed on ppid (like `pstree`). The `ndjson` format emits newline-delimited JSON — one object per line with no enclosing array — for streaming into tools like `jq` or log pipelines. |
+| `--columns <c1,c2...>`| Comma-separated list of distinct columns for table, CSV, JSON, or NDJSON output. See [Column Reference](#column-reference) for valid names. |
 | `--field <NAME>` | Emit a single column's raw value, one process per line, with no header, quoting, or delimiters — for piping into shell tools (e.g. `for pid in $(processAnalyzer list --field pid)`). Uses the same names as the [Column Reference](#column-reference). |
 | `--no-truncate-cmdline`| Prevents truncating long command line arguments in the output. |
 | `--brief`, `-b` | Use a brief, single-line output format. |
+
+For raw values, use `--field` without `--output` or `--columns`.
 
 ### Column Reference
 
@@ -314,7 +324,10 @@ Use these names with `--columns`:
 
 ### Inspection Options
 
-Use these options with the `show` command to include additional details. May require `sudo`.
+Use these options with the default detailed report from `show` or `pid` to
+include additional sections. Some sections may require `sudo`. Inspection
+options conflict with `--columns`, `--field`, and explicit table, CSV, JSON,
+NDJSON, or tree output.
 
 | Option | Description |
 | :--- | :--- |
@@ -339,6 +352,7 @@ Use these options with the `show` command to include additional details. May req
 
 `pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
 `system` and `summary` also reject these options.
+The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help flags only.
 
 ---
 
