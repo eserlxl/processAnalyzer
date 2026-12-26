@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
-#include <exception>
+#include <format>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -168,13 +168,15 @@ void beginWatchFrame(bool firstFrame) {
     }
 }
 
-// Names every section that cannot be read and remembers whether any could.
+// Names every section that cannot be read and remembers whether any worked and whether any failed.
 struct SectionCheck {
     bool anySucceeded = false;
+    bool anyFailed = false;
 
     bool operator()(const auto& result, std::string_view section) {
         if (!result) {
             std::cerr << "Error reading " << section << ": " << result.error().message() << "\n";
+            anyFailed = true;
             return false;
         }
         anySucceeded = true;
@@ -803,231 +805,168 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return 0;
 }
 
-void printChildren(const ProcessAnalyzer& analyzer, int targetPid, bool noTruncateCmdline) {
-    auto childrenResult = analyzer.getChildProcesses(targetPid);
-    if (childrenResult) {
-        auto& children = *childrenResult;
-        if (!children.empty()) {
-            std::cout << "\nChildren:\n";
-            printProcessTable(children, getDefaultColumnsForTable(false), noTruncateCmdline);
-        } else {
-            std::cout << "\nNo children found.\n";
-        }
-    } else {
-        std::cerr << "\nError getting children: " << childrenResult.error().message() << "\n";
+void printChildren(const std::vector<ProcessInfo>& children, bool noTruncateCmdline) {
+    if (children.empty()) {
+        std::cout << "\nNo children found.\n";
+        return;
+    }
+    std::cout << "\nChildren:\n";
+    printProcessTable(children, getDefaultColumnsForTable(false), noTruncateCmdline);
+}
+
+void printDescendants(const ProcessInfo& root, std::vector<ProcessInfo> descendants, bool noTruncateCmdline) {
+    if (descendants.empty()) {
+        std::cout << "\nNo descendants found.\n";
+        return;
+    }
+    std::cout << "\nDescendants:\n";
+    descendants.insert(descendants.begin(), root);
+    printProcessForest(descendants, noTruncateCmdline);
+}
+
+void printOpenFiles(const std::vector<OpenFileDescriptorInfo>& fds) {
+    if (fds.empty()) {
+        std::cout << "\nNo open files found.\n";
+        return;
+    }
+    std::cout << "\nOpen Files:\n";
+    for (const auto& fdInfo : fds) {
+        std::cout << "  fd " << std::setw(3) << fdInfo.fd << ": "
+                  << escapeForTerminal(fdInfo.path) << "\n";
     }
 }
 
-void printDescendants(const ProcessAnalyzer& analyzer, int targetPid, bool noTruncateCmdline) {
-    auto descendantsResult = analyzer.getAllDescendantProcesses(targetPid);
-    if (descendantsResult) {
-        auto& descendants = *descendantsResult;
-        if (!descendants.empty()) {
-            std::cout << "\nDescendants:\n";
-            printProcessTable(descendants, getDefaultColumnsForTable(false), noTruncateCmdline);
-        } else {
-            std::cout << "\nNo descendants found.\n";
-        }
-    } else {
-        std::cerr << "\nError getting descendants: " << descendantsResult.error().message() << "\n";
+// "127.0.0.1:8080" or "[::1]:8080"; port 0 stands for any port.
+std::string formatEndpoint(const std::string& address, uint16_t port) {
+    const std::string host = address.contains(':') ? "[" + address + "]" : address;
+    return host + ":" + (port == 0 ? "*" : std::to_string(port));
+}
+
+void printNetworkConnections(const std::vector<NetworkConnection>& conns) {
+    if (conns.empty()) {
+        std::cout << "\nNo network connections found.\n";
+        return;
+    }
+    // IPv4 needs up to 21 characters and IPv6 up to 47, so the columns fit what is there.
+    auto localWidth = std::string_view("Local Address").size();
+    auto remoteWidth = std::string_view("Remote Address").size();
+    for (const auto& conn : conns) {
+        localWidth = std::max(localWidth, formatEndpoint(conn.localAddress, conn.localPort).size());
+        remoteWidth = std::max(remoteWidth, formatEndpoint(conn.remoteAddress, conn.remotePort).size());
+    }
+    const auto printRow = [&](std::string_view protocol, std::string_view local, std::string_view remote,
+                              std::string_view state) {
+        std::cout << std::format("  {:<8} {:<{}} {:<{}} {}\n", protocol, local, localWidth, remote, remoteWidth, state);
+    };
+    constexpr std::size_t otherWidth = 22; // protocol, state and the blanks between the columns
+    std::cout << "\nNetwork Connections:\n";
+    printRow("Proto", "Local Address", "Remote Address", "State");
+    std::cout << "  " << std::string(localWidth + remoteWidth + otherWidth, '-') << "\n";
+    for (const auto& conn : conns) {
+        printRow(conn.protocol, formatEndpoint(conn.localAddress, conn.localPort),
+                 formatEndpoint(conn.remoteAddress, conn.remotePort), conn.state);
     }
 }
 
-bool printOpenFiles(const ProcessAnalyzer& analyzer, int targetPid) {
-    try {
-        auto fdsResult = analyzer.getProcessOpenFileDetails(targetPid);
-        if (fdsResult) {
-            auto& fds = *fdsResult;
-            if (!fds.empty()) {
-                std::cout << "\nOpen Files:\n";
-                for (const auto& fdInfo : fds) {
-                    std::cout << "  fd " << std::setw(3) << fdInfo.fd << ": "
-                              << escapeForTerminal(fdInfo.path) << "\n";
-                }
-            } else {
-                std::cout << "\nNo open files found.\n";
-            }
-            return true;
-        }
-        std::cerr << "\nError reading open files: " << fdsResult.error().message() << "\n";
-        return false;
-    } catch (const std::exception& e) {
-        std::cerr << "Error reading open files: " << e.what() << "\n";
-        return false;
+void printThreads(const std::vector<ThreadInfo>& threads) {
+    if (threads.empty()) {
+        std::cout << "\nNo threads found.\n";
+        return;
+    }
+    constexpr std::string_view row = "  {:<8} {:<5} {:<12} {:<12} {}\n";
+    constexpr int separatorWidth = 57;
+    std::cout << "\nThreads:\n"
+              << std::format(row, "TID", "State", "User ticks", "Kernel ticks", "Name")
+              << "  " << std::string(separatorWidth, '-') << "\n";
+    for (const auto& thread : threads) {
+        std::cout << std::format(row, thread.tid, escapeForTerminal(thread.state), thread.cpuUserTimeTicks,
+                                 thread.cpuKernelTimeTicks, escapeForTerminal(thread.name));
     }
 }
 
-bool printNetworkConnections(const ProcessAnalyzer& analyzer, int targetPid) {
-    try {
-        auto connsResult = analyzer.getNetworkConnections(targetPid);
-        if (connsResult) {
-            auto& conns = *connsResult;
-            if (!conns.empty()) {
-                std::cout << "\nNetwork Connections:\n";
-                // Header
-                constexpr int colWidthProto = 8;
-                constexpr int colWidthAddress = 28;
-                constexpr int separatorWidth = 78;
-                std::cout << "  " << std::left << std::setw(colWidthProto) << "Proto"
-                          << ' ' << std::setw(colWidthAddress) << "Local Address"
-                          << ' ' << std::setw(colWidthAddress) << "Remote Address"
-                          << " State\n";
-                std::cout << "  " << std::string(separatorWidth, '-') << "\n";
-                for (const auto& conn : conns) {
-                    std::cout << "  " << std::left
-                              << std::setw(colWidthProto) << conn.protocol
-                              << ' ' << std::setw(colWidthAddress) << conn.localAddress
-                              << ' ' << std::setw(colWidthAddress) << conn.remoteAddress
-                              << ' ' << conn.state << "\n";
-                }
-            } else {
-                std::cout << "\nNo network connections found.\n";
-            }
-            return true;
-        }
-        std::cerr << "\nError reading network connections: " << connsResult.error().message() << "\n";
-        return false;
-    } catch (const std::exception& e) {
-        std::cerr << "Error reading network connections: " << e.what() << "\n";
-        return false;
+void printEnvironment(const std::vector<std::string>& env) {
+    if (env.empty()) {
+        std::cout << "\nNo environment variables found.\n";
+        return;
+    }
+    std::cout << "\nEnvironment Variables:\n";
+    for (const auto& entry : env) {
+        std::cout << "  " << escapeForTerminal(entry) << "\n";
     }
 }
 
-void printThreads(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto threadsResult = analyzer.getProcessThreads(targetPid);
-    if (threadsResult) {
-         auto& threads = *threadsResult;
-         if (!threads.empty()) {
-             std::cout << "\nThreads:\n";
-             // Header and Loop
-             constexpr int tidColumnWidth = 8;
-             constexpr int threadSeparatorWidth = 30;
-             std::cout << "  " << std::left << std::setw(tidColumnWidth) << "TID" << " Name\n";
-             std::cout << "  " << std::string(threadSeparatorWidth, '-') << "\n";
-             for(const auto& thread : threads) {
-                 std::cout << "  " << std::left << std::setw(tidColumnWidth) << thread.tid
-                           << ' ' << escapeForTerminal(thread.name) << "\n";
-             }
-         } else {
-             std::cout << "\nNo threads found.\n";
-         }
-    } else {
-        std::cerr << "\nError reading threads: " << threadsResult.error().message() << "\n";
+void printMemoryMaps(const std::vector<MemoryMapInfo>& maps) {
+    if (maps.empty()) {
+        std::cout << "\nNo memory maps found.\n";
+        return;
+    }
+    // Two 64-bit hex addresses separated by '-' span up to 33 chars.
+    constexpr int addrWidth = 33;
+    constexpr int permWidth = 6;
+    constexpr int separatorWidth = 74;
+    std::cout << "\nMemory Maps:\n";
+    std::cout << "  " << std::left << std::setw(addrWidth) << "Address Range"
+              << ' ' << std::setw(permWidth) << "Perms" << " Pathname\n";
+    std::cout << "  " << std::string(separatorWidth, '-') << "\n";
+    for (const auto& map : maps) {
+        std::ostringstream range;
+        range << std::hex << map.startAddress << "-" << map.endAddress;
+        std::cout << "  " << std::left << std::setw(addrWidth) << range.str()
+                  << ' ' << std::setw(permWidth) << escapeForTerminal(map.permissions)
+                  << ' ' << escapeForTerminal(map.pathname) << "\n";
     }
 }
 
-void printEnvironment(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto envResult = analyzer.getProcessEnvironment(targetPid);
-    if (envResult) {
-        auto& env = *envResult;
-        if (!env.empty()) {
-            std::cout << "\nEnvironment Variables:\n";
-            for (const auto& entry : env) {
-                std::cout << "  " << escapeForTerminal(entry) << "\n";
-            }
-        } else {
-            std::cout << "\nNo environment variables found.\n";
-        }
-    } else {
-        std::cerr << "\nError reading environment: " << envResult.error().message() << "\n";
+void printResourceLimits(const ResourceLimitInfo& info) {
+    if (info.limits.empty()) {
+        std::cout << "\nNo resource limits found.\n";
+        return;
+    }
+    constexpr int resourceWidth = 28;
+    constexpr int limitWidth = 22;
+    constexpr int separatorWidth = 79;
+    std::cout << "\nResource Limits:\n";
+    std::cout << "  " << std::left << std::setw(resourceWidth) << "Limit"
+              << ' ' << std::setw(limitWidth) << "Soft Limit"
+              << ' ' << std::setw(limitWidth) << "Hard Limit"
+              << " Units\n";
+    std::cout << "  " << std::string(separatorWidth, '-') << "\n";
+    for (const auto& lim : info.limits) {
+        std::cout << "  " << std::left << std::setw(resourceWidth) << escapeForTerminal(lim.resource)
+                  << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.softLimit)
+                  << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.hardLimit)
+                  << ' ' << escapeForTerminal(lim.units) << "\n";
     }
 }
 
-void printMemoryMaps(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto mapsResult = analyzer.getProcessMemoryMaps(targetPid);
-    if (mapsResult) {
-        auto& maps = *mapsResult;
-        if (!maps.empty()) {
-            // Two 64-bit hex addresses separated by '-' span up to 33 chars.
-            constexpr int addrWidth = 33;
-            constexpr int permWidth = 6;
-            constexpr int separatorWidth = 74;
-            std::cout << "\nMemory Maps:\n";
-            std::cout << "  " << std::left << std::setw(addrWidth) << "Address Range"
-                      << ' ' << std::setw(permWidth) << "Perms" << " Pathname\n";
-            std::cout << "  " << std::string(separatorWidth, '-') << "\n";
-            for (const auto& map : maps) {
-                std::ostringstream range;
-                range << std::hex << map.startAddress << "-" << map.endAddress;
-                std::cout << "  " << std::left << std::setw(addrWidth) << range.str()
-                          << ' ' << std::setw(permWidth) << escapeForTerminal(map.permissions)
-                          << ' ' << escapeForTerminal(map.pathname) << "\n";
-            }
-        } else {
-            std::cout << "\nNo memory maps found.\n";
-        }
-    } else {
-        std::cerr << "\nError reading memory maps: " << mapsResult.error().message() << "\n";
+void printCgroupInfo(const CgroupInfo& info) {
+    if (info.entries.empty()) {
+        std::cout << "\nNo cgroup entries found.\n";
+        return;
+    }
+    std::cout << "\nCgroup Membership:\n";
+    for (const auto& entry : info.entries) {
+        std::cout << "  " << entry.id << ":"
+                  << escapeForTerminal(entry.controllers) << ":"
+                  << escapeForTerminal(entry.path) << "\n";
     }
 }
 
-void printResourceLimits(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto limitsResult = analyzer.getProcessResourceLimits(targetPid);
-    if (limitsResult) {
-        auto& info = *limitsResult;
-        if (!info.limits.empty()) {
-            constexpr int resourceWidth = 28;
-            constexpr int limitWidth = 22;
-            constexpr int separatorWidth = 79;
-            std::cout << "\nResource Limits:\n";
-            std::cout << "  " << std::left << std::setw(resourceWidth) << "Limit"
-                      << ' ' << std::setw(limitWidth) << "Soft Limit"
-                      << ' ' << std::setw(limitWidth) << "Hard Limit"
-                      << " Units\n";
-            std::cout << "  " << std::string(separatorWidth, '-') << "\n";
-            for (const auto& lim : info.limits) {
-                std::cout << "  " << std::left << std::setw(resourceWidth) << escapeForTerminal(lim.resource)
-                          << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.softLimit)
-                          << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.hardLimit)
-                          << ' ' << escapeForTerminal(lim.units) << "\n";
-            }
-        } else {
-            std::cout << "\nNo resource limits found.\n";
-        }
-    } else {
-        std::cerr << "\nError reading resource limits: " << limitsResult.error().message() << "\n";
+void printAffinity(const CpuSet& affinity) {
+    const auto& cpus = affinity.cpus;
+    if (cpus.empty()) {
+        std::cout << "\nNo CPU affinity information found.\n";
+        return;
     }
+    std::cout << "\nCPU Affinity:\n  ";
+    for (std::size_t i = 0; i < cpus.size(); ++i) {
+        if (i != 0) { std::cout << ", "; }
+        std::cout << cpus[i];
+    }
+    std::cout << "\n";
 }
 
-void printCgroupInfo(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto cgroupResult = analyzer.getProcessCgroupInfo(targetPid);
-    if (cgroupResult) {
-        auto& info = *cgroupResult;
-        if (!info.entries.empty()) {
-            std::cout << "\nCgroup Membership:\n";
-            for (const auto& entry : info.entries) {
-                std::cout << "  " << entry.id << ":"
-                          << escapeForTerminal(entry.controllers) << ":"
-                          << escapeForTerminal(entry.path) << "\n";
-            }
-        } else {
-            std::cout << "\nNo cgroup entries found.\n";
-        }
-    } else {
-        std::cerr << "\nError reading cgroup info: " << cgroupResult.error().message() << "\n";
-    }
-}
-
-void printAffinity(const ProcessAnalyzer& analyzer, int targetPid) {
-    auto affinityResult = analyzer.getProcessCpuAffinity(targetPid);
-    if (affinityResult) {
-        const auto& cpus = affinityResult->cpus;
-        if (!cpus.empty()) {
-            std::cout << "\nCPU Affinity:\n  ";
-            for (std::size_t i = 0; i < cpus.size(); ++i) {
-                if (i != 0) { std::cout << ", "; }
-                std::cout << cpus[i];
-            }
-            std::cout << "\n";
-        } else {
-            std::cout << "\nNo CPU affinity information found.\n";
-        }
-    } else {
-        std::cerr << "\nError reading CPU affinity: " << affinityResult.error().message() << "\n";
-    }
-}
-
-void printPerformance(const ProcessAnalyzer& analyzer, int targetPid, int perfDurationMs) {
+bool printPerformance(const ProcessAnalyzer& analyzer, int targetPid, int perfDurationMs) {
     auto cpuResult = analyzer.getProcessCpuUsage(
         targetPid, std::chrono::milliseconds(perfDurationMs));
     auto ioResult = analyzer.getProcessDiskIoUsage(
@@ -1047,6 +986,7 @@ void printPerformance(const ProcessAnalyzer& analyzer, int targetPid, int perfDu
     } else {
         std::cerr << "  I/O:         error: " << ioResult.error().message() << "\n";
     }
+    return cpuResult.has_value() && ioResult.has_value();
 }
 
 int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -1062,45 +1002,29 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return 1;
     }
 
-    // If --columns is not used, print vertical details and exit.
-    // --field routes through the shared output block below instead.
-    if (args.selectedColumns.empty() && !args.outputFormat && !args.singleField) {
-        bool ok = true;
+    // The vertical report is the default and the only output with sections.
+    if (args.selectedColumns.empty() && !args.singleField && args.outputFormat.value_or("vertical") == "vertical") {
+        SectionCheck check;
+        const auto section = [&](bool requested, auto read, std::string_view name, auto print) {
+            if (!requested) return;
+            if (const auto result = (analyzer.*read)(targetPid); check(result, name)) print(*result);
+        };
         printVerticalProcessDetails(*infoResult);
-        if (args.showChildren) {
-            printChildren(analyzer, targetPid, args.noTruncateCmdline);
-        }
-        if (args.showDescendants) {
-            printDescendants(analyzer, targetPid, args.noTruncateCmdline);
-        }
-        if (args.showOpenFiles) {
-            ok = printOpenFiles(analyzer, targetPid) && ok;
-        }
-        if (args.showNetworkConnections) {
-            ok = printNetworkConnections(analyzer, targetPid) && ok;
-        }
-        if (args.showThreads) {
-            printThreads(analyzer, targetPid);
-        }
-        if (args.showEnv) {
-            printEnvironment(analyzer, targetPid);
-        }
-        if (args.showMemoryMaps) {
-            printMemoryMaps(analyzer, targetPid);
-        }
-        if (args.showLimits) {
-            printResourceLimits(analyzer, targetPid);
-        }
-        if (args.showCgroupInfo) {
-            printCgroupInfo(analyzer, targetPid);
-        }
-        if (args.showAffinity) {
-            printAffinity(analyzer, targetPid);
-        }
-        if (args.showPerf) {
-            printPerformance(analyzer, targetPid, args.perfDurationMs);
-        }
-        return ok ? 0 : 1; // Done with pid-specific output
+        section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children",
+                [&](const auto& children) { printChildren(children, args.noTruncateCmdline); });
+        section(args.showDescendants, &ProcessAnalyzer::getAllDescendantProcesses, "descendants",
+                [&](const auto& descendants) { printDescendants(*infoResult, descendants, args.noTruncateCmdline); });
+        section(args.showOpenFiles, &ProcessAnalyzer::getProcessOpenFileDetails, "open files", printOpenFiles);
+        section(args.showNetworkConnections, &ProcessAnalyzer::getNetworkConnections, "network connections",
+                printNetworkConnections);
+        section(args.showThreads, &ProcessAnalyzer::getProcessThreads, "threads", printThreads);
+        section(args.showEnv, &ProcessAnalyzer::getProcessEnvironment, "environment", printEnvironment);
+        section(args.showMemoryMaps, &ProcessAnalyzer::getProcessMemoryMaps, "memory maps", printMemoryMaps);
+        section(args.showLimits, &ProcessAnalyzer::getProcessResourceLimits, "resource limits", printResourceLimits);
+        section(args.showCgroupInfo, &ProcessAnalyzer::getProcessCgroupInfo, "cgroup info", printCgroupInfo);
+        section(args.showAffinity, &ProcessAnalyzer::getProcessCpuAffinity, "CPU affinity", printAffinity);
+        const bool perfOk = !args.showPerf || printPerformance(analyzer, targetPid, args.perfDurationMs);
+        return perfOk && !check.anyFailed ? 0 : 1;
     }
     // Otherwise, add to list for table/csv/json output
     std::vector<ProcessInfo> processesToDisplay;

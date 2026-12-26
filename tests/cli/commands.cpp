@@ -590,6 +590,110 @@ TEST_F(CliCommandsTest, ShowEmptyReadableFdFolderReportsEmptyLists) {
     EXPECT_NE(out.str().find("No network connections found."), std::string::npos);
 }
 
+TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showChildren = true;
+    expectSuccess();
+    const auto byDefault = out.str();
+    EXPECT_TRUE(byDefault.contains("\nChildren:\n")) << byDefault;
+
+    out.str("");
+    args.outputFormat = "vertical";
+    expectSuccess();
+    EXPECT_EQ(out.str(), byDefault);
+}
+
+TEST_F(CliCommandsTest, FailedSectionExitsOne) {
+    // The mock process has none of the files that these sections read.
+    const auto sections = std::to_array<std::pair<bool ParsedArguments::*, std::string_view>>({
+        {&ParsedArguments::showOpenFiles, "Error reading open files: "},
+        {&ParsedArguments::showNetworkConnections, "Error reading network connections: "},
+        {&ParsedArguments::showThreads, "Error reading threads: "},
+        {&ParsedArguments::showEnv, "Error reading environment: "},
+        {&ParsedArguments::showMemoryMaps, "Error reading memory maps: "},
+        {&ParsedArguments::showLimits, "Error reading resource limits: "},
+        {&ParsedArguments::showCgroupInfo, "Error reading cgroup info: "},
+        {&ParsedArguments::showAffinity, "Error reading CPU affinity: "},
+        {&ParsedArguments::showPerf, "  CPU:         error: "},
+    });
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showDescendants = true;
+    args.perfDurationMs = 1;
+    for (const auto& [section, message] : sections) {
+        SCOPED_TRACE(message);
+        out.str("");
+        err.str("");
+        args.*section = true;
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(err.str().starts_with(message)) << err.str();
+        EXPECT_TRUE(out.str().contains("\nNo descendants found.\n")) << out.str();
+        args.*section = false;
+    }
+}
+
+TEST_F(CliCommandsTest, PortsAreShown) {
+    mockProc.createFdDir(parentPid, {{2, "socket:[10001]"}, {3, "socket:[10002]"}, {4, "socket:[10003]"}});
+    mockProc.createSymlinkAt("net", "100/net"); // on Linux a link to self/net
+    const std::string rest = " 00000000:00000000 00:00000000 00000000 1000 0 ";
+    mockProc.createFileAt("100/net/tcp", "header\n0: 0100007F:1F90 0100007F:0050 01" + rest + "10001\n");
+    mockProc.createFileAt("100/net/tcp6",
+        "header\n0: 00000000000000000000000001000000:1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
+        "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF 01" + rest + "10003\n");
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showNetworkConnections = true;
+    expectSuccess();
+
+    const std::string longest = "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535";
+    const auto column = [&](std::string text) { return text.append(longest.size() + 1 - text.size(), ' '); };
+    const auto output = out.str();
+    EXPECT_TRUE(output.ends_with(
+        "  Proto    " + column("Local Address") + column("Remote Address") + "State\n"
+        "  " + std::string((2 * longest.size()) + 22, '-') + "\n"
+        "  TCP      " + column("127.0.0.1:8080") + column("127.0.0.1:80") + "ESTABLISHED\n"
+        "  TCP6     " + column("[::1]:8080") + column("*:*") + "LISTEN\n"
+        "  TCP6     " + column(longest) + column(longest) + "ESTABLISHED\n")) << output;
+}
+
+TEST_F(CliCommandsTest, ThreadColumns) {
+    constexpr int threadId = 101;
+    constexpr unsigned long userTicks = 120;
+    constexpr unsigned long kernelTicks = 35;
+    MockProc::AddThreadOptions thread{.statData = {}, .name = "pool"};
+    thread.statData.state = 'S';
+    thread.statData.utime = userTicks;
+    thread.statData.stime = kernelTicks;
+    mockProc.addThread(parentPid, threadId, thread);
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showThreads = true;
+    expectSuccess();
+    EXPECT_TRUE(out.str().contains("\n  TID      State User ticks   Kernel ticks Name\n")) << out.str();
+    EXPECT_TRUE(out.str().contains("\n  101      S     120          35           pool\n")) << out.str();
+}
+
+TEST_F(CliCommandsTest, DescendantsAsTree) {
+    constexpr int grandchildPid = 300;
+    mockProc.buildProcess(grandchildPid).withName("grandchild").withParent(workerPid)
+        .withCmdline({"grandchild", "--leaf"}).create();
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showDescendants = true;
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("\nDescendants:\n100 parent\n  200 worker\n    300 grandchild\n")) << out.str();
+
+    args.noTruncateCmdline = true;
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("\n    300 grandchild  grandchild --leaf\n")) << out.str();
+}
+
 TEST_F(CliCommandsTest, SummaryJson) {
     args.command = "summary";
     args.outputFormat = "json";

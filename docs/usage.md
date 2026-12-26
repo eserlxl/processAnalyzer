@@ -366,19 +366,21 @@ Use these names with `--columns`:
 
 ### Inspection Options
 
-Use these options with the default detailed report from `show` or `pid` to
-include additional sections. Some sections may require `sudo`. Inspection
+Use these options with the default detailed report from `show` or `pid`, which
+is also `--output vertical`, to include additional sections. Some sections may
+require `sudo`. When a section cannot be read, the error is reported on standard
+error, the other sections are still printed, and the exit status is 1. Inspection
 options conflict with `--columns`, `--field`, and explicit table, CSV, JSON,
 NDJSON, or tree output.
 
 | Option | Description |
 | :--- | :--- |
 | `--children` | Show direct child processes. |
-| `--descendants` | Show the full descendant subtree (children, grandchildren, ...). |
-| `--threads` | Show detailed information for each thread. |
+| `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) as an indented tree. `--no-truncate-cmdline` adds the command lines. |
+| `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
-| `--network` | Display active network connections (TCP/UDP/TCP6/UDP6). |
+| `--network` | Display active network connections (TCP/UDP/TCP6/UDP6) with address and port, such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the process's environment variables. |
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
