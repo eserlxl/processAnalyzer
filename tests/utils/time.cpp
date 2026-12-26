@@ -197,6 +197,8 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
     auto formattedPastStr = utils::formatTimestamp(pastTp, "%Y-%m-%d %H:%M:%S");
     ASSERT_TRUE(formattedPastStr.has_value());
     EXPECT_EQ(formattedPastStr.value(), "1970-01-01 00:00:01");
+    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::time_point(std::chrono::nanoseconds(-1)), "%F %T"),
+              "1969-12-31 23:59:59");
 
     // Test a date in the future (e.g., year 2037-12-31 23:59:59)
     auto futureTp = std::chrono::system_clock::from_time_t(timestamp2037End);

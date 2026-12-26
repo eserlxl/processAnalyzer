@@ -100,7 +100,7 @@ static Result<::std::string> formatUtcTimestamp(::std::time_t tt, const ::std::s
 }
 
 Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp, const ::std::string& formatStr) {
-    return formatUtcTimestamp(::std::chrono::system_clock::to_time_t(tp), formatStr);
+    return formatUtcTimestamp(::std::chrono::system_clock::to_time_t(::std::chrono::floor<::std::chrono::seconds>(tp)), formatStr);
 }
 
 Result<::std::string> formatTimestamp(long long unixTimestamp) {
