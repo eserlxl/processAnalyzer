@@ -59,7 +59,7 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getSystemClockTicksPerSecond()`: Returns the number of clock ticks per second (`USER_HZ`), essential for interpreting certain `/proc` values.
 -   `getSystemMemoryInfo()`: Retrieves system-wide memory and swap usage (total, free, available, cached).
 -   `getSystemLoadAverage()`: Gets the 1, 5, and 15-minute system load averages.
--   `getSystemDiskUsage()`: Returns usage statistics for all mounted filesystems.
+-   `getSystemDiskUsage()`: Returns usage statistics for mounted filesystems parsed from `/proc/mounts`, decoding octal escape sequences (such as `\040`, `\011`, `\012`, and `\134`) in device names and mount points. When multiple entries share a mount point, only the last entry is kept (if that last entry has an excluded type, the path is omitted). Excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`) are included when `statvfs()` succeeds and reports nonzero capacity; entries where `statvfs()` fails or reports zero total size are skipped. Note that an unresponsive or dead network mount can still block `statvfs()`, as `df` does.
 -   `getSystemDiskIoStats()`: Gets aggregated device-level disk I/O statistics.
 -   `getNetworkInterfaceStats()`: Retrieves I/O statistics for all network interfaces.
 -   `getSystemActivityStats()`: Provides system-wide statistics like context switches and total processes and threads created since boot.

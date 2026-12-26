@@ -55,6 +55,29 @@ std::vector<RawCpuLine> parsePerCpuLines(const std::string& content) {
     return result;
 }
 
+// Decode octal escape sequences (\NNN) used by the kernel in /proc/mounts fields.
+std::string decodeMountEscapes(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    auto isOctal = [](char ch) { return ch >= '0' && ch <= '7'; };
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '\\' && i + 3 < input.size()
+            && isOctal(input[i + 1]) && isOctal(input[i + 2]) && isOctal(input[i + 3])) {
+            const int value = ((input[i + 1] - '0') * 64)
+                            + ((input[i + 2] - '0') * 8)
+                            + (input[i + 3] - '0');
+            constexpr int maxByteValue = 0xFF;
+            if (value <= maxByteValue) {
+                out.push_back(static_cast<char>(static_cast<unsigned char>(value)));
+                i += 3;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
 // Helper to parse /proc/stat for system boot time
 utils::Result<long long> parseSystemBootTime(std::string_view statContent) {
     std::istringstream iss{std::string(statContent)};
@@ -339,12 +362,11 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
         "proc", "sysfs", "devtmpfs", "cgroup", "cgroup2", "tmpfs", "devpts",
         "hugetlbfs", "mqueue", "debugfs", "tracefs", "securityfs", "pstore",
         "bpf", "autofs", "fusectl", "efivarfs", "configfs",
-        // kernel virtual filesystems and snap/container layers
-        "binfmt_misc", "overlay", "squashfs", "ramfs",
-        // FUSE-based virtual filesystems (portal, gvfs, sshfs, etc.)
-        "fuse", "fuseblk"
+        // kernel virtual filesystems and read-only squashfs images
+        "binfmt_misc", "squashfs", "ramfs",
     };
-    std::vector<MountPointInfo> result;
+    std::vector<MountPointInfo> entries;
+    std::unordered_map<std::string, std::size_t> indexByMountPoint;
     std::istringstream iss{*content};
     std::string line;
     while (std::getline(iss, line)) {
@@ -357,9 +379,19 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
         if (!(ls >> mp.device >> mp.mountPoint >> mp.filesystemType >> opts >> freq >> passno)) {
             continue;
         }
+        mp.device = decodeMountEscapes(mp.device);
+        mp.mountPoint = decodeMountEscapes(mp.mountPoint);
+        // A later mount at the same path hides earlier ones, even if its type is filtered out.
+        auto [it, inserted] = indexByMountPoint.try_emplace(mp.mountPoint, entries.size());
+        if (inserted) {
+            entries.push_back(std::move(mp));
+        } else {
+            entries[it->second] = std::move(mp);
+        }
+    }
+    std::vector<MountPointInfo> result;
+    for (auto& mp : entries) {
         if (pseudoFsTypes.contains(mp.filesystemType)) continue;
-        // Filter fuse.* subtypes (fuse.portal, fuse.gvfsd-fuse, fuse.sshfs, etc.)
-        if (mp.filesystemType.starts_with("fuse.")) continue;
         struct statvfs sv{};
         if (statvfs(mp.mountPoint.c_str(), &sv) != 0) continue;
         mp.totalSpaceBytes = static_cast<unsigned long long>(sv.f_blocks) * sv.f_frsize;

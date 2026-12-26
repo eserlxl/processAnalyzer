@@ -106,7 +106,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
-- **Disk Usage** — for each mounted filesystem: device, mount point, total space (GiB), free space (GiB).
+- **Disk Usage** — for each mounted filesystem with nonzero capacity (including `overlay` and FUSE mounts, excluding `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems; see the [API Reference](api-reference.md) for the full list): device, mount point, total space (GiB), free space (GiB). Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive or dead network mount can still block `statvfs()`, as `df` does.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.

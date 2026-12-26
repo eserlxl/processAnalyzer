@@ -94,6 +94,95 @@ TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
     EXPECT_TRUE(result.value().empty());
 }
 
+TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
+    mockProc->createDirectoryAt("my disk");
+    mockProc->createDirectoryAt("other\tdir\n\\");
+    const std::string plainPath = mockProc->getPath();
+    const std::string realPath = plainPath + "/my disk";
+    const std::string escapedPath = plainPath + "/my\\040disk";
+    const std::string specialRealPath = plainPath + "/other\tdir\n\\";
+    const std::string specialEscapedPath = plainPath + R"(/other\011dir\012\134)";
+    std::string mountsContent =
+        "/dev/sda1 " + plainPath + " ext4 rw,relatime 0 0\n"
+        "label\\043disk\\0401 " + escapedPath + " ext4 rw,relatime 0 0\n"
+        "/dev/sd\\134040\\0111\\012x " + specialEscapedPath + " ext4 rw,relatime 0 0\n";
+    mockProc->createFileAt("mounts", mountsContent);
+
+    auto result = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(result.has_value());
+    const auto& mounts = result.value();
+    ASSERT_EQ(mounts.size(), 3U);
+    EXPECT_EQ(mounts[0].device, "/dev/sda1");
+    EXPECT_EQ(mounts[0].mountPoint, plainPath);
+    EXPECT_EQ(mounts[1].device, "label#disk 1");
+    EXPECT_EQ(mounts[1].mountPoint, realPath);
+    EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[2].device, "/dev/sd\\040\t1\nx");
+    EXPECT_EQ(mounts[2].mountPoint, specialRealPath);
+    EXPECT_GT(mounts[2].totalSpaceBytes, 0ULL);
+}
+
+TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
+    const std::string overlayPath = mockProc->getPath();
+    mockProc->createDirectoryAt("ntfs");
+    mockProc->createDirectoryAt("sshfs");
+    mockProc->createDirectoryAt("fuse");
+    const std::string ntfsPath = overlayPath + "/ntfs";
+    const std::string sshfsPath = overlayPath + "/sshfs";
+    const std::string fusePath = overlayPath + "/fuse";
+    std::string mountsContent =
+        "overlay " + overlayPath + " overlay rw,relatime 0 0\n"
+        "/dev/sdb1 " + ntfsPath + " fuseblk rw,nosuid,nodev 0 0\n"
+        "user@host:/srv " + sshfsPath + " fuse.sshfs rw,nosuid,nodev 0 0\n"
+        "custom " + fusePath + " fuse rw 0 0\n"
+        "portal /nonexistent/fuse/portal fuse.portal rw 0 0\n";
+    mockProc->createFileAt("mounts", mountsContent);
+
+    auto result = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(result.has_value());
+    const auto& mounts = result.value();
+    ASSERT_EQ(mounts.size(), 4U);
+    EXPECT_EQ(mounts[0].device, "overlay");
+    EXPECT_EQ(mounts[0].mountPoint, overlayPath);
+    EXPECT_EQ(mounts[0].filesystemType, "overlay");
+    EXPECT_GT(mounts[0].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[1].filesystemType, "fuseblk");
+    EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[2].filesystemType, "fuse.sshfs");
+    EXPECT_GT(mounts[2].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[3].filesystemType, "fuse");
+    EXPECT_GT(mounts[3].totalSpaceBytes, 0ULL);
+}
+
+TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
+    const std::string overmountedPath = mockProc->getPath();
+    mockProc->createDirectoryAt("hidden_by_tmpfs");
+    mockProc->createDirectoryAt("automounted");
+    const std::string hiddenPath = overmountedPath + "/hidden_by_tmpfs";
+    const std::string autoPath = overmountedPath + "/automounted";
+    std::string mountsContent =
+        "/dev/sda1 " + overmountedPath + " ext4 rw,relatime 0 0\n"
+        "/dev/sdb1 " + overmountedPath + " xfs rw,relatime 0 0\n"
+        "/dev/sdc1 " + hiddenPath + " ext4 rw,relatime 0 0\n"
+        "tmpfs " + hiddenPath + " tmpfs rw,nosuid,nodev 0 0\n"
+        "systemd-1 " + autoPath + " autofs rw,relatime 0 0\n"
+        "/dev/sdd1 " + autoPath + " ext4 rw,relatime 0 0\n";
+    mockProc->createFileAt("mounts", mountsContent);
+
+    auto result = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(result.has_value());
+    const auto& mounts = result.value();
+    ASSERT_EQ(mounts.size(), 2U);
+    EXPECT_EQ(mounts[0].device, "/dev/sdb1");
+    EXPECT_EQ(mounts[0].mountPoint, overmountedPath);
+    EXPECT_EQ(mounts[0].filesystemType, "xfs");
+    EXPECT_GT(mounts[0].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[1].device, "/dev/sdd1");
+    EXPECT_EQ(mounts[1].mountPoint, autoPath);
+    EXPECT_EQ(mounts[1].filesystemType, "ext4");
+    EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
+}
+
 TEST_F(GetSystemDiskUsageTest, MissingMountsReturnsError) {
     auto result = analyzer.getSystemDiskUsage();
     EXPECT_FALSE(result.has_value());
