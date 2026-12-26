@@ -15,6 +15,21 @@ bool hasError(const utils::Result<T>& res, utils::UtilsError expectedError) {
     return !res.has_value() && res.error().value() == static_cast<int>(expectedError);
 }
 
+TEST(NumericSignTest, RejectsMultipleLeadingSigns) {
+    EXPECT_FALSE(utils::isInteger("+-1"));
+    EXPECT_FALSE(utils::isFloatingPoint("+-1.0"));
+    EXPECT_TRUE(hasError(utils::toInt("+-1"), utils::UtilsError::invalidArgument));
+    EXPECT_TRUE(hasError(utils::toLong("+-1"), utils::UtilsError::invalidArgument));
+    EXPECT_TRUE(hasError(utils::toFloat("+-1.0"), utils::UtilsError::invalidArgument));
+    EXPECT_TRUE(hasError(utils::toDouble("+-1.0"), utils::UtilsError::invalidArgument));
+}
+
+TEST(NumericSignTest, AcceptsSingleLeadingPlus) {
+    EXPECT_EQ(utils::toInt("+FF", 16), 255);
+    EXPECT_EQ(utils::toDouble("+.5"), 0.5);
+    EXPECT_EQ(utils::toDouble("+1e-5"), 1e-5);
+}
+
 // --- isInteger ---
 TEST(StringConversionTest, IsIntegerValid) {
     EXPECT_TRUE(utils::isInteger("123"));

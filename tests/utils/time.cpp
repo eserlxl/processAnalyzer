@@ -145,10 +145,54 @@ TEST(TimeUtilsTest, FormatTimestampUnix) {
     ASSERT_TRUE(resultNonLeap.has_value());
     EXPECT_EQ(resultNonLeap.value(), "2023-03-01 00:00:00");
 
-    // Test error path for negative inputs
-    auto resultNegative = utils::formatTimestamp(negativeTestValue);
-    EXPECT_FALSE(resultNegative.has_value());
-    EXPECT_EQ(resultNegative.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    auto resultNegative = utils::formatTimestamp(-1LL);
+    ASSERT_TRUE(resultNegative.has_value());
+    EXPECT_EQ(resultNegative.value(), "1969-12-31 23:59:59");
+}
+
+TEST(TimestampRangeTest, FormatsUnixSecondsOutsideSystemClockRange) {
+    constexpr long long farFutureSeconds = 20000000000LL;
+    EXPECT_EQ(utils::formatTimestamp(farFutureSeconds), "2603-10-11 11:33:20");
+    EXPECT_EQ(utils::formatTimestamp(distantPastTimestamp), "1000-01-01 00:00:00");
+}
+
+TEST(TimestampRangeTest, RejectsUnixSecondsOutsideCalendarRange) {
+    const auto result = utils::formatTimestamp(distantFutureTimestamp);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::outOfRange));
+}
+
+TEST(TimestampRangeTest, RejectsDatesOutsideSystemClockRange) {
+    const std::string format = "%Y-%m-%d %H:%M:%S";
+    for (const auto* date : {"2500-01-01 00:00:00", "1600-01-01 00:00:00"}) {
+        const auto result = utils::parseTimestamp(date, format);
+        ASSERT_FALSE(result.has_value()) << date;
+        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::outOfRange)) << date;
+    }
+}
+
+TEST(TimestampRangeTest, ParsesUnpaddedFields) {
+    const std::string format = "%Y-%m-%d %H:%M:%S";
+    const auto padded = utils::parseTimestamp("2024-03-09 07:30:00", format);
+    ASSERT_TRUE(padded.has_value());
+    EXPECT_EQ(utils::parseTimestamp("2024-3-9 07:30:00", format), padded);
+    EXPECT_EQ(utils::parseTimestamp("2024-3-9 7:30:00", format), padded);
+
+    const auto clockOnly = utils::parseTimestamp("07:30:00", "%H:%M:%S");
+    ASSERT_TRUE(clockOnly.has_value());
+    EXPECT_EQ(utils::parseTimestamp("7:30:00", "%H:%M:%S"), clockOnly);
+}
+
+TEST(TimestampRangeTest, FormatWithoutDayMeansFirstOfMonth) {
+    const auto firstOfMarch = utils::parseTimestamp("2024-03-01", "%Y-%m-%d");
+    ASSERT_TRUE(firstOfMarch.has_value());
+    EXPECT_EQ(utils::parseTimestamp("2024-3", "%Y-%m"), firstOfMarch);
+}
+
+TEST(TimestampRangeTest, RejectsIncompleteAndTrailingInput) {
+    const std::string format = "%Y-%m-%d %H:%M:%S";
+    EXPECT_FALSE(utils::parseTimestamp("2024-03-09 07:30", format).has_value());
+    EXPECT_FALSE(utils::parseTimestamp("2024-03-09 07:30:00 extra", format).has_value());
 }
 
 TEST(TimeUtilsTest, FormatTimestampChrono) {

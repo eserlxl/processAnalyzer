@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
+#include <cerrno>
 #include <ctime>
 
 #include <iomanip>
 #include <sstream>
 #include <chrono> // Ensure chrono is included for time_point
+#include <tuple>
+#include <utility>
 
 namespace utils {
 
@@ -59,18 +62,10 @@ Result<::std::chrono::steady_clock::time_point> getCurrentSteadyTime() {
     return ::std::chrono::steady_clock::now();
 }
 
-/// @brief Formats a system_clock::time_point into a string using a specified format.
-///
-/// This function interprets the time_point in the system's local timezone.
-///
-/// @param tp The time_point to format.
-/// @param formatStr The format string (e.g., "%Y-%m-%d %H:%M:%S").
-/// @return A formatted string, or an error code if the format string is empty or formatting fails.
-Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp, const ::std::string& formatStr) {
+static Result<::std::string> formatUtcTimestamp(::std::time_t tt, const ::std::string& formatStr) {
     if (formatStr.empty()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
-    auto tt = ::std::chrono::system_clock::to_time_t(tp);
     ::std::tm tmBuf{};
     bool success = false;
 
@@ -92,7 +87,7 @@ Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp
 #endif
 
     if (!success) {
-        return ::std::unexpected(make_error_code(UtilsError::unknownError));
+        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
     }
 
     ::std::stringstream ss;
@@ -104,99 +99,65 @@ Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp
     return ss.str();
 }
 
-/// @brief Formats a Unix timestamp into a string using the default format.
-///
-/// @param unixTimestamp The Unix timestamp in seconds since epoch.
-/// @return A Result object containing the formatted string, or an error code if input is invalid.
-Result<::std::string> formatTimestamp(long long unixTimestamp) {
-    if (unixTimestamp < 0) {
-        return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
-    }
-    auto tt = static_cast<::std::time_t>(unixTimestamp);
-    auto tp = ::std::chrono::system_clock::from_time_t(tt);
-    return formatTimestamp(tp, "%Y-%m-%d %H:%M:%S");
+Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp, const ::std::string& formatStr) {
+    return formatUtcTimestamp(::std::chrono::system_clock::to_time_t(tp), formatStr);
 }
 
-/// @brief Parses a timestamp string into a system_clock::time_point.
-///
-/// This function interprets the input timestamp string according to the provided
-/// format string and the system's local timezone. The `std::mktime` function
-/// is used, which assumes local time for the input tm struct and converts it
-/// to a UTC std::time_t. This can lead to ambiguity if the input is intended
-/// to be UTC.
-///
-/// WARNING: This function relies on std::time_t for conversion, which may be a
-/// 32-bit integer on some systems, leading to the "Year 2038 problem". Timestamps
-/// beyond January 19, 2038, may not be represented correctly.
-///
-/// @param timestampStr The string to parse.
-/// @param formatStr The format string (e.g., "%Y-%m-%d %H:%M:%S").
-/// @return A std::chrono::system_clock::time_point, or an error code if parsing fails or the date is invalid.
+Result<::std::string> formatTimestamp(long long unixTimestamp) {
+    if (!::std::in_range<::std::time_t>(unixTimestamp)) {
+        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
+    }
+    return formatUtcTimestamp(static_cast<::std::time_t>(unixTimestamp), "%Y-%m-%d %H:%M:%S");
+}
+
 Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::string& timestampStr, const ::std::string& formatStr) {
     if (timestampStr.empty() || formatStr.empty()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 
-    ::std::tm tmBuf{};
-    ::std::stringstream ss;
-    ss << timestampStr;
-    // Use std::get_time for parsing
-    ss >> ::std::get_time(&tmBuf, formatStr.c_str());
-    
+    ::std::tm parsed{};
+    parsed.tm_mday = 1; // A format without a day means the first of the month.
+    parsed.tm_wday = -1;
+    parsed.tm_yday = -1;
+    // A final literal catches input that ends before get_time reads the whole format.
+    constexpr char endMarker = '\x01';
+    const auto completeFormat = formatStr + endMarker;
+    ::std::istringstream ss(timestampStr + endMarker);
+    ss >> ::std::get_time(&parsed, completeFormat.c_str());
     if (ss.fail()) {
-        // Parsing failed, return error
         return ::std::unexpected(make_error_code(UtilsError::timeParseError));
     }
-
-    // Set tm_isdst to 0 because we are parsing a UTC timestamp.
-    tmBuf.tm_isdst = 0;
-    ::std::time_t tt;
-
-#ifdef _WIN32
-    tt = _mkgmtime(&tmBuf);
-#else
-    tt = timegm(&tmBuf);
-#endif
-
-    // Do not treat tt == -1 as a failure: it is the valid representation of
-    // 1969-12-31 23:59:59 UTC (one second before the epoch). The round-trip check
-    // below is the real validator — it rejects a genuine timegm failure because the
-    // reformatted -1 ("1969-12-31 23:59:59") will not match a non-pre-epoch input.
-
-    // Round-trip check: Convert the time_t back to tm using gmtime, format it, and compare.
-    // This is crucial for detecting invalid dates like Feb 30th that get_time might parse but timegm rejects.
-    ::std::tm tmBufCheck{};
-    bool success = false;
-#ifdef _WIN32
-    if (::gmtime_s(&tmBufCheck, &tt) == 0) {
-        success = true;
-    }
-#elif defined(__unix__) || defined(__unix) || defined(__linux__) || defined(__APPLE__)
-    if (gmtime_r(&tt, &tmBufCheck) != nullptr) {
-        success = true;
-    }
-#else
-    if (::std::tm* tmp = ::std::gmtime(&tt)) {
-        tmBufCheck = *tmp;
-        success = true;
-    }
-#endif
-
-    if (!success) {
-        // This should theoretically not happen if timegm succeeded
-        return ::std::unexpected(make_error_code(UtilsError::unknownError));
-    }
-
-    ::std::stringstream checkSs;
-    checkSs << ::std::put_time(&tmBufCheck, formatStr.c_str());
-
-    // Compare the re-formatted string with the original input string.
-    // If they don't match, it means an invalid date/time was entered and normalized differently.
-    if (checkSs.fail() || checkSs.str() != timestampStr) {
+    if (ss.peek() != ::std::char_traits<char>::eof()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
     }
-    
-    return ::std::chrono::system_clock::from_time_t(tt);
+
+    auto normalized = parsed;
+    errno = 0;
+#ifdef _WIN32
+    const auto tt = _mkgmtime(&normalized);
+#else
+    const auto tt = timegm(&normalized);
+#endif
+    // The second before the epoch also converts to -1.
+    if (tt == static_cast<::std::time_t>(-1) && errno != 0) {
+        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
+    }
+
+    if (::std::tie(parsed.tm_year, parsed.tm_mon, parsed.tm_mday, parsed.tm_hour, parsed.tm_min, parsed.tm_sec) !=
+        ::std::tie(normalized.tm_year, normalized.tm_mon, normalized.tm_mday, normalized.tm_hour, normalized.tm_min, normalized.tm_sec) ||
+        (parsed.tm_wday != -1 && parsed.tm_wday != normalized.tm_wday) ||
+        (parsed.tm_yday != -1 && parsed.tm_yday != normalized.tm_yday)) {
+        return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
+    }
+
+    using Clock = ::std::chrono::system_clock;
+    using ::std::chrono::seconds;
+    constexpr auto minSeconds = ::std::chrono::ceil<seconds>(Clock::duration::min()).count();
+    constexpr auto maxSeconds = ::std::chrono::floor<seconds>(Clock::duration::max()).count();
+    if (tt < minSeconds || tt > maxSeconds) {
+        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
+    }
+    return Clock::from_time_t(tt);
 }
 
 } // namespace utils

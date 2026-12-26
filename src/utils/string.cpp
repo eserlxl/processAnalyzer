@@ -263,8 +263,11 @@ Result<T> parseNumeric(std::string_view s, int base) {
     auto lastCharPos = s.find_last_not_of(whitespace);
     std::string_view trimmedSv = s.substr(firstCharPos, lastCharPos - firstCharPos + 1);
 
-    if (!trimmedSv.empty() && trimmedSv.front() == '+') {
+    if (trimmedSv.front() == '+') {
         trimmedSv.remove_prefix(1);
+        if (trimmedSv.empty() || trimmedSv.starts_with('-') || trimmedSv.starts_with('+')) {
+            return std::unexpected(make_error_code(UtilsError::invalidArgument));
+        }
     }
 
     T value{}; // Value-initialize

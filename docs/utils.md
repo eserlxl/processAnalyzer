@@ -68,6 +68,8 @@ The custom error codes are defined in the `UtilsError` enum:
 - `UtilsError::timeParseError`: An error occurred while parsing a time string.
 - `UtilsError::outOfRange`: A value was out of range.
 
+Utility errors with a standard equivalent compare equal to the corresponding `std::errc` condition. For example, `UtilsError::fileNotFound` maps to `std::errc::no_such_file_or_directory`. `UtilsError::none` compares equal to a default-constructed `std::error_condition`.
+
 ### Analyzer-Specific Errors
 These errors are used within the `analyzer` component.
 - `UtilsError::analyzerPermissionDenied`: Analyzer: Permission denied during process analysis.
@@ -208,6 +210,9 @@ int main() {
 
 ## Numeric Parsing/Validation
 
+Numeric conversions and checks reject multiple leading signs. Integer bases must be between 2 and 36, with base 10 used by default.
+
+- `template<typename TInt> std::optional<TInt> parseInteger(std::string_view text, int base = 10)`: Parses an integer and returns `std::nullopt` on failure.
 - `template<typename T> bool tryParse(std::string_view s, T& out)`: Safely parses a string view and updates the output variable on success.
 - `bool isInteger(std::string_view s)`: Checks if a string represents an integer.
 - `bool isFloatingPoint(std::string_view s)`: Checks if a string represents a floating-point number.
@@ -231,10 +236,10 @@ int main() {
 
 - `Result<std::chrono::system_clock::time_point> getCurrentSystemTime()`: Gets the current system time.
 - `Result<std::chrono::steady_clock::time_point> getCurrentSteadyTime()`: Gets the current steady time.
-- `Result<std::string> formatTimestamp(std::chrono::system_clock::time_point tp, std::string_view formatStr)`: Formats a timestamp into a string.
-- `Result<std::chrono::system_clock::time_point> parseTimestamp(std::string_view timestampStr, std::string_view formatStr)`: Parses a timestamp string.
+- `Result<std::string> formatTimestamp(std::chrono::system_clock::time_point tp, const std::string& formatStr)`: Formats a timestamp in UTC using `std::put_time` format specifiers.
+- `Result<std::chrono::system_clock::time_point> parseTimestamp(const std::string& timestampStr, const std::string& formatStr)`: Parses the whole input as UTC using `std::get_time` format specifiers, such as `%Y-%m-%d %H:%M:%S`. Month, day and hour can use one digit, and a format without a day means the first of the month. Invalid dates are rejected, and dates outside the range of `system_clock` return `UtilsError::outOfRange`.
 - `std::string formatElapsedTime(long long seconds)`: Formats a duration in seconds into a human-readable string.
-- `std::string formatTimestamp(long long unixTimestamp)`: Formats a Unix timestamp into a string.
+- `Result<std::string> formatTimestamp(long long unixTimestamp)`: Formats Unix seconds in UTC as `YYYY-MM-DD HH:MM:SS`. Negative seconds represent dates before 1970. The supported range is set by the platform's UTC calendar conversion.
 
 ## Unit Tests
 

@@ -847,6 +847,11 @@ TEST_F(ArgsTestFixture, MinRssInvalidValueReturnsNullopt) {
     ASSERT_FALSE(parsed.has_value());
 }
 
+TEST_F(ArgsTestFixture, MinRssRejectsMultipleLeadingSigns) {
+    auto argv = makeArgv({"processAnalyzer", "list", "--min-rss", "+-1"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
+}
+
 TEST_F(ArgsTestFixture, MinThreadsIsSet) {
     auto argv = makeArgv({"processAnalyzer", "list", "--min-threads", "4"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
@@ -955,6 +960,11 @@ TEST_F(ArgsTestFixture, MinPriorityFilterIsSet) {
     ASSERT_TRUE(parsed.has_value());
     ASSERT_TRUE(parsed->minPriority.has_value());
     EXPECT_EQ(parsed->minPriority.value(), kMinPriority);
+}
+
+TEST_F(ArgsTestFixture, MinPriorityRejectsMultipleLeadingSigns) {
+    auto argv = makeArgv({"processAnalyzer", "list", "--min-priority", "+-1"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
 }
 
 TEST_F(ArgsTestFixture, MaxPriorityFilterIsSet) {
@@ -1424,6 +1434,11 @@ TEST_F(ArgsTestFixture, ParseReniceCommandRejectsInvalidNice) {
     std::optional<ParsedArguments> parsedArgs =
         parseCommandLine(static_cast<int>(argv.size()), argv);
     EXPECT_FALSE(parsedArgs.has_value());
+}
+
+TEST_F(ArgsTestFixture, ParseReniceCommandRejectsMultipleLeadingSigns) {
+    auto argv = makeArgv({"processAnalyzer", "renice", "1234", "+-5"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
 }
 
 TEST_F(ArgsTestFixture, ParseReniceCommandRejectsMissingPid) {

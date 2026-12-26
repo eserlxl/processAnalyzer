@@ -28,12 +28,12 @@ namespace utils {
  *
  * @tparam TInt The integer type to parse into (e.g., int, long, unsigned).
  * @param text The string view to parse.
- * @param base The numeric base to use for parsing (default is 10).
+ * @param base The numeric base to use for parsing, from 2 to 36 (default is 10).
  * @return A `std::optional<TInt>` containing the parsed value, or `std::nullopt` on failure.
  */
 template <typename TInt>
 [[nodiscard]] inline std::optional<TInt> parseInteger(std::string_view text, int base = 10) {
-    if (base != 0 && (base < 2 || base > 36)) {
+    if (base < 2 || base > 36) {
         return std::nullopt;
     }
     TInt value{};

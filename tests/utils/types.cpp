@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 // --- Test Cases ---
 
@@ -24,19 +25,12 @@ TEST(ParseIntegerNoThrowTest, BaseVariations) {
     // Hex
     EXPECT_EQ(utils::parseInteger<int>("FF", 16), 255);
     EXPECT_EQ(utils::parseInteger<int>("ff", 16), 255);
-    // std::from_chars does not support 0x prefix with base 0 auto-detection
-    // EXPECT_EQ(utils::parseInteger<int>("0xFF", 0), 255);
 
     // Octal
     EXPECT_EQ(utils::parseInteger<int>("77", 8), 63);
-    // std::from_chars does not support 0 prefix for octal with base 0 auto-detection
-    // EXPECT_EQ(utils::parseInteger<int>("077", 0), 63);
 
     // Binary
     EXPECT_EQ(utils::parseInteger<int>("10110", 2), 22);
-    // std::from_chars with base 0 doesn't support "0b" prefix, but we can test explicit base 2.
-    // Let's add an explicit test for "0b" prefix if the function is ever changed to support it.
-    // For now, testing what from_chars supports.
     EXPECT_EQ(utils::parseInteger<int>("0b10110", 2), std::nullopt); // 'b' is not a valid binary digit
 }
 
@@ -88,13 +82,39 @@ TEST(ParseIntegerNoThrowTest, OverflowAndUnderflow) {
     EXPECT_EQ(utils::parseInteger<uint32_t>(uint32OverflowStr, 10), std::nullopt);
 }
 
-// TEST(ParseIntegerNoThrowTest, InvalidBases) {
-//     EXPECT_EQ(utils::parseInteger<int>("100", 1), std::nullopt);
-//     EXPECT_EQ(utils::parseInteger<int>("100", 37), std::nullopt);
-//     EXPECT_EQ(utils::parseInteger<int>("100", -1), std::nullopt);
-//
-//     // Valid bases should still work
-//     EXPECT_EQ(utils::parseInteger<int>("100", 0), 100);
-//     EXPECT_EQ(utils::parseInteger<int>("100", 2), 4);
-//     EXPECT_EQ(utils::parseInteger<int>("100", 36), 1296);
-// }
+TEST(ParseIntegerNoThrowTest, InvalidBases) {
+    EXPECT_EQ(utils::parseInteger<int>("10", 0), std::nullopt);
+    EXPECT_EQ(utils::parseInteger<int>("100", 1), std::nullopt);
+    EXPECT_EQ(utils::parseInteger<int>("100", 37), std::nullopt);
+    EXPECT_EQ(utils::parseInteger<int>("100", -1), std::nullopt);
+    EXPECT_EQ(utils::parseInteger<int>("100"), 100);
+    EXPECT_EQ(utils::parseInteger<int>("100", 2), 4);
+    EXPECT_EQ(utils::parseInteger<int>("100", 36), 1296);
+}
+
+TEST(UtilsErrorConditionTest, StandardConditions) {
+    const auto missing = utils::make_error_code(utils::UtilsError::fileNotFound);
+    EXPECT_EQ(missing.default_error_condition(), std::errc::no_such_file_or_directory);
+    EXPECT_EQ(missing, std::errc::no_such_file_or_directory);
+
+    const auto denied = utils::make_error_code(utils::UtilsError::permissionDenied);
+    EXPECT_EQ(denied.default_error_condition(), std::errc::permission_denied);
+    EXPECT_EQ(denied, std::errc::permission_denied);
+
+    const auto range = utils::make_error_code(utils::UtilsError::outOfRange);
+    EXPECT_EQ(range.default_error_condition(), std::errc::result_out_of_range);
+    EXPECT_EQ(range, std::errc::result_out_of_range);
+}
+
+TEST(UtilsErrorConditionTest, NoneIsSuccess) {
+    const auto success = utils::make_error_code(utils::UtilsError::none);
+    EXPECT_EQ(success.default_error_condition(), std::error_condition{});
+    EXPECT_EQ(success, std::error_condition{});
+}
+
+TEST(UtilsErrorConditionTest, UnmappedErrorsUseUtilsCategory) {
+    const auto unknown = utils::make_error_code(utils::UtilsError::unknownError);
+    const std::error_condition condition(unknown.value(), unknown.category());
+    EXPECT_EQ(unknown.default_error_condition(), condition);
+    EXPECT_EQ(unknown, condition);
+}

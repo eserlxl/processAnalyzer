@@ -109,18 +109,18 @@ public:
         }
     }
 
-    [[nodiscard]] bool equivalent(int code, const ::std::error_condition& condition) const noexcept override {
+    [[nodiscard]] ::std::error_condition default_error_condition(int code) const noexcept override {
         switch (static_cast<UtilsError>(code)) {
             case UtilsError::none:
-                return condition.value() == 0 && condition.category() == std::system_category();
+                return {};
             case UtilsError::fileNotFound:
-                return condition == ::std::errc::no_such_file_or_directory;
+                return ::std::errc::no_such_file_or_directory;
             case UtilsError::permissionDenied:
             case UtilsError::permissionDeniedCwd:
             case UtilsError::analyzerPermissionDenied:
-                return condition == ::std::errc::permission_denied;
+                return ::std::errc::permission_denied;
             case UtilsError::ioError:
-                return condition == ::std::errc::io_error;
+                return ::std::errc::io_error;
             case UtilsError::invalidArgument:
             case UtilsError::pathError: // pathError grouped with invalid_argument
             case UtilsError::invalidPathFormat:
@@ -134,34 +134,34 @@ public:
             case UtilsError::basePathNotAncestor:
             case UtilsError::fileTooLarge:
             case UtilsError::analyzerParsingError:
-                return condition == ::std::errc::invalid_argument;
+                return ::std::errc::invalid_argument;
             case UtilsError::outOfRange:
-                return condition == ::std::errc::result_out_of_range;
+                return ::std::errc::result_out_of_range;
             case UtilsError::fileAlreadyExists:
-                return condition == ::std::errc::file_exists;
+                return ::std::errc::file_exists;
             case UtilsError::directoryNotEmpty:
-                return condition == ::std::errc::directory_not_empty;
+                return ::std::errc::directory_not_empty;
             case UtilsError::notADirectory:
-                return condition == ::std::errc::not_a_directory;
+                return ::std::errc::not_a_directory;
             case UtilsError::isADirectory:
-                return condition == ::std::errc::is_a_directory;
+                return ::std::errc::is_a_directory;
             case UtilsError::diskFull:
             case UtilsError::noSpaceOnDevice:
-                return condition == ::std::errc::no_space_on_device;
+                return ::std::errc::no_space_on_device;
             case UtilsError::commandNotFound:
             case UtilsError::analyzerProcessNotFound:
-                return condition == ::std::errc::no_such_process;
+                return ::std::errc::no_such_process;
             case UtilsError::commandExecutionError:
             case UtilsError::commandFailed:
             case UtilsError::processSpawnFailure:
             case UtilsError::analyzerSystemError:
-                return condition == ::std::errc::operation_not_permitted;
+                return ::std::errc::operation_not_permitted;
             case UtilsError::unsupportedOperation:
             case UtilsError::traversalStopped:
             case UtilsError::tempDirectoryError:
-                return condition == ::std::errc::operation_not_supported;
+                return ::std::errc::operation_not_supported;
             default:
-                return false;
+                return ::std::error_category::default_error_condition(code);
         }
     }
 };
