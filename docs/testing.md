@@ -23,4 +23,17 @@ After building the project, you can run tests in two ways:
     ./build/tests/ProcessAnalyzerTests --gtest_filter="Core*"
     ```
 
+## Code Coverage
+
+With GCC or Clang and `gcovr` installed, configure a build directory with coverage enabled, build, run the tests, and generate the HTML report:
+
+```bash
+cmake -S . -B build -DENABLE_COVERAGE=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --build build --target coverage
+```
+
+The report is written to `build/coverage.html` (with detailed per-file HTML pages in `build/`).
+
 For more detailed information on the build process and testing, see the [Build Details](../build.md) document.

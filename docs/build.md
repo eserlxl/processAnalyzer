@@ -10,7 +10,7 @@ To build and run `processAnalyzer`, ensure your system meets the following requi
 *   **Compiler**: A C++ compiler supporting C++23 with `std::generator` support (e.g., GCC 14+, Clang 17+ with libc++).
 *   **Build System**: CMake (version 3.21 or higher) and Make (or Ninja).
 *   **VCS**: `git` for cloning the repository.
-*   **Testing**: `gtest` and `gmock` are required for building and running the test suite. They are automatically fetched by CMake if not found.
+*   **Testing**: GoogleTest (`gtest`, 1.14 or newer) is required for building and running the test suite. It is automatically fetched by CMake if not found, and can be disabled with `-DBUILD_TESTING=OFF`.
 
 ### Dependency Installation (Debian-based Systems)
 

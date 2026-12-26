@@ -24,14 +24,6 @@ endif()
 
 # Code Coverage
 option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
-if(ENABLE_COVERAGE)
-    if(CMAKE_COMPILER_ID MATCHES "GNU|Clang")
-        message(STATUS "Code coverage enabled.")
-
-    else()
-        message(WARNING "Code coverage is not supported for this compiler.")
-    endif()
-endif()
 
 # Create a library for the core logic to be shared with tests
 add_library(processAnalyzerLib STATIC
@@ -57,12 +49,6 @@ add_library(processAnalyzerLib STATIC
 target_include_directories(processAnalyzerLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_compile_features(processAnalyzerLib PUBLIC cxx_std_23)
 
-# Apply coverage options to the library
-if(ENABLE_COVERAGE AND (CMAKE_COMPILER_ID MATCHES "GNU|Clang"))
-    target_compile_options(processAnalyzerLib INTERFACE --coverage)
-    target_link_libraries(processAnalyzerLib INTERFACE --coverage)
-endif()
-
 # Create a library for CLI logic
 add_library(processAnalyzerCliLib STATIC
     src/cli/args.cpp
@@ -73,6 +59,28 @@ add_library(processAnalyzerCliLib STATIC
 target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib)
 
+if(ENABLE_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(STATUS "Code coverage enabled.")
+        target_compile_options(processAnalyzerLib PRIVATE --coverage)
+        target_link_options(processAnalyzerLib PUBLIC --coverage)
+        target_compile_options(processAnalyzerCliLib PRIVATE --coverage)
+        target_link_options(processAnalyzerCliLib PUBLIC --coverage)
+
+        find_program(GCOVR_COMMAND gcovr)
+        if(GCOVR_COMMAND)
+            add_custom_target(coverage
+                COMMAND ${GCOVR_COMMAND} --root ${CMAKE_SOURCE_DIR} -e '.*tests/.*' --html --html-details -o coverage.html
+                WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+                COMMENT "Generating code coverage report..."
+            )
+        else()
+            message(WARNING "gcovr not found. Cannot generate coverage report.")
+        endif()
+    else()
+        message(WARNING "Code coverage is not supported for this compiler.")
+    endif()
+endif()
 
 add_executable(processAnalyzer src/main.cpp)
 target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
@@ -82,56 +90,47 @@ include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Enable testing
-include(FetchContent)
-
-# Reuse an already fetched googletest source tree when available.
-# This keeps clean out-of-tree builds usable in offline environments.
-if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_GOOGLETEST OR FETCHCONTENT_SOURCE_DIR_GOOGLETEST STREQUAL "") AND
-   EXISTS "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
-    set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST
-        "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src"
-        CACHE PATH "Path to pre-fetched googletest sources" FORCE)
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
 endif()
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+    find_package(GTest 1.14 QUIET)
+    if(NOT TARGET GTest::gtest_main)
+        include(FetchContent)
 
-FetchContent_Declare(
-  googletest
-  GIT_REPOSITORY https://github.com/google/googletest.git
-  GIT_TAG        v1.14.0 # Updated to v1.14.0
-)
+        # Reuse an already fetched googletest source tree when available.
+        # This keeps clean out-of-tree builds usable in offline environments.
+        if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_GOOGLETEST OR FETCHCONTENT_SOURCE_DIR_GOOGLETEST STREQUAL "") AND
+           EXISTS "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST
+                "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src"
+                CACHE PATH "Path to pre-fetched googletest sources" FORCE)
+        endif()
 
-# Temporarily disable clang-tidy and CMake deprecation warnings for third-party deps
-set(CMAKE_CXX_CLANG_TIDY_BACKUP ${CMAKE_CXX_CLANG_TIDY})
-set(CMAKE_CXX_CLANG_TIDY "")
-set(CMAKE_WARN_DEPRECATED_BACKUP ${CMAKE_WARN_DEPRECATED})
-set(CMAKE_WARN_DEPRECATED OFF)
-
-# Prevent googletest from adding its own install rules
-set(INSTALL_GTEST OFF)
-
-# The following will download and add googletest to the project
-FetchContent_MakeAvailable(googletest)
-
-# Restore configuration
-set(CMAKE_CXX_CLANG_TIDY ${CMAKE_CXX_CLANG_TIDY_BACKUP})
-set(CMAKE_WARN_DEPRECATED ${CMAKE_WARN_DEPRECATED_BACKUP})
-
-enable_testing()
-
-# Variable for test executable output path
-set(TEST_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" CACHE PATH "Output directory for test executables")
-
-# Add tests subdirectory
-add_subdirectory(tests)
-
-if(ENABLE_COVERAGE)
-    find_program(GCOVR_COMMAND gcovr)
-    if(GCOVR_COMMAND)
-        add_custom_target(coverage
-            COMMAND ${GCOVR_COMMAND} --root ${CMAKE_SOURCE_DIR} -e '.*tests/.*' --html --html-details -o coverage.html
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            COMMENT "Generating code coverage report..."
+        FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG        v1.14.0
         )
-    else()
-        message(WARNING "gcovr not found. Cannot generate coverage report.")
+
+        # Temporarily disable clang-tidy and CMake deprecation warnings for third-party deps
+        set(CMAKE_CXX_CLANG_TIDY_BACKUP ${CMAKE_CXX_CLANG_TIDY})
+        set(CMAKE_CXX_CLANG_TIDY "")
+        set(CMAKE_WARN_DEPRECATED_BACKUP ${CMAKE_WARN_DEPRECATED})
+        set(CMAKE_WARN_DEPRECATED OFF)
+
+        # Prevent googletest from building gmock or adding its own install rules
+        set(BUILD_GMOCK OFF)
+        set(INSTALL_GTEST OFF)
+
+        # The following will download and add googletest to the project
+        FetchContent_MakeAvailable(googletest)
+
+        # Restore configuration
+        set(CMAKE_CXX_CLANG_TIDY ${CMAKE_CXX_CLANG_TIDY_BACKUP})
+        set(CMAKE_WARN_DEPRECATED ${CMAKE_WARN_DEPRECATED_BACKUP})
     endif()
+
+    # Add tests subdirectory
+    add_subdirectory(tests)
 endif()
