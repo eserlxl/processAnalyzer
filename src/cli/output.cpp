@@ -5,7 +5,7 @@
 #include "utils/string.h"
 #include "utils/time.h"
 #include <iostream>
-#include <iomanip>
+#include <array>
 #include <map>
 #include <set>
 #include <vector>
@@ -78,6 +78,63 @@ namespace {
         }
         return length;
     }
+
+    void appendHexByte(std::string& out, unsigned int byte) {
+        constexpr std::string_view hexDigits = "0123456789abcdef";
+        constexpr unsigned int nibbleBits = 4U;
+        constexpr unsigned int nibbleMask = 0xFU;
+        out += hexDigits[(byte >> nibbleBits) & nibbleMask];
+        out += hexDigits[byte & nibbleMask];
+    }
+
+    struct ColumnSpec {
+        std::string_view name;
+        std::size_t width;
+        bool numeric;
+    };
+
+    ColumnSpec lookupColumnSpec(std::string_view col) {
+        constexpr auto columnSpecs = std::to_array<ColumnSpec>({
+            {.name = "pid",          .width = 8,  .numeric = true},
+            {.name = "ppid",         .width = 8,  .numeric = true},
+            {.name = "uid",          .width = 8,  .numeric = true},
+            {.name = "user",         .width = 15, .numeric = false},
+            {.name = "name",         .width = 25, .numeric = false},
+            {.name = "state",        .width = 12, .numeric = false},
+            {.name = "rss",          .width = 10, .numeric = true},
+            {.name = "vm",           .width = 10, .numeric = true},
+            {.name = "threads",      .width = 8,  .numeric = true},
+            {.name = "cmdline",      .width = 40, .numeric = false},
+            {.name = "start-time",   .width = 22, .numeric = false},
+            {.name = "elapsed-time", .width = 14, .numeric = false},
+            {.name = "exec-path",    .width = 30, .numeric = false},
+            {.name = "nice",         .width = 6,  .numeric = true},
+            {.name = "cwd",          .width = 30, .numeric = false},
+        });
+        for (const auto& spec : columnSpecs) {
+            if (spec.name == col) {
+                return spec;
+            }
+        }
+        std::unreachable();
+    }
+
+    // Appends one cell and the space before it. Widths count code points. A text
+    // that is cut ends in '~', any other long value moves the rest of its row.
+    void appendCell(std::string& row, std::string_view text, std::size_t width, bool cut) {
+        std::size_t codePoints = 0;
+        std::size_t cutAt = 0;
+        for (std::size_t i = 0; i < text.size(); ++codePoints) {
+            if (codePoints + 1 == width) cutAt = i;
+            i += std::max(validUtf8SequenceLength(text.substr(i)), std::size_t{1});
+        }
+        if (!row.empty()) row += ' ';
+        if (cut && codePoints > width) {
+            row.append(text.substr(0, cutAt)) += '~';
+        } else {
+            row.append(text).append(codePoints < width ? width - codePoints : 0, ' ');
+        }
+    }
 }
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7):
@@ -85,8 +142,6 @@ namespace {
 // other control byte below 0x20, and \" / \\ for quote and backslash.
 std::string jsonEscape(std::string_view value) {
     constexpr unsigned char firstPrintableChar = 0x20U; // chars below this are control chars
-    constexpr unsigned int nibbleBits = 4U;
-    constexpr unsigned int nibbleMask = 0xFU;
     std::string out;
     out.reserve(value.size());
     while (!value.empty()) {
@@ -114,10 +169,53 @@ std::string jsonEscape(std::string_view value) {
             case '\t': out += "\\t";  break;
             default:
                 if (byte < firstPrintableChar) {
-                    constexpr std::string_view hexDigits = "0123456789abcdef";
                     out += "\\u00";
-                    out += hexDigits[(byte >> nibbleBits) & nibbleMask];
-                    out += hexDigits[byte & nibbleMask];
+                    appendHexByte(out, byte);
+                } else {
+                    out += ch;
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+std::string escapeForTerminal(std::string_view value) {
+    constexpr unsigned char firstPrintableChar = 0x20U;
+    constexpr unsigned char delChar = 0x7FU;
+    constexpr unsigned char c1Utf8Lead = 0xC2U;
+    constexpr unsigned char lastC1Utf8Second = 0x9FU;
+
+    std::string out;
+    out.reserve(value.size());
+    while (!value.empty()) {
+        const char ch = value.front();
+        const unsigned int byte = static_cast<unsigned char>(ch);
+        if (byte >= firstNonAsciiByte) {
+            const auto length = validUtf8SequenceLength(value);
+            // Reject U+0080..U+009F (UTF-8 C1 controls) alongside invalid UTF-8
+            // so terminals cannot interpret them as 8-bit control sequences.
+            const bool isUtf8C1 = (length == 2 && byte == c1Utf8Lead &&
+                                   static_cast<unsigned char>(value[1]) <= lastC1Utf8Second);
+            if (length == 0 || isUtf8C1) {
+                out += "\\x";
+                appendHexByte(out, byte);
+                value.remove_prefix(1);
+            } else {
+                out += value.substr(0, length);
+                value.remove_prefix(length);
+            }
+            continue;
+        }
+        value.remove_prefix(1);
+        switch (ch) {
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (byte < firstPrintableChar || byte == delChar) {
+                    out += "\\x";
+                    appendHexByte(out, byte);
                 } else {
                     out += ch;
                 }
@@ -139,79 +237,51 @@ void printVerticalProcessDetails(const ProcessInfo& info) {
     std::cout << "PID:               " << info.pid << "\n"
               << "PPID:              " << info.ppid << "\n"
               << "UID:               " << info.uid << "\n"
-              << "User:              " << info.username << "\n"
-              << "Name:              " << info.name << "\n"
-              << "State:             " << info.state << "\n"
+              << "User:              " << escapeForTerminal(info.username) << "\n"
+              << "Name:              " << escapeForTerminal(info.name) << "\n"
+              << "State:             " << escapeForTerminal(info.state) << "\n"
               << "Nice Value:        " << info.priority << "\n"
               << "RSS Memory:        " << info.residentMemory << " KB\n"
               << "Virtual Memory:    " << info.virtualMemory << " KB\n"
               << "Threads:           " << info.threadCount << "\n"
               << "Start Time:        " << utils::formatTimestamp(info.startTimeUnix).value_or("N/A") << "\n"
               << "Elapsed Time:      " << info.elapsedTime << "\n"
-              << "Executable Path:   " << info.executablePath << "\n"
-              << "Working Directory: " << info.currentWorkingDirectory << "\n"
+              << "Executable Path:   " << escapeForTerminal(info.executablePath) << "\n"
+              << "Working Directory: " << escapeForTerminal(info.currentWorkingDirectory) << "\n"
               << "CPU User Time:     " << info.cpuUserTimeTicks << " ticks\n"
               << "CPU Kernel Time:   " << info.cpuKernelTimeTicks << " ticks\n"
               << "IO Read:           " << info.ioReadBytes << " B\n"
               << "IO Write:          " << info.ioWriteBytes << " B\n"
-              << "Command:           " << info.cmdline << "\n";
+              << "Command:           " << escapeForTerminal(info.cmdline) << "\n";
 }
 
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline) {
     if (processes.empty()) return;
 
-    // Define column widths
-    static const std::map<std::string, int> defaultColumnWidths = {
-        {"pid", 8},
-        {"ppid", 8},
-        {"uid", 8},
-        {"user", 15},
-        {"name", 25},
-        {"state", 12},
-        {"rss", 10},
-        {"vm", 10},
-        {"threads", 8},
-        {"cmdline", 40},
-        {"start-time", 22},
-        {"elapsed-time", 14},
-        {"exec-path", 30},
-        {"nice", 6},
-        {"cwd", 30}
-    };
-    std::map<std::string, int> widths = defaultColumnWidths; // Use a mutable copy if needed to adjust widths dynamically later
-
-    // Print header
-    for (const auto& col : columns) {
-        std::string header = col;
-        // Use std::ranges::transform for modernization
-        std::ranges::transform(header, header.begin(), ::toupper);
-        if (col == "rss" || col == "vm") header += "(KB)";
-        std::cout << std::left << std::setw(widths[col]) << header;
+    std::vector<ColumnSpec> selected;
+    selected.reserve(columns.size());
+    std::string header;
+    std::string rule;
+    for (const auto& name : columns) {
+        const auto& col = selected.emplace_back(lookupColumnSpec(name));
+        std::string title = name;
+        std::ranges::transform(title, title.begin(), ::toupper);
+        if (name == "rss" || name == "vm") title += "(KB)";
+        appendCell(header, title, col.width, false);
+        appendCell(rule, std::string(col.width, '-'), col.width, false);
     }
-    std::cout << '\n';
+    std::cout << header << '\n' << rule << '\n';
 
-    // Print separator
-    for (const auto& col : columns) {
-        std::cout << std::string(widths[col], '-') ;
-    }
-    std::cout << '\n';
-
-    // Print rows
     for (const auto& info : processes) {
-        for (const auto& col : columns) {
-            std::string value = getProcessInfoValue(info, col);
-            
-            int width = widths[col];
-            if (col == "cmdline" && noTruncateCmdline) {
-                 std::cout << std::left << value;
-            } else {
-                if (value.length() > static_cast<size_t>(width)) {
-                    value = value.substr(0, width - 1) + "~";
-                }
-                std::cout << std::left << std::setw(width) << value;
-            }
+        std::string row;
+        for (const auto& col : selected) {
+            const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
+            std::string value = getProcessInfoValue(info, col.name);
+            // A character has at most 4 bytes, so the rest of a long text cannot show.
+            if (cut) value.resize(std::min(value.size(), 4 * (col.width + 1)));
+            appendCell(row, escapeForTerminal(value), col.width, cut);
         }
-        std::cout << '\n';
+        std::cout << row << '\n';
     }
 }
 
@@ -302,9 +372,9 @@ namespace {
             return; // already printed — guards against malformed ppid cycles
         }
         std::cout << std::string(static_cast<std::size_t>(depth) * kForestIndentWidth, ' ')
-                  << node.pid << ' ' << node.name;
+                  << node.pid << ' ' << escapeForTerminal(node.name);
         if (noTruncateCmdline && !node.cmdline.empty()) {
-            std::cout << "  " << node.cmdline;
+            std::cout << "  " << escapeForTerminal(node.cmdline);
         }
         std::cout << '\n';
         if (auto it = childrenByPpid.find(node.pid); it != childrenByPpid.end()) {
@@ -322,6 +392,7 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
     }
     // A process whose ppid is also in the displayed set is a child; everything
     // else (parent not shown, or self-referential) roots the forest.
+    // Input order is preserved within roots and each sibling group so --sort-by takes effect.
     std::map<pid_t, std::vector<const ProcessInfo*>> childrenByPpid;
     std::vector<const ProcessInfo*> roots;
     for (const auto& proc : processes) {
@@ -331,11 +402,6 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
             roots.push_back(&proc);
         }
     }
-    const auto byPid = [](const ProcessInfo* lhs, const ProcessInfo* rhs) { return lhs->pid < rhs->pid; };
-    for (auto& [ppid, kids] : childrenByPpid) {
-        std::ranges::sort(kids, byPid);
-    }
-    std::ranges::sort(roots, byPid);
 
     std::set<pid_t> visited;
     for (const ProcessInfo* root : roots) {

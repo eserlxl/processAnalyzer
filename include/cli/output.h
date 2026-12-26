@@ -13,6 +13,10 @@
 // Preserve valid UTF-8 and replace each invalid byte with U+FFFD.
 std::string jsonEscape(std::string_view value);
 
+// Text of a process for a terminal: control characters and invalid UTF-8 bytes
+// become \n, \t, \r or \xNN. A backslash and all other text stay as they are.
+std::string escapeForTerminal(std::string_view value);
+
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails);
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline);
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns);

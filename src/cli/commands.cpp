@@ -332,9 +332,9 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
     if (check(infoResult, "system information")) {
         const auto& info = *infoResult;
         std::cout << "=== System Information ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Hostname:" << info.hostname << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "OS:" << info.osName << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Kernel:" << info.kernelVersion << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Hostname:" << escapeForTerminal(info.hostname) << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "OS:" << escapeForTerminal(info.osName) << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Kernel:" << escapeForTerminal(info.kernelVersion) << "\n";
         long long uptimeSecs = std::chrono::duration_cast<std::chrono::seconds>(info.uptime).count();
         std::string uptimeStr = utils::formatElapsedTime(uptimeSecs).value_or("N/A");
         std::cout << std::left << std::setw(labelWidth) << "Uptime:" << uptimeStr << "\n";
@@ -394,17 +394,17 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
         constexpr int mpWidth = 24;
         constexpr int numWidth = 10;
         std::cout << std::left << std::setw(devWidth) << "Device"
-                  << std::setw(mpWidth) << "Mount Point"
-                  << std::right << std::setw(numWidth) << "Total(GiB)"
-                  << std::setw(numWidth) << "Free(GiB)" << "\n";
-        std::cout << std::string(devWidth + mpWidth + (numWidth * 2), '-') << "\n";
+                  << ' ' << std::setw(mpWidth) << "Mount Point"
+                  << ' ' << std::right << std::setw(numWidth) << "Total(GiB)"
+                  << ' ' << std::setw(numWidth) << "Free(GiB)" << "\n";
+        std::cout << std::string(devWidth + mpWidth + (numWidth * 2) + 3, '-') << "\n";
         for (const auto& mp : *diskResult) {
-            std::cout << std::left << std::setw(devWidth) << mp.device
-                      << std::setw(mpWidth) << mp.mountPoint
-                      << std::right << std::setw(numWidth)
+            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(mp.device)
+                      << ' ' << std::setw(mpWidth) << escapeForTerminal(mp.mountPoint)
+                      << ' ' << std::right << std::setw(numWidth)
                       << std::fixed << std::setprecision(1)
                       << static_cast<double>(mp.totalSpaceBytes) / static_cast<double>(bytesPerGib)
-                      << std::setw(numWidth)
+                      << ' ' << std::setw(numWidth)
                       << static_cast<double>(mp.freeSpaceBytes) / static_cast<double>(bytesPerGib)
                       << "\n";
         }
@@ -416,18 +416,18 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
         constexpr int numWidth = 14;
         std::cout << "\n=== Network Interfaces ===\n";
         std::cout << std::left << std::setw(ifNameWidth) << "Interface"
-                  << std::right << std::setw(numWidth) << "RX Bytes"
-                  << std::setw(numWidth) << "TX Bytes"
-                  << std::setw(numWidth) << "RX Packets"
-                  << std::setw(numWidth) << "TX Packets"
+                  << ' ' << std::right << std::setw(numWidth) << "RX Bytes"
+                  << ' ' << std::setw(numWidth) << "TX Bytes"
+                  << ' ' << std::setw(numWidth) << "RX Packets"
+                  << ' ' << std::setw(numWidth) << "TX Packets"
                   << "\n";
-        std::cout << std::string(ifNameWidth + (numWidth * 4), '-') << "\n";
+        std::cout << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& iface : *netIfResult) {
-            std::cout << std::left << std::setw(ifNameWidth) << iface.interfaceName
-                      << std::right << std::setw(numWidth) << iface.rxBytes
-                      << std::setw(numWidth) << iface.txBytes
-                      << std::setw(numWidth) << iface.rxPackets
-                      << std::setw(numWidth) << iface.txPackets
+            std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+                      << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
+                      << ' ' << std::setw(numWidth) << iface.txBytes
+                      << ' ' << std::setw(numWidth) << iface.rxPackets
+                      << ' ' << std::setw(numWidth) << iface.txPackets
                       << "\n";
         }
     }
@@ -438,15 +438,15 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
         constexpr int numWidth = 16;
         std::cout << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
         std::cout << std::left << std::setw(ifNameWidth) << "Interface"
-                  << std::right << std::setw(numWidth) << "RX bytes/s"
-                  << std::setw(numWidth) << "TX bytes/s"
+                  << ' ' << std::right << std::setw(numWidth) << "RX bytes/s"
+                  << ' ' << std::setw(numWidth) << "TX bytes/s"
                   << "\n";
-        std::cout << std::string(ifNameWidth + (numWidth * 2), '-') << "\n";
+        std::cout << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& iface : *netRatesResult) {
-            std::cout << std::left << std::setw(ifNameWidth) << iface.interfaceName
-                      << std::right << std::fixed << std::setprecision(0)
+            std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+                      << ' ' << std::right << std::fixed << std::setprecision(0)
                       << std::setw(numWidth) << iface.rxBytesPerSec
-                      << std::setw(numWidth) << iface.txBytesPerSec
+                      << ' ' << std::setw(numWidth) << iface.txBytesPerSec
                       << "\n";
         }
     }
@@ -457,18 +457,18 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
         constexpr int numWidth = 14;
         std::cout << "\n=== Disk I/O Stats ===\n";
         std::cout << std::left << std::setw(devWidth) << "Device"
-                  << std::right << std::setw(numWidth) << "Reads"
-                  << std::setw(numWidth) << "Writes"
-                  << std::setw(numWidth) << "Rd Sectors"
-                  << std::setw(numWidth) << "Wr Sectors"
+                  << ' ' << std::right << std::setw(numWidth) << "Reads"
+                  << ' ' << std::setw(numWidth) << "Writes"
+                  << ' ' << std::setw(numWidth) << "Rd Sectors"
+                  << ' ' << std::setw(numWidth) << "Wr Sectors"
                   << "\n";
-        std::cout << std::string(devWidth + (numWidth * 4), '-') << "\n";
+        std::cout << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& dev : *diskIoResult) {
-            std::cout << std::left << std::setw(devWidth) << dev.deviceName
-                      << std::right << std::setw(numWidth) << dev.readsCompleted
-                      << std::setw(numWidth) << dev.writesCompleted
-                      << std::setw(numWidth) << dev.sectorsRead
-                      << std::setw(numWidth) << dev.sectorsWritten
+            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+                      << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
+                      << ' ' << std::setw(numWidth) << dev.writesCompleted
+                      << ' ' << std::setw(numWidth) << dev.sectorsRead
+                      << ' ' << std::setw(numWidth) << dev.sectorsWritten
                       << "\n";
         }
     }
@@ -479,15 +479,15 @@ int printSystemReport(const ProcessAnalyzer& analyzer) {
         constexpr int numWidth = 14;
         std::cout << "\n=== Disk I/O Rates (" << kCpuSampleMs << " ms sample) ===\n";
         std::cout << std::left << std::setw(devWidth) << "Device"
-                  << std::right << std::setw(numWidth) << "Reads/s"
-                  << std::setw(numWidth) << "Writes/s"
+                  << ' ' << std::right << std::setw(numWidth) << "Reads/s"
+                  << ' ' << std::setw(numWidth) << "Writes/s"
                   << "\n";
-        std::cout << std::string(devWidth + (numWidth * 2), '-') << "\n";
+        std::cout << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& dev : *diskRatesResult) {
-            std::cout << std::left << std::setw(devWidth) << dev.deviceName
-                      << std::right << std::fixed << std::setprecision(1)
+            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+                      << ' ' << std::right << std::fixed << std::setprecision(1)
                       << std::setw(numWidth) << dev.readsPerSec
-                      << std::setw(numWidth) << dev.writesPerSec
+                      << ' ' << std::setw(numWidth) << dev.writesPerSec
                       << "\n";
         }
     }
@@ -622,13 +622,13 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             std::cout << "=== Top processes by resident memory ===\n";
             std::cout << std::left << std::setw(pidWidth) << "PID"
-                      << std::right << std::setw(ioWidth) << "RSS (KB)"
+                      << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
                       << "  " << std::left << "NAME" << "\n";
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& p = procs[i];
                 std::cout << std::left << std::setw(pidWidth) << p.pid
-                          << std::right << std::setw(ioWidth) << p.residentMemory
-                          << "  " << std::left << p.name << "\n";
+                          << ' ' << std::right << std::setw(ioWidth) << p.residentMemory
+                          << "  " << std::left << escapeForTerminal(p.name) << "\n";
             }
             return 0;
         }
@@ -666,15 +666,15 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             std::cout << "=== Top processes by disk I/O (" << kTopSampleMs << " ms sample) ===\n";
             std::cout << std::left << std::setw(pidWidth) << "PID"
-                      << std::right << std::setw(ioWidth) << "Read B/s"
-                      << std::setw(ioWidth) << "Write B/s"
+                      << ' ' << std::right << std::setw(ioWidth) << "Read B/s"
+                      << ' ' << std::setw(ioWidth) << "Write B/s"
                       << "  " << std::left << "NAME" << "\n";
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& u = usages[i];
                 std::cout << std::left << std::setw(pidWidth) << u.pid
-                          << std::right << std::setw(ioWidth) << u.readBytesPerSec
-                          << std::setw(ioWidth) << u.writeBytesPerSec
-                          << "  " << std::left << nameOf(u.pid) << "\n";
+                          << ' ' << std::right << std::setw(ioWidth) << u.readBytesPerSec
+                          << ' ' << std::setw(ioWidth) << u.writeBytesPerSec
+                          << "  " << std::left << escapeForTerminal(nameOf(u.pid)) << "\n";
             }
             return 0;
         }
@@ -710,14 +710,14 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
         std::cout << "=== Top processes by CPU (" << kTopSampleMs << " ms sample) ===\n";
         std::cout << std::left << std::setw(pidWidth) << "PID"
-                  << std::right << std::setw(cpuWidth) << "CPU%"
+                  << ' ' << std::right << std::setw(cpuWidth) << "CPU%"
                   << "  " << std::left << "NAME" << "\n";
         for (std::size_t i = 0; i < count; ++i) {
             const auto& u = usages[i];
             std::cout << std::left << std::setw(pidWidth) << u.pid
-                      << std::right << std::setw(cpuWidth) << std::fixed << std::setprecision(1)
+                      << ' ' << std::right << std::setw(cpuWidth) << std::fixed << std::setprecision(1)
                       << u.cpuPercentage
-                      << "  " << std::left << nameOf(u.pid) << "\n";
+                      << "  " << std::left << escapeForTerminal(nameOf(u.pid)) << "\n";
         }
         return 0;
     };  // runTopOnce
@@ -827,7 +827,8 @@ bool printOpenFiles(const ProcessAnalyzer& analyzer, int targetPid) {
             if (!fds.empty()) {
                 std::cout << "\nOpen Files:\n";
                 for (const auto& fdInfo : fds) {
-                    std::cout << "  fd " << std::setw(3) << fdInfo.fd << ": " << fdInfo.path << "\n";
+                    std::cout << "  fd " << std::setw(3) << fdInfo.fd << ": "
+                              << escapeForTerminal(fdInfo.path) << "\n";
                 }
             } else {
                 std::cout << "\nNo open files found.\n";
@@ -853,14 +854,17 @@ bool printNetworkConnections(const ProcessAnalyzer& analyzer, int targetPid) {
                 constexpr int colWidthProto = 8;
                 constexpr int colWidthAddress = 28;
                 constexpr int separatorWidth = 78;
-                std::cout << "  " << std::left << std::setw(colWidthProto) << "Proto" << std::setw(colWidthAddress) << "Local Address" << std::setw(colWidthAddress) << "Remote Address" << "State\n";
+                std::cout << "  " << std::left << std::setw(colWidthProto) << "Proto"
+                          << ' ' << std::setw(colWidthAddress) << "Local Address"
+                          << ' ' << std::setw(colWidthAddress) << "Remote Address"
+                          << " State\n";
                 std::cout << "  " << std::string(separatorWidth, '-') << "\n";
                 for (const auto& conn : conns) {
                     std::cout << "  " << std::left
                               << std::setw(colWidthProto) << conn.protocol
-                              << std::setw(colWidthAddress) << conn.localAddress
-                              << std::setw(colWidthAddress) << conn.remoteAddress
-                              << conn.state << "\n";
+                              << ' ' << std::setw(colWidthAddress) << conn.localAddress
+                              << ' ' << std::setw(colWidthAddress) << conn.remoteAddress
+                              << ' ' << conn.state << "\n";
                 }
             } else {
                 std::cout << "\nNo network connections found.\n";
@@ -884,10 +888,11 @@ void printThreads(const ProcessAnalyzer& analyzer, int targetPid) {
              // Header and Loop
              constexpr int tidColumnWidth = 8;
              constexpr int threadSeparatorWidth = 30;
-             std::cout << "  " << std::left << std::setw(tidColumnWidth) << "TID" << "Name\n";
+             std::cout << "  " << std::left << std::setw(tidColumnWidth) << "TID" << " Name\n";
              std::cout << "  " << std::string(threadSeparatorWidth, '-') << "\n";
              for(const auto& thread : threads) {
-                 std::cout << "  " << std::left << std::setw(tidColumnWidth) << thread.tid << thread.name << "\n";
+                 std::cout << "  " << std::left << std::setw(tidColumnWidth) << thread.tid
+                           << ' ' << escapeForTerminal(thread.name) << "\n";
              }
          } else {
              std::cout << "\nNo threads found.\n";
@@ -904,7 +909,7 @@ void printEnvironment(const ProcessAnalyzer& analyzer, int targetPid) {
         if (!env.empty()) {
             std::cout << "\nEnvironment Variables:\n";
             for (const auto& entry : env) {
-                std::cout << "  " << entry << "\n";
+                std::cout << "  " << escapeForTerminal(entry) << "\n";
             }
         } else {
             std::cout << "\nNo environment variables found.\n";
@@ -919,19 +924,20 @@ void printMemoryMaps(const ProcessAnalyzer& analyzer, int targetPid) {
     if (mapsResult) {
         auto& maps = *mapsResult;
         if (!maps.empty()) {
-            constexpr int addrWidth = 20;
+            // Two 64-bit hex addresses separated by '-' span up to 33 chars.
+            constexpr int addrWidth = 33;
             constexpr int permWidth = 6;
-            constexpr int separatorWidth = 60;
+            constexpr int separatorWidth = 74;
             std::cout << "\nMemory Maps:\n";
             std::cout << "  " << std::left << std::setw(addrWidth) << "Address Range"
-                      << std::setw(permWidth) << "Perms" << "Pathname\n";
+                      << ' ' << std::setw(permWidth) << "Perms" << " Pathname\n";
             std::cout << "  " << std::string(separatorWidth, '-') << "\n";
             for (const auto& map : maps) {
                 std::ostringstream range;
                 range << std::hex << map.startAddress << "-" << map.endAddress;
                 std::cout << "  " << std::left << std::setw(addrWidth) << range.str()
-                          << std::setw(permWidth) << map.permissions
-                          << map.pathname << "\n";
+                          << ' ' << std::setw(permWidth) << escapeForTerminal(map.permissions)
+                          << ' ' << escapeForTerminal(map.pathname) << "\n";
             }
         } else {
             std::cout << "\nNo memory maps found.\n";
@@ -948,18 +954,18 @@ void printResourceLimits(const ProcessAnalyzer& analyzer, int targetPid) {
         if (!info.limits.empty()) {
             constexpr int resourceWidth = 28;
             constexpr int limitWidth = 22;
-            constexpr int separatorWidth = 76;
+            constexpr int separatorWidth = 79;
             std::cout << "\nResource Limits:\n";
             std::cout << "  " << std::left << std::setw(resourceWidth) << "Limit"
-                      << std::setw(limitWidth) << "Soft Limit"
-                      << std::setw(limitWidth) << "Hard Limit"
-                      << "Units\n";
+                      << ' ' << std::setw(limitWidth) << "Soft Limit"
+                      << ' ' << std::setw(limitWidth) << "Hard Limit"
+                      << " Units\n";
             std::cout << "  " << std::string(separatorWidth, '-') << "\n";
             for (const auto& lim : info.limits) {
-                std::cout << "  " << std::left << std::setw(resourceWidth) << lim.resource
-                          << std::setw(limitWidth) << lim.softLimit
-                          << std::setw(limitWidth) << lim.hardLimit
-                          << lim.units << "\n";
+                std::cout << "  " << std::left << std::setw(resourceWidth) << escapeForTerminal(lim.resource)
+                          << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.softLimit)
+                          << ' ' << std::setw(limitWidth) << escapeForTerminal(lim.hardLimit)
+                          << ' ' << escapeForTerminal(lim.units) << "\n";
             }
         } else {
             std::cout << "\nNo resource limits found.\n";
@@ -977,8 +983,8 @@ void printCgroupInfo(const ProcessAnalyzer& analyzer, int targetPid) {
             std::cout << "\nCgroup Membership:\n";
             for (const auto& entry : info.entries) {
                 std::cout << "  " << entry.id << ":"
-                          << entry.controllers << ":"
-                          << entry.path << "\n";
+                          << escapeForTerminal(entry.controllers) << ":"
+                          << escapeForTerminal(entry.path) << "\n";
             }
         } else {
             std::cout << "\nNo cgroup entries found.\n";

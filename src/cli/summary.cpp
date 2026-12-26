@@ -51,7 +51,8 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
     std::cout << std::left << std::setw(labelWidth) << "Total processes:" << summary.processCount << "\n";
     std::cout << "\nBy state:\n";
     for (const auto& [state, count] : summary.countByState) {
-        std::cout << "  " << std::left << std::setw(stateColWidth) << state << count << "\n";
+        std::cout << "  " << std::left << std::setw(stateColWidth - 1) << escapeForTerminal(state)
+                  << ' ' << count << "\n";
     }
     std::cout << "\n" << std::left << std::setw(labelWidth) << "Zombies:" << summary.zombieCount << "\n";
     std::cout << std::left << std::setw(labelWidth) << "Total threads:" << summary.totalThreads << "\n";

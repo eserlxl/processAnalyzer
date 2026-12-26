@@ -6,8 +6,10 @@
 #include "cli/args.h"
 #include "cli/commands.h"
 #include "cli/output.h"
+#include "cli/summary.h"
 #include "utils/testing_framework.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <filesystem>
@@ -712,6 +714,255 @@ TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
     } while (waited < 0 && errno == EINTR);
     EXPECT_EQ(waited, child);
     EXPECT_EQ(out.str(), "Process " + pid + " exists and can be signaled.\n");
+}
+
+class TerminalTextTest : public CliCommandsTest {
+protected:
+    static void expectNoRawControlBytes(std::string_view text) {
+        constexpr unsigned char firstPrintable = 0x20U;
+        constexpr unsigned char delByte = 0x7FU;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const auto byte = static_cast<unsigned char>(text[i]);
+            EXPECT_FALSE(byte < firstPrintable && text[i] != '\n')
+                << "raw control byte 0x" << std::hex << static_cast<unsigned int>(byte)
+                << " at offset " << std::dec << i << " in:\n" << text;
+            EXPECT_NE(byte, delByte) << "raw DEL byte at offset " << i;
+        }
+    }
+};
+
+TEST_F(TerminalTextTest, ListTableEscapesProcessTextAndPreservesWideNumbers) {
+    constexpr int evilPid = 300;
+    constexpr int exactVmPid = 301;
+    constexpr int expectedLineCount = 6;
+    mockProc.buildProcess(evilPid)
+        .withName("bad\nname")
+        .withCmdline({"app", "\x1b[31mred\x1b[0m"})
+        .withStatusField("VmSize", "12345678901 kB")
+        .withStatusField("Threads", "4")
+        .create();
+    mockProc.buildProcess(exactVmPid)
+        .withName("exact")
+        .withCmdline({"tool", "--arg"})
+        .withStatusField("VmSize", "1234567890 kB")
+        .withStatusField("Threads", "8")
+        .create();
+
+    args.selectedColumns = {"pid", "name", "vm", "threads", "cmdline"};
+    args.noTruncateCmdline = true;
+    expectSuccess();
+
+    const std::string output = out.str();
+    expectNoRawControlBytes(output);
+    EXPECT_NE(output.find("bad\\nname"), std::string::npos) << output;
+    EXPECT_NE(output.find("\\x1b[31mred\\x1b[0m"), std::string::npos) << output;
+    EXPECT_NE(output.find("12345678901 4"), std::string::npos) << output;
+    EXPECT_NE(output.find("1234567890 8"), std::string::npos) << output;
+    EXPECT_EQ(output.find("123456789~"), std::string::npos) << output;
+    EXPECT_EQ(output.find("12345678908"), std::string::npos) << output;
+    // Header + separator + 4 processes = 6 lines (newline in name did not split a row).
+    EXPECT_EQ(std::ranges::count(output, '\n'), expectedLineCount) << output;
+}
+
+TEST_F(TerminalTextTest, ListTreeHonorsSortByAndEscapesText) {
+    constexpr int secondRootPid = 150;
+    constexpr int smallSiblingPid = 210;
+    constexpr int bigSiblingPid = 220;
+    mockProc.buildProcess(secondRootPid)
+        .withName("big\x1b[31mroot")
+        .withStatusField("VmRSS", "900 kB")
+        .create();
+    mockProc.buildProcess(smallSiblingPid)
+        .withName("small-kid")
+        .withParent(parentPid)
+        .withStatusField("VmRSS", "50 kB")
+        .create();
+    mockProc.buildProcess(bigSiblingPid)
+        .withName("big\nkid")
+        .withParent(parentPid)
+        .withCmdline({"kid", "\x1b[32mhi"})
+        .withStatusField("VmRSS", "800 kB")
+        .create();
+
+    args.outputFormat = "tree";
+    args.sortBy = ProcessSortField::rss;
+    args.sortOrder = SortOrder::desc;
+    args.noTruncateCmdline = true;
+    expectSuccess();
+
+    const std::string output = out.str();
+    expectNoRawControlBytes(output);
+    EXPECT_NE(output.find("150 big\\x1b[31mroot"), std::string::npos) << output;
+    EXPECT_NE(output.find("220 big\\nkid  kid \\x1b[32mhi"), std::string::npos) << output;
+
+    // Higher-RSS root (150, 900 KB) appears before lower-RSS root (100, 120 KB).
+    EXPECT_LT(output.find("150 big\\x1b[31mroot"), output.find("100 parent")) << output;
+    // Siblings under parent 100 are ordered by descending RSS: 220 (800), 200 (300), 210 (50).
+    const auto pos220 = output.find("  220 big\\nkid");
+    const auto pos200 = output.find("  200 worker");
+    const auto pos210 = output.find("  210 small-kid");
+    ASSERT_NE(pos220, std::string::npos) << output;
+    ASSERT_NE(pos200, std::string::npos) << output;
+    ASSERT_NE(pos210, std::string::npos) << output;
+    EXPECT_LT(pos220, pos200) << output;
+    EXPECT_LT(pos200, pos210) << output;
+
+    // Without --sort-by, default PID ordering is kept.
+    out.str("");
+    args.sortBy.reset();
+    args.sortOrder = SortOrder::asc;
+    args.noTruncateCmdline = false;
+    expectSuccess();
+    const std::string defaultOrder = out.str();
+    EXPECT_LT(defaultOrder.find("100 parent"), defaultOrder.find("150 big\\x1b[31mroot"))
+        << defaultOrder;
+    EXPECT_LT(defaultOrder.find("  200 worker"), defaultOrder.find("  210 small-kid"))
+        << defaultOrder;
+    EXPECT_LT(defaultOrder.find("  210 small-kid"), defaultOrder.find("  220 big\\nkid"))
+        << defaultOrder;
+}
+
+TEST_F(TerminalTextTest, ShowEscapesAllSectionsAndSeparatesMemoryMapColumns) {
+    constexpr int targetPid = 400;
+    constexpr int threadId = 401;
+    constexpr int openFd = 3;
+    mockProc.buildProcess(targetPid)
+        .withName("app\x1b[31m\n")
+        .withCmdline({"app", "\t\x1b[32marg"})
+        .withExe("/tmp/exe\x1b[33mpath")
+        .withCwd("/tmp/cwd\tdir")
+        .withFd(openFd, "/tmp/open\x1b[34mfile")
+        .withEnviron({{"KEY", "val\n\x1b[35m"}})
+        .withMaps({
+            MockProc::ProcMapEntry{
+                .addressRange = "558b990d8000-558b990da000",
+                .perms = "r--p",
+                .pathname = "/lib/\x1b[36mfoo.so",
+            },
+            MockProc::ProcMapEntry{
+                .addressRange = "ffffffffffffffff-ffffffffffffffff",
+                .perms = "rw-p",
+                .pathname = "[max]",
+            },
+        })
+        .create();
+
+    MockProc::AddThreadOptions threadOpts;
+    threadOpts.name = "thr\x1b[31m\t1";
+    mockProc.addThread(targetPid, threadId, threadOpts);
+    mockProc.createProcFile(targetPid, "cgroup", "0:cpu:/slice/\x1b[31munit\tname\n");
+
+    args.command = "show";
+    args.pid = targetPid;
+    args.selectedColumns.clear();
+    args.showOpenFiles = true;
+    args.showThreads = true;
+    args.showEnv = true;
+    args.showMemoryMaps = true;
+    args.showCgroupInfo = true;
+    expectSuccess();
+
+    const std::string output = out.str();
+    expectNoRawControlBytes(output);
+    EXPECT_NE(output.find("Name:              app\\x1b[31m\\n"), std::string::npos) << output;
+    EXPECT_NE(output.find("Executable Path:   /tmp/exe\\x1b[33mpath"), std::string::npos) << output;
+    EXPECT_NE(output.find("Working Directory: /tmp/cwd\\tdir"), std::string::npos) << output;
+    EXPECT_NE(output.find("Command:           app \\t\\x1b[32marg"), std::string::npos) << output;
+    EXPECT_NE(output.find("/tmp/open\\x1b[34mfile"), std::string::npos) << output;
+    EXPECT_NE(output.find("thr\\x1b[31m\\t1"), std::string::npos) << output;
+    EXPECT_NE(output.find("KEY=val\\n\\x1b[35m"), std::string::npos) << output;
+    EXPECT_NE(output.find("0:cpu:/slice/\\x1b[31munit\\tname"), std::string::npos) << output;
+    EXPECT_NE(output.find("/lib/\\x1b[36mfoo.so"), std::string::npos) << output;
+    // Address ranges and permissions must never run together.
+    EXPECT_EQ(output.find("558b990d8000-558b990da000r--p"), std::string::npos) << output;
+    EXPECT_NE(output.find("558b990d8000-558b990da000         r--p"), std::string::npos) << output;
+    EXPECT_NE(output.find("ffffffffffffffff-ffffffffffffffff rw-p"), std::string::npos) << output;
+}
+
+TEST_F(TerminalTextTest, TopSystemAndSummaryEscapeControlBytes) {
+    constexpr int oddPid = 500;
+    constexpr int topLimit = 5;
+    constexpr unsigned long long rxBytes = 10;
+    constexpr unsigned long long txBytes = 20;
+    MockProc::ProcStatData oddStat;
+    oddStat.pid = oddPid;
+    oddStat.comm = "top\x1b[31m\napp";
+    oddStat.state = '\x1b';
+    mockProc.createStat(oddPid, oddStat);
+    mockProc.createStatus(oddPid, {{"VmRSS", "500 kB"}, {"VmSize", "5000 kB"}});
+
+    args.command = "top";
+    args.topByMem = true;
+    args.topCount = topLimit;
+    expectSuccess();
+    expectNoRawControlBytes(out.str());
+    EXPECT_NE(out.str().find("top\\x1b[31m\\napp"), std::string::npos) << out.str();
+
+    out.str("");
+    args.command = "summary";
+    args.topByMem = false;
+    expectSuccess();
+    expectNoRawControlBytes(out.str());
+    EXPECT_NE(out.str().find("\\x1b"), std::string::npos) << out.str();
+
+    // System report escapes mount points, device names, interface names, and hostname.
+    out.str("");
+    populateSystemTree();
+    mockProc.createFileAt("sys/kernel/hostname", "host\x1b[31mname\n");
+    mockProc.createDirectoryAt("mnt_a\nb");
+    const std::string encodedMount = mockProc.getPath() + "/mnt_a\\012b";
+    mockProc.createFileAt("mounts", "/dev/sda\\033x " + encodedMount + " ext4 rw 0 0\n");
+    mockProc.createNetDev({
+        MockProc::NetDevStats{
+            .interface = "eth\x1b[31m0",
+            .rx_bytes = rxBytes,
+            .rx_packets = 1,
+            .tx_bytes = txBytes,
+            .tx_packets = 2,
+        },
+    });
+    mockProc.createFileAt("diskstats", "   8       0 sd\x1b[31ma 10 0 20 1 30 0 40 2 0 3 3\n");
+
+    args.command = "system";
+    expectSuccess();
+    const std::string sysOut = out.str();
+    expectNoRawControlBytes(sysOut);
+    EXPECT_NE(sysOut.find("host\\x1b[31mname"), std::string::npos) << sysOut;
+    EXPECT_NE(sysOut.find("/dev/sda\\x1bx"), std::string::npos) << sysOut;
+    EXPECT_NE(sysOut.find("/mnt_a\\nb"), std::string::npos) << sysOut;
+    EXPECT_NE(sysOut.find("eth\\x1b[31m0"), std::string::npos) << sysOut;
+    EXPECT_NE(sysOut.find("sd\\x1b[31ma"), std::string::npos) << sysOut;
+}
+
+TEST_F(TerminalTextTest, MachineFormatsAndFieldKeepRawValues) {
+    constexpr int rawPid = 600;
+    mockProc.buildProcess(rawPid)
+        .withName("raw\tname")
+        .withCmdline({"bin", "\x1b[31mred"})
+        .create();
+
+    args.pid = rawPid;
+    args.selectedColumns = {"cmdline"};
+
+    args.singleField = "cmdline";
+    expectSuccess();
+    EXPECT_EQ(out.str(), "bin \x1b[31mred\n");
+
+    out.str("");
+    args.singleField.reset();
+    args.outputFormat = "csv";
+    expectSuccess();
+    EXPECT_EQ(out.str(), "cmdline\nbin \x1b[31mred\n");
+
+    out.str("");
+    args.outputFormat = "json";
+    expectSuccess();
+    EXPECT_NE(out.str().find("\"cmdline\": \"bin \\u001b[31mred\""), std::string::npos) << out.str();
+
+    out.str("");
+    args.outputFormat = "ndjson";
+    expectSuccess();
+    EXPECT_EQ(out.str(), "{\"cmdline\": \"bin \\u001b[31mred\"}\n");
 }
 
 } // namespace

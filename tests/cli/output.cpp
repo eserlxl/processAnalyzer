@@ -447,3 +447,116 @@ TEST(OutputFieldTest, AcceptsDiverseFieldTypes) {
         EXPECT_EQ(*parsed->singleField, field);
     }
 }
+
+TEST(OutputTest, EscapeForTerminalEscapesControlsC1AndInvalidUtf8) {
+    constexpr std::size_t rawControlCount = 7;
+    EXPECT_EQ(escapeForTerminal("plain text\\path"), "plain text\\path");
+    EXPECT_EQ(escapeForTerminal("a\nb\tc\rd"), "a\\nb\\tc\\rd");
+    EXPECT_EQ(escapeForTerminal("\x1b[31mred\x1b[0m"), "\\x1b[31mred\\x1b[0m");
+    EXPECT_EQ(escapeForTerminal(std::string_view("\x00\x01\x08\x0b\x0c\x1f\x7f", rawControlCount)),
+              "\\x00\\x01\\x08\\x0b\\x0c\\x1f\\x7f");
+    EXPECT_EQ(escapeForTerminal("\x80\x9b\x9f"), "\\x80\\x9b\\x9f");
+    EXPECT_EQ(escapeForTerminal("\xC2\x80\xC2\x9B\xC2\x9F"), "\\xc2\\x80\\xc2\\x9b\\xc2\\x9f");
+    EXPECT_EQ(escapeForTerminal("\xC2\xA0" "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"),
+              "\xC2\xA0" "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");
+    EXPECT_EQ(escapeForTerminal("a\xFF\xE2\x82!\xC2\xA2"), "a\\xff\\xe2\\x82!\xC2\xA2");
+}
+
+TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {
+    constexpr long long elevenDigitVm = 12345678901LL;
+    constexpr long long tenDigitVm = 1234567890LL;
+    constexpr long wideThreads = 7;
+    constexpr long exactThreads = 9;
+
+    ProcessInfo wide = makeProcess();
+    wide.virtualMemory = elevenDigitVm;
+    wide.threadCount = wideThreads;
+
+    ProcessInfo exact = makeProcess();
+    exact.pid = kPid + 1;
+    exact.virtualMemory = tenDigitVm;
+    exact.threadCount = exactThreads;
+
+    testing::internal::CaptureStdout();
+    printProcessTable({wide, exact}, {"vm", "threads"}, false);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_NE(out.find("12345678901 7"), std::string::npos) << out;
+    EXPECT_EQ(out.find("123456789~"), std::string::npos) << out;
+    EXPECT_NE(out.find("1234567890 9"), std::string::npos) << out;
+    EXPECT_EQ(out.find("12345678909"), std::string::npos) << out;
+}
+
+TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
+    constexpr std::size_t longArgLen = 50;
+    ProcessInfo info = makeProcess();
+    info.cmdline = "cmd --flag=" + std::string(longArgLen, 'x');
+
+    testing::internal::CaptureStdout();
+    printProcessTable({info}, {"cmdline", "pid"}, /*noTruncateCmdline=*/true);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_NE(out.find(info.cmdline + " 1234"), std::string::npos) << out;
+}
+
+TEST(OutputTest, TableTruncatesUtf8OnCodePointBoundaryAndCountsCodePoints) {
+    // 25 two-byte UTF-8 code points fit in the 25-column name field without truncation.
+    constexpr int nameColWidth = 25;
+    constexpr int truncatedChars = nameColWidth - 1;
+    std::string exactName;
+    for (int i = 0; i < nameColWidth; ++i) {
+        exactName += "\xC3\xA9"; // U+00E9 'é'
+    }
+    std::string longName = exactName + "\xC3\xA9";
+    std::string expectedTruncated;
+    for (int i = 0; i < truncatedChars; ++i) {
+        expectedTruncated += "\xC3\xA9";
+    }
+    expectedTruncated += '~';
+
+    ProcessInfo p1 = makeProcess();
+    p1.name = exactName;
+    p1.state = "R";
+    ProcessInfo p2 = makeProcess();
+    p2.pid = kPid + 1;
+    p2.name = longName;
+    p2.state = "S";
+
+    // Four-byte characters behind an odd offset, long enough to be shortened before the escape.
+    constexpr int manyChars = 60;
+    ProcessInfo p3 = makeProcess();
+    p3.name = "a";
+    p3.state = "T";
+    std::string expectedWide = "a";
+    for (int i = 0; i < manyChars; ++i) {
+        p3.name += "\xF0\x9F\x9A\x80";
+        if (i < truncatedChars - 1) expectedWide += "\xF0\x9F\x9A\x80";
+    }
+
+    testing::internal::CaptureStdout();
+    printProcessTable({p1, p2, p3}, {"name", "state"}, false);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_NE(out.find(exactName + " R"), std::string::npos) << out;
+    EXPECT_NE(out.find(expectedTruncated + " S"), std::string::npos) << out;
+    EXPECT_NE(out.find(expectedWide + "~ T"), std::string::npos) << out;
+}
+
+TEST(OutputTest, ForestPreservesInputOrderForRootsAndSiblings) {
+    constexpr pid_t rootFirstPid = 300;
+    constexpr pid_t rootSecondPid = 100;
+    constexpr pid_t childFirstPid = 250;
+    constexpr pid_t childSecondPid = 150;
+    const std::vector<ProcessInfo> procs = {
+        makeNode(rootFirstPid, 1, "root-first"),
+        makeNode(rootSecondPid, 1, "root-second"),
+        makeNode(childFirstPid, rootSecondPid, "child-first"),
+        makeNode(childSecondPid, rootSecondPid, "child-second"),
+    };
+
+    testing::internal::CaptureStdout();
+    printProcessForest(procs, /*noTruncateCmdline=*/false);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_EQ(out, "300 root-first\n100 root-second\n  250 child-first\n  150 child-second\n");
+}

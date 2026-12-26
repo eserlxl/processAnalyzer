@@ -304,7 +304,7 @@ option applies only to `list`, `name`, and `user`.
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>` | Output format. Options: `table`, `csv`, `json`, `ndjson`, `vertical`, `tree`. Listings default to a table and `show` and `pid` default to a detailed report. The `tree` format renders the listed processes as an indented parent/child forest keyed on ppid (like `pstree`). The `ndjson` format emits newline-delimited JSON — one object per line with no enclosing array — for streaming into tools like `jq` or log pipelines. |
+| `--output <format>` | Output format. Options: `table`, `csv`, `json`, `ndjson`, `vertical`, `tree`. Listings default to a table and `show` and `pid` default to a detailed report. The `tree` format renders the listed processes as an indented parent/child forest keyed on ppid (like `pstree`), keeping the requested sort order among roots and siblings. The `ndjson` format emits newline-delimited JSON — one object per line with no enclosing array — for streaming into tools like `jq` or log pipelines. |
 | `--columns <c1,c2...>`| Comma-separated list of distinct columns for table, CSV, JSON, or NDJSON output. See [Column Reference](#column-reference) for valid names. |
 | `--field <NAME>` | Emit a single column's raw value, one process per line, with no header, quoting, or delimiters — for piping into shell tools (e.g. `for pid in $(processAnalyzer list --field pid)`). Uses the same names as the [Column Reference](#column-reference). |
 | `--no-truncate-cmdline`| Prevents truncating long command line arguments in the output. |
@@ -316,10 +316,14 @@ When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched.
 
-JSON and NDJSON preserve valid UTF-8 and replace each invalid byte in text
-with U+FFFD. A one-column CSV writes an empty value as `""`, so the row can
-be read as one field. At command completion, an output write failure produces
-a diagnostic on standard error and exit status 1.
+Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
+and `summary`, print control characters and invalid UTF-8 bytes in names,
+arguments, and paths as `\n`, `\t`, `\r`, or `\xNN`, so a process cannot send
+control codes to the terminal or split a row. `--field` and CSV print the raw
+bytes. JSON and NDJSON preserve valid UTF-8 and replace each invalid byte in
+text with U+FFFD. A one-column CSV writes an empty value as `""`, so the row
+can be read as one field. At command completion, an output write failure
+produces a diagnostic on standard error and exit status 1.
 
 ### Column Reference
 
