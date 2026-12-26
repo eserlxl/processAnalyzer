@@ -50,8 +50,22 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesDiskstatsEntry) {
     EXPECT_EQ(dev.writesMerged, 100U);
     EXPECT_EQ(dev.sectorsWritten, 20000U);
     EXPECT_EQ(dev.writeTimeMs, 600U);
-    EXPECT_EQ(dev.ioProgressMs, 0U);
-    EXPECT_EQ(dev.ioWeightedTimeMs, 800U);
+    EXPECT_EQ(dev.ioInProgress, 0U);
+    EXPECT_EQ(dev.ioProgressMs, 800U);
+    EXPECT_EQ(dev.ioWeightedTimeMs, 1800U);
+}
+
+TEST_F(GetSystemDiskIoStatsTest, ParsesNonZeroIoInProgress) {
+    mockProc->createFileAt("diskstats",
+        "   8   0 sda 1000 200 50000 1200 500 100 20000 600 3 800 1800 0 0 0 0 0 0\n");
+
+    auto result = analyzer.getSystemDiskIoStats();
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 1U);
+    const DiskIoDeviceStats& dev = (*result)[0];
+    EXPECT_EQ(dev.ioInProgress, 3U);
+    EXPECT_EQ(dev.ioProgressMs, 800U);
+    EXPECT_EQ(dev.ioWeightedTimeMs, 1800U);
 }
 
 TEST_F(GetSystemDiskIoStatsTest, ParsesMultipleDevices) {

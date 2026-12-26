@@ -62,7 +62,7 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsTotal) {
     EXPECT_EQ(stats.processesForked, kProcesses);
 }
 
-TEST_F(GetSystemActivityStatsTest, ParsesInterruptsPerCpuMap) {
+TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
     mockProc->createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
         "intr 1000000 500 200 300\n"
@@ -72,10 +72,10 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsPerCpuMap) {
     auto result = analyzer.getSystemActivityStats();
     ASSERT_TRUE(result.has_value());
     const SystemActivityStats& stats = result.value();
-    ASSERT_EQ(stats.interruptsPerCpu.size(), 3ULL);
-    EXPECT_EQ(stats.interruptsPerCpu.at("cpu0"), 500ULL);
-    EXPECT_EQ(stats.interruptsPerCpu.at("cpu1"), 200ULL);
-    EXPECT_EQ(stats.interruptsPerCpu.at("cpu2"), 300ULL);
+    ASSERT_EQ(stats.interruptsByNumber.size(), 3ULL);
+    EXPECT_EQ(stats.interruptsByNumber.at(0), 500ULL);
+    EXPECT_EQ(stats.interruptsByNumber.at(1), 200ULL);
+    EXPECT_EQ(stats.interruptsByNumber.at(2), 300ULL);
 }
 
 TEST_F(GetSystemActivityStatsTest, MissingStatReturnsError) {

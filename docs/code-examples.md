@@ -165,7 +165,7 @@ Use `getNetworkInterfaceStats()` for cumulative byte/packet counters, or
 int main() {
     ProcessAnalyzer analyzer;
 
-    // Cumulative counters (total since boot)
+    // Cumulative counters (since the interface appeared)
     auto statsResult = analyzer.getNetworkInterfaceStats();
     if (statsResult) {
         for (const auto& iface : *statsResult) {
@@ -202,7 +202,7 @@ Use `getSystemDiskIoStats()` for cumulative block-device counters, or
 int main() {
     ProcessAnalyzer analyzer;
 
-    // Cumulative counters (total since boot)
+    // Cumulative counters (since the device appeared)
     auto statsResult = analyzer.getSystemDiskIoStats();
     if (statsResult) {
         for (const auto& dev : *statsResult) {

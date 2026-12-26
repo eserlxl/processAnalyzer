@@ -6,7 +6,6 @@
 
 #include <string>
 #include <vector>
-#include <map>
 #include <chrono>
 #include <cstdint>
 
@@ -47,7 +46,7 @@ struct SingleCpuUsage {
 };
 
 struct PerCpuUsage {
-    std::vector<SingleCpuUsage> cpuUsages; // One entry per physical core (cpu0, cpu1, …); the aggregate "cpu " line is excluded.
+    std::vector<SingleCpuUsage> cpuUsages; // One entry per logical CPU (cpu0, cpu1, …); the aggregate "cpu " line is excluded.
 };
 
 // New for Iteration 14: Disk I/O per Device
@@ -61,8 +60,9 @@ struct DiskIoDeviceStats {
     uint64_t writesMerged;
     uint64_t sectorsWritten;
     uint64_t writeTimeMs;
-    uint64_t ioProgressMs;
-    uint64_t ioWeightedTimeMs;
+    uint64_t ioProgressMs;     // field 10: time spent doing I/Os (ms)
+    uint64_t ioWeightedTimeMs; // field 11: weighted time spent doing I/Os (ms)
+    uint64_t ioInProgress;     // field 9: I/Os currently in progress
 };
 
 struct DiskIoDeviceRates {
@@ -98,9 +98,9 @@ struct NetworkInterfaceRates {
 // New for Iteration 14: Interrupts and Context Switches
 struct SystemActivityStats {
     uint64_t interruptsTotal;
-    std::map<std::string, uint64_t> interruptsPerCpu; // e.g., "cpu0": 12345
+    std::vector<uint64_t> interruptsByNumber; // Counts since boot, indexed by interrupt number
     uint64_t contextSwitches;
-    uint64_t processesForked;
+    uint64_t processesForked; // Processes and threads created since boot
     // ... potentially other stats from /proc/stat
 };
 

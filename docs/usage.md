@@ -103,15 +103,15 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-core breakdown.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
 - **Disk Usage** — for each mounted filesystem: device, mount point, total space (GiB), free space (GiB).
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.
 - **Disk I/O Rates** — per-device reads and writes per second (200 ms sample).
-- **System Activity** — total context switches, interrupts, and process forks since boot.
-- **System Activity Rates** — context switches, interrupts, and process forks per second (200 ms sample).
+- **System Activity** — total context switches, interrupts, and processes and threads created since boot.
+- **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).
 
 **Example:**
 ```bash

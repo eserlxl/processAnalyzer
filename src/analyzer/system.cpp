@@ -161,10 +161,9 @@ utils::Result<SystemActivityStats> ProcessAnalyzer::getSystemActivityStats() con
             std::istringstream ls(line);
             std::string label;
             ls >> label >> stats.interruptsTotal;
-            uint64_t perCpu = 0;
-            int cpuIdx = 0;
-            while (ls >> perCpu) {
-                stats.interruptsPerCpu["cpu" + std::to_string(cpuIdx++)] = perCpu;
+            uint64_t count = 0;
+            while (ls >> count) {
+                stats.interruptsByNumber.push_back(count);
             }
         } else if (line.starts_with("ctxt ")) {
             std::istringstream ls(line);
@@ -273,7 +272,7 @@ utils::Result<std::vector<DiskIoDeviceStats>> ProcessAnalyzer::getSystemDiskIoSt
         if (!(ls >> major >> minor >> dev.deviceName
                  >> dev.readsCompleted >> dev.readsMerged >> dev.sectorsRead >> dev.readTimeMs
                  >> dev.writesCompleted >> dev.writesMerged >> dev.sectorsWritten >> dev.writeTimeMs
-                 >> dev.ioProgressMs >> dev.ioWeightedTimeMs)) {
+                 >> dev.ioInProgress >> dev.ioProgressMs >> dev.ioWeightedTimeMs)) {
             continue;
         }
         result.push_back(std::move(dev));

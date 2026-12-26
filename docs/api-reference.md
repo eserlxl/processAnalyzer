@@ -62,7 +62,7 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getSystemDiskUsage()`: Returns usage statistics for all mounted filesystems.
 -   `getSystemDiskIoStats()`: Gets aggregated device-level disk I/O statistics.
 -   `getNetworkInterfaceStats()`: Retrieves I/O statistics for all network interfaces.
--   `getSystemActivityStats()`: Provides system-wide statistics like context switches and total processes created since boot.
+-   `getSystemActivityStats()`: Provides system-wide statistics like context switches and total processes and threads created since boot.
 -   `getSystemCpuStats()`: Returns raw aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) from the first `cpu` line in `/proc/stat`.
 
 ### System Performance Metrics
