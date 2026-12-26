@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cerrno>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <streambuf>
@@ -469,6 +470,39 @@ TEST_F(CliCommandsTest, ShowMissingPidReportsError) {
     EXPECT_EQ(runCommand(args, analyzer), 1);
     EXPECT_TRUE(out.str().empty());
     EXPECT_EQ(err.str(), "Error: Analyzer: Process not found\n");
+}
+
+TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    const auto fdDir = std::filesystem::path(std::to_string(parentPid)) / "fd";
+    mockProc.createDirectoryAt(fdDir);
+    std::filesystem::permissions(std::filesystem::path(mockProc.getPath()) / fdDir,
+                                 std::filesystem::perms::none);
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showOpenFiles = true;
+    args.showNetworkConnections = true;
+
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_NE(err.str().find("Error reading open files:"), std::string::npos);
+    EXPECT_NE(err.str().find("Error reading network connections:"), std::string::npos);
+    EXPECT_EQ(out.str().find("No open files found."), std::string::npos);
+    EXPECT_EQ(out.str().find("No network connections found."), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, ShowEmptyReadableFdFolderReportsEmptyLists) {
+    mockProc.createDirectoryAt(std::filesystem::path(std::to_string(parentPid)) / "fd");
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showOpenFiles = true;
+    args.showNetworkConnections = true;
+
+    expectSuccess();
+    EXPECT_NE(out.str().find("No open files found."), std::string::npos);
+    EXPECT_NE(out.str().find("No network connections found."), std::string::npos);
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {

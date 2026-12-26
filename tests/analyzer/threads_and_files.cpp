@@ -4,13 +4,17 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -164,6 +168,130 @@ TEST(LockedProcTest, LockedFdFolderReturnsPermissionDenied) {
     auto result = analyzer.getProcessOpenFileDetails(kPid);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+}
+
+class DescriptorAccessTest : public TempDirTest {};
+
+TEST_F(DescriptorAccessTest, MissingFdFolderReturnsProcessNotFound) {
+    MockProc mockProc("descriptor_access_missing_fd");
+    mockProc.createDirectoryAt(std::to_string(kPid));
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+}
+
+TEST_F(DescriptorAccessTest, EmptyReadableFdFolderReturnsEmptyList) {
+    MockProc mockProc("descriptor_access_empty_fd");
+    mockProc.createDirectoryAt(std::filesystem::path(std::to_string(kPid)) / "fd");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+}
+
+TEST_F(DescriptorAccessTest, ClassifiesAnonInodeWithoutBrackets) {
+    MockProc mockProc("descriptor_access_anon_inode");
+    mockProc.buildProcess(kPid).withName("inotifyproc").withParent(1)
+        .withFd(4, "anon_inode:inotify")
+        .create();
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 1U);
+    EXPECT_EQ(result->front().fd, 4);
+    EXPECT_EQ(result->front().path, "anon_inode:inotify");
+    EXPECT_EQ(result->front().type, OpenFileType::anonInode);
+}
+
+TEST_F(DescriptorAccessTest, ClassifiesDeletedRegularFileAsFile) {
+    const auto filePath = testDir / "deleted_regular";
+    const int rawFd = ::open(filePath.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    ASSERT_GE(rawFd, 0);
+    utils::ScopedFd fd(rawFd);
+    ASSERT_EQ(::unlink(filePath.c_str()), 0);
+
+    ProcessAnalyzer analyzer("/proc");
+    auto result = analyzer.getProcessOpenFileDetails(getpid());
+    ASSERT_TRUE(result.has_value());
+
+    const auto it = std::ranges::find_if(*result, [&](const OpenFileDescriptorInfo& info) {
+        return info.fd == fd.get();
+    });
+    ASSERT_NE(it, result->end());
+    EXPECT_EQ(it->type, OpenFileType::file);
+    EXPECT_NE(it->path.find("(deleted)"), std::string::npos);
+}
+
+TEST_F(DescriptorAccessTest, TypesByOpenDescriptorNotLinkText) {
+    const auto dirPath = testDir / "open_dir";
+    ASSERT_TRUE(std::filesystem::create_directory(dirPath));
+    const int rawDirFd = ::open(dirPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    ASSERT_GE(rawDirFd, 0);
+    utils::ScopedFd dirFd(rawDirFd);
+    ASSERT_TRUE(std::filesystem::remove(dirPath));
+
+    std::error_code ec;
+    const auto linkText = std::filesystem::read_symlink(
+        std::filesystem::path("/proc/self/fd") / std::to_string(dirFd.get()), ec);
+    ASSERT_FALSE(ec) << ec.message();
+    {
+        std::ofstream unrelated(linkText);
+        ASSERT_TRUE(unrelated.is_open());
+        unrelated << "unrelated";
+    }
+    ASSERT_TRUE(std::filesystem::is_regular_file(linkText));
+
+    ProcessAnalyzer analyzer("/proc");
+    auto result = analyzer.getProcessOpenFileDetails(getpid());
+    ASSERT_TRUE(result.has_value());
+
+    const auto it = std::ranges::find_if(*result, [&](const OpenFileDescriptorInfo& info) {
+        return info.fd == dirFd.get();
+    });
+    ASSERT_NE(it, result->end());
+    EXPECT_EQ(it->type, OpenFileType::other);
+}
+
+TEST_F(DescriptorAccessTest, ClassifiesUnprefixedFifoAndRelativeFile) {
+    const auto fifoPath = testDir / "unprefixed_fifo";
+    ASSERT_EQ(::mkfifo(fifoPath.c_str(), 0600), 0);
+    const int rawFifoFd = ::open(fifoPath.c_str(), O_RDWR | O_CLOEXEC);
+    ASSERT_GE(rawFifoFd, 0);
+    utils::ScopedFd fifoFd(rawFifoFd);
+    ASSERT_EQ(::unlink(fifoPath.c_str()), 0);
+
+    ProcessAnalyzer procAnalyzer("/proc");
+    auto procResult = procAnalyzer.getProcessOpenFileDetails(getpid());
+    ASSERT_TRUE(procResult.has_value());
+    const auto fifoIt = std::ranges::find_if(*procResult, [&](const OpenFileDescriptorInfo& info) {
+        return info.fd == fifoFd.get();
+    });
+    ASSERT_NE(fifoIt, procResult->end());
+    EXPECT_EQ(fifoIt->type, OpenFileType::pipe);
+
+    constexpr int kRelativeFd = 5;
+    constexpr int kDanglingFd = 6;
+    MockProc mockProc("descriptor_access_relative_file");
+    mockProc.createFileAt(std::filesystem::path(std::to_string(kPid)) / "target", "x");
+    mockProc.buildProcess(kPid).withName("relproc").withParent(1)
+        .withFd(kRelativeFd, "../target")
+        .withFd(kDanglingFd, "/no/such/path/in/mock")
+        .create();
+    ProcessAnalyzer mockAnalyzer(mockProc.getPath());
+    auto mockResult = mockAnalyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_TRUE(mockResult.has_value());
+
+    std::map<int, OpenFileType> typeByFd;
+    for (const auto& info : *mockResult) {
+        typeByFd[info.fd] = info.type;
+    }
+    ASSERT_EQ(typeByFd.size(), 2U);
+    EXPECT_EQ(typeByFd[kRelativeFd], OpenFileType::file);
+    EXPECT_EQ(typeByFd[kDanglingFd], OpenFileType::other);
 }
 
 // Regression test: getProcessThreads must read utime/stime (fields 14–15), not

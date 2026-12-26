@@ -819,7 +819,7 @@ void printDescendants(const ProcessAnalyzer& analyzer, int targetPid, bool noTru
     }
 }
 
-void printOpenFiles(const ProcessAnalyzer& analyzer, int targetPid) {
+bool printOpenFiles(const ProcessAnalyzer& analyzer, int targetPid) {
     try {
         auto fdsResult = analyzer.getProcessOpenFileDetails(targetPid);
         if (fdsResult) {
@@ -832,15 +832,17 @@ void printOpenFiles(const ProcessAnalyzer& analyzer, int targetPid) {
             } else {
                 std::cout << "\nNo open files found.\n";
             }
-        } else {
-            std::cerr << "\nError reading open files: " << fdsResult.error().message() << "\n";
+            return true;
         }
+        std::cerr << "\nError reading open files: " << fdsResult.error().message() << "\n";
+        return false;
     } catch (const std::exception& e) {
         std::cerr << "Error reading open files: " << e.what() << "\n";
+        return false;
     }
 }
 
-void printNetworkConnections(const ProcessAnalyzer& analyzer, int targetPid) {
+bool printNetworkConnections(const ProcessAnalyzer& analyzer, int targetPid) {
     try {
         auto connsResult = analyzer.getNetworkConnections(targetPid);
         if (connsResult) {
@@ -863,11 +865,13 @@ void printNetworkConnections(const ProcessAnalyzer& analyzer, int targetPid) {
             } else {
                 std::cout << "\nNo network connections found.\n";
             }
-        } else {
-            std::cerr << "\nError reading network connections: " << connsResult.error().message() << "\n";
+            return true;
         }
+        std::cerr << "\nError reading network connections: " << connsResult.error().message() << "\n";
+        return false;
     } catch (const std::exception& e) {
         std::cerr << "Error reading network connections: " << e.what() << "\n";
+        return false;
     }
 }
 
@@ -1039,6 +1043,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // If --columns is not used, print vertical details and exit.
     // --field routes through the shared output block below instead.
     if (args.selectedColumns.empty() && !args.outputFormat && !args.singleField) {
+        bool ok = true;
         printVerticalProcessDetails(*infoResult);
         if (args.showChildren) {
             printChildren(analyzer, targetPid, args.noTruncateCmdline);
@@ -1047,10 +1052,10 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             printDescendants(analyzer, targetPid, args.noTruncateCmdline);
         }
         if (args.showOpenFiles) {
-            printOpenFiles(analyzer, targetPid);
+            ok = printOpenFiles(analyzer, targetPid) && ok;
         }
         if (args.showNetworkConnections) {
-            printNetworkConnections(analyzer, targetPid);
+            ok = printNetworkConnections(analyzer, targetPid) && ok;
         }
         if (args.showThreads) {
             printThreads(analyzer, targetPid);
@@ -1073,7 +1078,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (args.showPerf) {
             printPerformance(analyzer, targetPid, args.perfDurationMs);
         }
-        return 0; // Done with pid-specific output
+        return ok ? 0 : 1; // Done with pid-specific output
     }
     // Otherwise, add to list for table/csv/json output
     std::vector<ProcessInfo> processesToDisplay;

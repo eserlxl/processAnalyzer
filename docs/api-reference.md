@@ -37,8 +37,8 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getProcessMemoryMaps(pid)`: Fetches the memory mapping details, useful for understanding a process's address space.
 -   `getProcessResourceLimits(pid)`: Gets the `rlimit` resource limits (e.g., max open files, stack size).
 -   `getProcessCgroupInfo(pid)`: Retrieves cgroup membership information, critical for containerized environments.
--   `getProcessOpenFileDetails(pid)`: Lists all file descriptors opened by the process, including files, sockets, and pipes.
--   `getNetworkConnections(pid)`: Shows network connections (TCP, UDP, UNIX) associated with the process.
+-   `getProcessOpenFileDetails(pid)`: Lists the open file descriptors of a process with the text of their links. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) is that of the open file itself, so a deleted file is still a `file`. Returns `analyzerPermissionDenied` or `analyzerProcessNotFound` when the descriptors cannot be read; a descriptor closed during the call is left out.
+-   `getNetworkConnections(pid)`: Shows the TCP and UDP connections of a process over IPv4 and IPv6. Returns the same errors as `getProcessOpenFileDetails(pid)`. The network filters of `queryProcesses` and `streamQueryProcesses` skip processes whose connections cannot be read.
 
 ### Process Performance Metrics
 -   `getProcessCpuUsage(pid, duration)`: Snapshots `/proc/<pid>/stat` and `/proc/stat` before and after the given `std::chrono::milliseconds` sleep; returns `ProcessCpuUsage{pid, cpuPercentage}` — process ticks delta divided by system total ticks delta.

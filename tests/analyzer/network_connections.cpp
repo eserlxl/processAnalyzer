@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unistd.h>
+#include <vector>
 
 // Test suite for ProcessAnalyzer::getNetworkConnections. The analyzer collects
 // the socket inodes referenced by a process's open fds, then matches them
@@ -127,4 +129,82 @@ TEST(GetNetworkConnectionsTcp6, ParsesTcp6Connection) {
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().protocol, "TCP6");
     EXPECT_EQ(result.value().front().localPort, kTcp6LocalPort);
+}
+
+TEST(NetworkDescriptorAccessTest, LockedFdFolderReturnsPermissionDenied) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    constexpr int kLockedPid = 500;
+    MockProc mockProc("mock_proc_net_locked_fd");
+    const auto fdDir = std::filesystem::path(std::to_string(kLockedPid)) / "fd";
+    mockProc.createDirectoryAt(fdDir);
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    std::filesystem::permissions(analyzer.getProcPath() / fdDir, std::filesystem::perms::none);
+
+    auto result = analyzer.getNetworkConnections(kLockedPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+}
+
+TEST(NetworkDescriptorAccessTest, MissingFdFolderReturnsProcessNotFound) {
+    constexpr int kMissingFdPid = 501;
+    MockProc mockProc("mock_proc_net_missing_fd");
+    mockProc.createDirectoryAt(std::to_string(kMissingFdPid));
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getNetworkConnections(kMissingFdPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+}
+
+TEST(NetworkDescriptorAccessTest, EmptyReadableFdFolderReturnsEmpty) {
+    constexpr int kEmptyFdPid = 502;
+    MockProc mockProc("mock_proc_net_empty_fd");
+    mockProc.createDirectoryAt(std::filesystem::path(std::to_string(kEmptyFdPid)) / "fd");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getNetworkConnections(kEmptyFdPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+}
+
+TEST(NetworkDescriptorAccessTest, NetworkFilterSkipsProcessWithLockedFdFolder) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    constexpr pid_t kLockedPid = 600;
+    constexpr pid_t kMatchPid = 601;
+    constexpr int kSocketFd = 10;
+    constexpr uint16_t kPort = 8080; // 0x1F90
+
+    MockProc mockProc("mock_proc_net_filter_locked_fd");
+    mockProc.buildProcess(kLockedPid).withName("locked").withParent(1).create();
+    const auto lockedFdDir = std::filesystem::path(std::to_string(kLockedPid)) / "fd";
+    mockProc.createDirectoryAt(lockedFdDir);
+    std::filesystem::permissions(std::filesystem::path(mockProc.getPath()) / lockedFdDir,
+                                 std::filesystem::perms::none);
+
+    mockProc.buildProcess(kMatchPid).withName("match").withParent(1)
+        .withFd(kSocketFd, "socket:[12345]").create();
+    mockProc.createDirectoryAt("net");
+    mockProc.createFileAt(
+        "net/tcp",
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        "   0: 0100007F:1F90 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n");
+
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    ProcessFilter filter;
+    ProcessFilter::NetworkFilterCriteria netCrit;
+    netCrit.localPort = kPort;
+    filter.networkConnectionFilter = netCrit;
+
+    auto queryResult = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(queryResult.has_value());
+    ASSERT_EQ(queryResult->size(), 1U);
+    EXPECT_EQ(queryResult->front().pid, kMatchPid);
+
+    std::vector<pid_t> streamed;
+    for (const auto& info : analyzer.streamQueryProcesses(filter)) {
+        streamed.push_back(info.pid);
+    }
+    EXPECT_EQ(streamed, (std::vector<pid_t>{kMatchPid}));
 }
