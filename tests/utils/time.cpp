@@ -89,9 +89,7 @@ TEST(TimeUtilsTest, FormatElapsedTime) {
     EXPECT_EQ(resultAboveDay.value(), "1d 0h 0m 1s");
 
     // Test a duration resulting in only minutes and seconds
-    auto resultOnlyMinutesSeconds = utils::formatElapsedTime((tenHours * secondsPerHour) + (fiveMinutes * secondsPerMinute) + thirtySeconds); // Note: This is > 0h, let's make it shorter
-    // Correcting to only minutes and seconds for this test case:
-    resultOnlyMinutesSeconds = utils::formatElapsedTime((fiveMinutes * secondsPerMinute) + thirtySeconds);
+    auto resultOnlyMinutesSeconds = utils::formatElapsedTime((fiveMinutes * secondsPerMinute) + thirtySeconds);
     ASSERT_TRUE(resultOnlyMinutesSeconds.has_value());
     EXPECT_EQ(resultOnlyMinutesSeconds.value(), "5m 30s");
 

@@ -154,17 +154,19 @@ TEST_F(FilesystemAttributesTest, ExistsIsFileIsDirectory) {
 }
 
 TEST_F(FilesystemAttributesTest, ExistsErrorPropagation) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     fs::path inaccessibleDir = testDir / "inaccessible";
     fs::create_directory(inaccessibleDir);
     fs::path childFile = inaccessibleDir / "child.txt";
     std::ofstream(childFile) << "content";
 
-    fs::permissions(inaccessibleDir, fs::perms::none);
+    const ScopedPermissionsGuard guard(inaccessibleDir, fs::perms::none);
 
     auto existsResult = utils::exists(childFile);
     ASSERT_FALSE(existsResult.has_value());
-
-    fs::permissions(inaccessibleDir, fs::perms::all);
 }
 
 TEST_F(FilesystemAttributesTest, GetFileSize) {

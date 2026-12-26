@@ -128,26 +128,28 @@ TEST_F(FilesystemOperationsTest, CreateDirectoriesExisting) {
 }
 
 TEST_F(FilesystemOperationsTest, CreateDirectoriesErrorHandling) {
-    fs::path noWriteParent = testDir / "no_write_parent";
-    fs::create_directory(noWriteParent);
-    fs::permissions(noWriteParent, fs::perms::owner_read); 
-
-    auto inaccessibleSubDir = noWriteParent / "new_dir";
-    auto result = utils::createDirectories(inaccessibleSubDir);
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
-
-    fs::permissions(noWriteParent, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
-
     fs::path fileAsIntermediateDir = testDir / "file_here";
     std::ofstream(fileAsIntermediateDir) << "content";
 
     auto pathToCreate = fileAsIntermediateDir / "sub_dir" / "another_sub";
-    result = utils::createDirectories(pathToCreate);
+    auto result = utils::createDirectories(pathToCreate);
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), std::errc::not_a_directory); 
+    EXPECT_EQ(result.error(), std::errc::not_a_directory);
 
     fs::remove(fileAsIntermediateDir);
+
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
+    fs::path noWriteParent = testDir / "no_write_parent";
+    fs::create_directory(noWriteParent);
+    const ScopedPermissionsGuard guard(noWriteParent, fs::perms::owner_read);
+
+    auto inaccessibleSubDir = noWriteParent / "new_dir";
+    result = utils::createDirectories(inaccessibleSubDir);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 TEST_F(FilesystemOperationsTest, RemoveFile) {
@@ -182,19 +184,20 @@ TEST_F(FilesystemOperationsTest, RemoveErrorHandling) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     fs::path readOnlyDir = testDir / "read_only_dir";
     fs::create_directory(readOnlyDir);
     auto protectedFile = readOnlyDir / "protected.txt";
     std::ofstream(protectedFile) << "secret";
-    
-    fs::permissions(readOnlyDir, fs::perms::owner_read | fs::perms::owner_exec, fs::perm_options::replace); 
-    
+
+    const ScopedPermissionsGuard guard(readOnlyDir, fs::perms::owner_read | fs::perms::owner_exec);
+
     result = utils::remove(protectedFile, false);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
-
-    fs::permissions(readOnlyDir, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
-    fs::remove_all(readOnlyDir);
 }
 
 TEST_F(FilesystemOperationsTest, ListDirectory) {
@@ -233,15 +236,17 @@ TEST_F(FilesystemOperationsTest, ListDirectoryErrorHandling) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::notADirectory));
 
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     fs::path inaccessibleDir = testDir / "inaccessible_for_list";
     fs::create_directory(inaccessibleDir);
-    fs::permissions(inaccessibleDir, fs::perms::none);
+    const ScopedPermissionsGuard guard(inaccessibleDir, fs::perms::none);
 
     auto resultInacc = utils::listDirectory(inaccessibleDir);
     ASSERT_FALSE(resultInacc.has_value());
     EXPECT_TRUE(resultInacc.error() == std::errc::permission_denied);
-
-    fs::permissions(inaccessibleDir, fs::perms::all);
 }
 
 TEST_F(FilesystemOperationsTest, CopyFile) {
@@ -274,16 +279,18 @@ TEST_F(FilesystemOperationsTest, CopyFileParentDirectoryCreation) {
     ASSERT_TRUE(readResult.has_value());
     EXPECT_EQ(readResult.value(), "original content");
 
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     fs::path restrictedParent = testDir / "restricted_copy_target";
     fs::create_directory(restrictedParent);
-    fs::permissions(restrictedParent, fs::perms::owner_read); 
+    const ScopedPermissionsGuard guard(restrictedParent, fs::perms::owner_read);
 
     auto inaccessibleDestination = restrictedParent / "sub_dir" / "file.txt";
     result = utils::copyFile(sourceFile, inaccessibleDestination);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
-
-    fs::permissions(restrictedParent, fs::perms::all);
 }
 
 TEST_F(FilesystemOperationsTest, CopyFileRejectsDirectorySource) {
@@ -301,15 +308,19 @@ TEST_F(FilesystemOperationsTest, CopyFileRejectsDirectorySource) {
 TEST_F(FilesystemOperationsTest, MoveFile) {
     fs::path source = testDir / "source_mv.txt";
     fs::path dest = testDir / "dest_mv.txt";
+    const std::string content = "test";
     {
         std::ofstream ofs(source);
-        ofs << "test";
+        ofs << content;
     }
 
     auto result = utils::moveFile(source, dest);
     ASSERT_TRUE(result.has_value());
     EXPECT_FALSE(fs::exists(source));
     EXPECT_TRUE(fs::exists(dest));
+    auto readRes = utils::readTextFile(dest);
+    ASSERT_TRUE(readRes.has_value());
+    EXPECT_EQ(readRes.value(), content);
 }
 
 TEST_F(FilesystemOperationsTest, MoveAndRemoveRejectEmbeddedNulPaths) {
@@ -573,12 +584,11 @@ TEST_F(CrossFilesystemMoveTest, SourceUnlinkFailureReturnsErrorAndLeavesBothCopi
     const fs::path dest = otherFsDir / "copied_dest.txt";
     ASSERT_TRUE(utils::writeTextFile(source, "both copies remain").has_value());
 
-    fs::permissions(lockedDir, fs::perms::owner_read | fs::perms::owner_exec,
-                    fs::perm_options::replace);
-
-    auto res = utils::moveFile(source, dest);
-
-    fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+    utils::Result<void> res;
+    {
+        const ScopedPermissionsGuard lockGuard(lockedDir, fs::perms::owner_read | fs::perms::owner_exec);
+        res = utils::moveFile(source, dest);
+    }
 
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), std::errc::permission_denied);
@@ -872,32 +882,6 @@ TEST_F(FilesystemOperationsTest, SymlinkManagement) {
     ASSERT_TRUE(readDanglingResult.has_value());
     EXPECT_EQ(readDanglingResult.value(), testDir / "nonexistent_target");
 }
-
-namespace {
-
-class ScopedPermissionsGuard {
-public:
-    ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
-        : targetPath(std::move(path)) {
-        std::error_code ec;
-        fs::permissions(targetPath, temporaryPerms, fs::perm_options::replace, ec);
-    }
-
-    ~ScopedPermissionsGuard() {
-        std::error_code ec;
-        fs::permissions(targetPath, fs::perms::owner_all, fs::perm_options::replace, ec);
-    }
-
-    ScopedPermissionsGuard(const ScopedPermissionsGuard&) = delete;
-    ScopedPermissionsGuard& operator=(const ScopedPermissionsGuard&) = delete;
-    ScopedPermissionsGuard(ScopedPermissionsGuard&&) = delete;
-    ScopedPermissionsGuard& operator=(ScopedPermissionsGuard&&) = delete;
-
-private:
-    fs::path targetPath;
-};
-
-} // namespace
 
 class TraversalRobustnessTest : public TempDirTest {};
 

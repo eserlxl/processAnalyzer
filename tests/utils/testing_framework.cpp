@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/prctl.h>
+#include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -675,4 +678,34 @@ bool TempDirTest::canCreateSymlinks() const {
     fs::remove(link, ec);
     fs::remove(target, ec);
     return ok;
+}
+
+ScopedPermissionsGuard::ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
+    : targetPath(std::move(path)) {
+    std::error_code ec;
+    fs::permissions(targetPath, temporaryPerms, fs::perm_options::replace, ec);
+}
+
+ScopedPermissionsGuard::~ScopedPermissionsGuard() {
+    std::error_code ec;
+    fs::permissions(targetPath, fs::perms::owner_all, fs::perm_options::replace, ec);
+}
+
+ChildProcess::ChildProcess() : childPid(::fork()) {
+    if (childPid < 0) {
+        throw std::system_error(errno, std::generic_category(), "ChildProcess: fork");
+    }
+    if (childPid == 0) {
+        ::prctl(PR_SET_PDEATHSIG, SIGKILL); // a test program that is killed leaves no child behind
+        ::pause();
+        ::_exit(0);
+    }
+}
+
+ChildProcess::~ChildProcess() {
+    // A test may have waited for the child already. Its number can belong to another process then.
+    if (::waitpid(childPid, nullptr, WNOHANG) == 0) {
+        ::kill(childPid, SIGKILL);
+        ::waitpid(childPid, nullptr, 0);
+    }
 }

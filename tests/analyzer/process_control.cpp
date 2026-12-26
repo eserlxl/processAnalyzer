@@ -9,7 +9,7 @@
 #include <csignal>
 #include <filesystem>
 #include <memory>
-#include <unistd.h>
+#include <sys/wait.h>
 
 class SendSignalTest : public ::testing::Test {
 protected:
@@ -33,14 +33,26 @@ protected:
     }
 };
 
-TEST_F(SendSignalTest, SendsSIGCONTToSelf) {
-    // SIGCONT is a safe no-op when the process is already running.
-    auto result = analyzer.sendSignal(static_cast<int>(::getpid()), SIGCONT);
-    EXPECT_TRUE(result.has_value());
+TEST_F(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
+    ChildProcess child;
+
+    auto contResult = analyzer.sendSignal(child.pid(), SIGCONT);
+    ASSERT_TRUE(contResult.has_value()) << contResult.error().message();
+
+    int status = 0;
+    EXPECT_EQ(::waitpid(child.pid(), &status, WNOHANG), 0);
+
+    auto termResult = analyzer.sendSignal(child.pid(), SIGTERM);
+    ASSERT_TRUE(termResult.has_value()) << termResult.error().message();
+
+    ASSERT_EQ(::waitpid(child.pid(), &status, 0), child.pid());
+    EXPECT_TRUE(WIFSIGNALED(status));
+    EXPECT_EQ(WTERMSIG(status), SIGTERM);
 }
 
 TEST_F(SendSignalTest, InvalidSignalReturnsParsingError) {
-    auto result = analyzer.sendSignal(static_cast<int>(::getpid()), -1);
+    ChildProcess child;
+    auto result = analyzer.sendSignal(child.pid(), -1);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerParsingError));
 }

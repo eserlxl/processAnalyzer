@@ -134,12 +134,22 @@ TEST(SystemDiskIoRatesTest, SameSnapshotGivesZeroRates) {
 }
 
 TEST(SystemDiskIoRatesTest, ResultCountMatchesStatCount) {
-    ProcessAnalyzer analyzer("/proc");
+    MockProc mockProc("mock_proc_disk_io_rates_count");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    mockProc.createFileAt("diskstats",
+        "   8   0 sda 1000 200 50000 1200 500 100 20000 600 0 800 1800 0 0 0 0 0 0\n"
+        "   8   1 sda1 100 20 5000 120 50 10 2000 60 0 80 180 0 0 0 0 0 0\n"
+        " 259   0 nvme0n1 300 40 6000 150 90 15 3000 75 0 95 225 0 0 0 0 0 0\n");
+
     auto statsResult = analyzer.getSystemDiskIoStats();
     ASSERT_TRUE(statsResult.has_value());
+    ASSERT_EQ(statsResult->size(), 3ULL);
 
     auto ratesResult = analyzer.getSystemDiskIoRates(std::chrono::milliseconds(1));
     ASSERT_TRUE(ratesResult.has_value());
 
-    EXPECT_EQ(ratesResult->size(), statsResult->size());
+    ASSERT_EQ(ratesResult->size(), statsResult->size());
+    for (size_t i = 0; i < statsResult->size(); ++i) {
+        EXPECT_EQ(ratesResult->at(i).deviceName, statsResult->at(i).deviceName);
+    }
 }

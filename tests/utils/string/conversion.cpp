@@ -12,7 +12,7 @@ namespace { // Anonymous namespace to avoid name collisions for helper functions
 // Helper to check if Result contains a specific error
 template<typename T>
 bool hasError(const utils::Result<T>& res, utils::UtilsError expectedError) {
-    return !res.has_value() && res.error().value() == static_cast<int>(expectedError);
+    return !res.has_value() && res.error() == utils::make_error_code(expectedError);
 }
 
 TEST(NumericSignTest, RejectsMultipleLeadingSigns) {

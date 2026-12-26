@@ -6,9 +6,11 @@
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
-#include <sys/resource.h>
+#include <cerrno>
 #include <filesystem>
 #include <memory>
+#include <sched.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 class SetProcessPriorityTest : public ::testing::Test {
@@ -16,7 +18,6 @@ protected:
     ProcessAnalyzer analyzer;
     std::filesystem::path originalProcPath;
     std::unique_ptr<MockProc> mockProc;
-    int originalNice = 0;
 
     SetProcessPriorityTest() : analyzer("/proc") {}
 
@@ -24,26 +25,37 @@ protected:
         mockProc = std::make_unique<MockProc>("mock_proc_perf_test");
         originalProcPath = analyzer.getProcPath();
         analyzer.setProcPath("/proc");
-        errno = 0;
-        originalNice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(::getpid()));
     }
 
     void TearDown() override {
-        ::setpriority(PRIO_PROCESS, static_cast<id_t>(::getpid()), originalNice);
         mockProc.reset();
         analyzer.setProcPath(originalProcPath);
     }
 };
 
-TEST_F(SetProcessPriorityTest, SetsPriorityOnSelf) {
-    // Raising nice value (lower priority) is always permitted.
-    constexpr int kHighNice = 5;
-    auto result = analyzer.setProcessPriority(static_cast<int>(::getpid()), kHighNice);
+TEST_F(SetProcessPriorityTest, SetsPriorityOnChild) {
+    ChildProcess child;
+    errno = 0;
+    const int initialNice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid()));
+    ASSERT_EQ(errno, 0);
+
+    constexpr int maxNice = 19;
+    if (initialNice >= maxNice) {
+        GTEST_SKIP() << "Child process is already at maximum nice value";
+    }
+
+    const int targetNice = initialNice + 1;
+    auto result = analyzer.setProcessPriority(child.pid(), targetNice);
     if (!result.has_value() &&
         result.error() == utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)) {
         GTEST_SKIP() << "setpriority not permitted in this environment";
     }
-    EXPECT_TRUE(result.has_value());
+    ASSERT_TRUE(result.has_value()) << result.error().message();
+
+    errno = 0;
+    const int updatedNice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid()));
+    ASSERT_EQ(errno, 0);
+    EXPECT_EQ(updatedNice, targetNice);
 }
 
 TEST_F(SetProcessPriorityTest, NonexistentPidReturnsError) {
@@ -131,17 +143,37 @@ TEST(GetProcessCpuAffinityTest, RemovesDuplicatesAndSorts) {
 
 // ── setProcessCpuAffinity ────────────────────────────────────────────────────
 
-TEST(SetProcessCpuAffinityTest, SetsSelfAffinityToAllCpus) {
+TEST(SetProcessCpuAffinityTest, SetsChildAffinityToAllowedCpu) {
+    ChildProcess child;
+    cpu_set_t allowedMask;
+    CPU_ZERO(&allowedMask);
+    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(allowedMask), &allowedMask), 0);
+
+    int targetCpu = -1;
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+        if (CPU_ISSET(static_cast<size_t>(cpu), &allowedMask) != 0) {
+            targetCpu = cpu;
+            break;
+        }
+    }
+    ASSERT_GE(targetCpu, 0) << "No allowed CPU found in sched_getaffinity mask";
+
     ProcessAnalyzer analyzer("/proc");
     CpuSet affinity;
-    affinity.cpus.push_back(0);
+    affinity.cpus.push_back(targetCpu);
 
-    auto result = analyzer.setProcessCpuAffinity(static_cast<int>(::getpid()), affinity);
+    auto result = analyzer.setProcessCpuAffinity(child.pid(), affinity);
     if (!result.has_value() &&
         result.error() == utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)) {
         GTEST_SKIP() << "sched_setaffinity not permitted in this environment";
     }
-    EXPECT_TRUE(result.has_value());
+    ASSERT_TRUE(result.has_value()) << result.error().message();
+
+    cpu_set_t actualMask;
+    CPU_ZERO(&actualMask);
+    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(actualMask), &actualMask), 0);
+    EXPECT_EQ(CPU_COUNT(&actualMask), 1);
+    EXPECT_NE(CPU_ISSET(static_cast<size_t>(targetCpu), &actualMask), 0);
 }
 
 TEST(SetProcessCpuAffinityTest, NonexistentPidReturnsError) {

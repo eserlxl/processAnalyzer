@@ -51,14 +51,25 @@ TEST(NetworkInterfaceRatesTest, SameSnapshotGivesZeroRates) {
 // The rates vector must have the same number of entries as getNetworkInterfaceStats
 // (all interfaces present in both snapshots are included, none duplicated).
 TEST(NetworkInterfaceRatesTest, ResultCountMatchesStatCount) {
-    ProcessAnalyzer analyzer("/proc");
+    MockProc mockProc("mock_proc_net_rates_count");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    mockProc.createNetDev({
+        MockProc::NetDevStats{.interface = "lo"},
+        MockProc::NetDevStats{.interface = "eth0"},
+        MockProc::NetDevStats{.interface = "wlan0"},
+    });
+
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_TRUE(statsResult.has_value());
+    ASSERT_EQ(statsResult->size(), 3ULL);
 
     auto ratesResult = analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1));
     ASSERT_TRUE(ratesResult.has_value());
 
-    EXPECT_EQ(ratesResult->size(), statsResult->size());
+    ASSERT_EQ(ratesResult->size(), statsResult->size());
+    for (size_t i = 0; i < statsResult->size(); ++i) {
+        EXPECT_EQ(ratesResult->at(i).interfaceName, statsResult->at(i).interfaceName);
+    }
 }
 
 // Missing net/dev file → both getNetworkInterfaceStats calls fail → error propagated.

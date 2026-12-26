@@ -17,7 +17,6 @@ namespace fs = std::filesystem;
 
 namespace {
     const std::vector<std::byte> testData = {std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
-    const std::vector<std::byte> appendData = {std::byte{0x00}, std::byte{0xFF}};
 }
         
 // Test fixture for new API tests
@@ -44,45 +43,12 @@ TEST_F(UtilsNewApiTest, ReadBinaryFileErrorHandling) {
     // Permission denied (assuming we can make a file unreadable)
     fs::path unreadableFile = testDir / "unreadable.bin";
     std::ofstream(unreadableFile) << "secret";
-    fs::permissions(unreadableFile, fs::perms::none, fs::perm_options::replace);
-    
-    auto resultUnreadable = utils::readBinaryFile(unreadableFile);
+    const ScopedPermissionsGuard guard(unreadableFile, fs::perms::none);
 
-    // Restore permissions for cleanup
-    fs::permissions(unreadableFile, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::add);
+    auto resultUnreadable = utils::readBinaryFile(unreadableFile);
 
     ASSERT_FALSE(resultUnreadable.has_value());
     EXPECT_EQ(resultUnreadable.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
-}
-        
-TEST_F(UtilsNewApiTest, WriteFunctionsFileTooLarge) {
-    const fs::path testFilePath = testDir / "large_file_test.bin";
-    constexpr size_t dummyContentSize = 100;
-    constexpr std::byte dummyByteValue{0xAA};
-    std::vector<std::byte> dummyContent(dummyContentSize, dummyByteValue); // Small content
-
-    // --- Test `writeTextFile` ---
-    // If std::streamsize is 64-bit, this won't trigger fileTooLarge, but we verify other errors.
-    auto resultWb = utils::writeTextFile(testFilePath, std::string_view(reinterpret_cast<const char*>(dummyContent.data()), dummyContent.size()));
-    ASSERT_TRUE(resultWb.has_value()); // Should succeed with small content
-
-    if (::geteuid() == 0) {
-        GTEST_SKIP() << "Permission checks are bypassed when running as root";
-    }
-
-    // Simulate permission denied for write operations
-    fs::path noWriteDir = testDir / "no_write";
-    fs::create_directory(noWriteDir);
-    fs::permissions(noWriteDir, fs::perms::owner_read, fs::perm_options::replace);
-
-    fs::path noWriteFile = noWriteDir / "file.txt";
-    auto writeResultPerm = utils::writeTextFile(noWriteFile, "test");
-
-    // Restore permissions for cleanup
-    fs::permissions(noWriteDir, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
-
-    ASSERT_FALSE(writeResultPerm.has_value());
-    EXPECT_EQ(writeResultPerm.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
@@ -99,13 +65,10 @@ TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
     // Test write with permission denied
     fs::path noWriteDir = testDir / "no_write_text_dir";
     fs::create_directory(noWriteDir);
-    fs::permissions(noWriteDir, fs::perms::owner_read, fs::perm_options::replace);
+    const ScopedPermissionsGuard guard(noWriteDir, fs::perms::owner_read);
 
     fs::path noWriteFile = noWriteDir / "output.txt";
     auto resultWrite = utils::writeTextFile(noWriteFile, "hello");
-
-    // Restore permissions for cleanup
-    fs::permissions(noWriteDir, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
 
     ASSERT_FALSE(resultWrite.has_value());
     EXPECT_EQ(resultWrite.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
@@ -191,12 +154,10 @@ TEST_F(FileResultTest, ReadDeniedFileReturnsPermissionDenied) {
 
     const fs::path deniedFile = testDir / "mode_000.txt";
     ASSERT_TRUE(utils::writeTextFile(deniedFile, "secret").has_value());
-    fs::permissions(deniedFile, fs::perms::none, fs::perm_options::replace);
+    const ScopedPermissionsGuard guard(deniedFile, fs::perms::none);
 
     auto textResult = utils::readTextFile(deniedFile);
     auto binaryResult = utils::readBinaryFile(deniedFile);
-
-    fs::permissions(deniedFile, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
 
     ASSERT_FALSE(textResult.has_value());
     EXPECT_EQ(textResult.error(), utils::make_error_code(utils::UtilsError::permissionDenied));

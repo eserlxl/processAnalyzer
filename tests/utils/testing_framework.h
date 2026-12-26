@@ -6,12 +6,13 @@
 
 #include "gtest/gtest.h"
 
+#include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
-#include <filesystem>
-#include <vector>
-#include <map>
+#include <sys/types.h>
 #include <utility> // For std::pair
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -238,6 +239,38 @@ protected:
     void SetUp() override;
     void TearDown() override;
     [[nodiscard]] bool canCreateSymlinks() const;
+};
+
+// Gives a file or folder other permissions until the end of the scope.
+class ScopedPermissionsGuard {
+public:
+    ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms);
+    ~ScopedPermissionsGuard();
+
+    ScopedPermissionsGuard(const ScopedPermissionsGuard&) = delete;
+    ScopedPermissionsGuard& operator=(const ScopedPermissionsGuard&) = delete;
+    ScopedPermissionsGuard(ScopedPermissionsGuard&&) = delete;
+    ScopedPermissionsGuard& operator=(ScopedPermissionsGuard&&) = delete;
+
+private:
+    fs::path targetPath;
+};
+
+// A child that only waits. Tests that signal or change a process use it and no other.
+class ChildProcess {
+public:
+    ChildProcess();
+    ~ChildProcess();
+
+    ChildProcess(const ChildProcess&) = delete;
+    ChildProcess& operator=(const ChildProcess&) = delete;
+    ChildProcess(ChildProcess&&) = delete;
+    ChildProcess& operator=(ChildProcess&&) = delete;
+
+    [[nodiscard]] pid_t pid() const noexcept { return childPid; }
+
+private:
+    pid_t childPid;
 };
 
 #endif // TESTING_FRAMEWORK_H

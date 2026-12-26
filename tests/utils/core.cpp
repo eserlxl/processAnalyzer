@@ -5,14 +5,12 @@
 #include "utils/core.h"
 #include "utils/string.h"
 #include "utils/testing_framework.h"
-#include <string>
-#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-#include <cstdlib>
+#include <string>
 #include <system_error>
-#include <algorithm>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -66,12 +64,6 @@ TEST_F(UtilsTest, ReadFileExisting) {
     auto result = utils::readTextFile(filePath);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value(), content);
-}
-
-TEST_F(UtilsTest, ReadFileNonExistent) {
-    auto result = utils::readTextFile(testDir / "non_existent.txt");
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 }
 
 TEST_F(UtilsTest, ReadFileEmpty) {
@@ -146,30 +138,6 @@ TEST_F(UtilsTest, ReadLinesEmptyFile) {
 
 // --- Directory Operations Tests ---
 
-TEST_F(UtilsTest, CreateDirectories) {
-    fs::path deepPath = testDir / "a" / "b" / "c";
-    auto result = utils::createDirectories(deepPath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(fs::exists(deepPath));
-    EXPECT_TRUE(fs::is_directory(deepPath));
-}
-
-TEST_F(UtilsTest, CreateDirectoriesExisting) {
-    fs::path dirPath = createTestDir("existing");
-    auto result = utils::createDirectories(dirPath);
-    ASSERT_TRUE(result.has_value()); // Should succeed if it already exists
-    EXPECT_TRUE(fs::is_directory(dirPath));
-}
-
-TEST_F(UtilsTest, RemoveFile) {
-    auto filePath = createTestFile("remove_me.txt", "content");
-    EXPECT_TRUE(fs::exists(filePath));
-
-    auto result = utils::remove(filePath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE(fs::exists(filePath));
-}
-
 TEST_F(UtilsTest, RemoveDirectory) {
     auto dirPath = createTestDir("remove_dir");
     createTestFile("remove_dir/file.txt", "content");
@@ -184,75 +152,11 @@ TEST_F(UtilsTest, RemoveDirectory) {
     EXPECT_FALSE(fs::exists(dirPath));
 }
 
-TEST_F(UtilsTest, RemoveNonExistent) {
-    // utils::remove implementation returns UtilsError::fileNotFound if file does not exist.
-    auto result = utils::remove(testDir / "does_not_exist");
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
-}
-
-TEST_F(UtilsTest, ListDirectory) {
-    auto dirPath = createTestDir("list_dir");
-    createTestFile("list_dir/file1.txt", "1");
-    createTestFile("list_dir/file2.txt", "2");
-
-    auto result = utils::listDirectory(dirPath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().size(), 2);
-    
-    std::vector<std::string> filenames;
-    for (const auto& p : result.value()) {
-        filenames.push_back(p.filename().string());
-    }
-    EXPECT_TRUE(std::ranges::find(filenames, "file1.txt") != filenames.end());
-    EXPECT_TRUE(std::ranges::find(filenames, "file2.txt") != filenames.end());
-}
-
 TEST_F(UtilsTest, ListDirectoryEmpty) {
     auto dirPath = createTestDir("empty_dir");
     auto result = utils::listDirectory(dirPath);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result.value().empty());
-}
-
-TEST_F(UtilsTest, GetFileSize) {
-    std::string content = "1234567890";
-    auto filePath = createTestFile("size.txt", content);
-    
-    auto sizeResult = utils::getFileSize(filePath);
-    ASSERT_TRUE(sizeResult.has_value());
-    EXPECT_EQ(sizeResult.value(), content.size());
-
-    auto nonExistentResult = utils::getFileSize(testDir / "non_existent");
-    ASSERT_FALSE(nonExistentResult.has_value());
-}
-
-TEST_F(UtilsTest, GetFileSizeDirectory) {
-    auto dirPath = createTestDir("size_dir");
-    auto result = utils::getFileSize(dirPath);
-    // Behaving on directory depends on OS/fs::file_size.
-    // fs::file_size on directory is implementation-defined or throws.
-    // utils::getFileSize should likely return error.
-    if (result.has_value()) {
-        // Some systems might return a size for directory, but usually we want to treat it as error or ignore.
-        // If it succeeds, we just warn. But typical expectation is error.
-    } else {
-        ASSERT_FALSE(result.has_value());
-    }
-}
-
-TEST_F(UtilsTest, CopyFile) {
-    std::string content = "copy content";
-    auto srcPath = createTestFile("src.txt", content);
-    auto destPath = testDir / "dest.txt";
-
-    auto result = utils::copyFile(srcPath, destPath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(fs::exists(destPath));
-
-    auto readResult = utils::readTextFile(destPath);
-    ASSERT_TRUE(readResult.has_value());
-    EXPECT_EQ(readResult.value(), content);
 }
 
 TEST_F(UtilsTest, CopyFileOverwrite) {
@@ -267,21 +171,6 @@ TEST_F(UtilsTest, CopyFileOverwrite) {
     auto readResult = utils::readTextFile(destPath);
     ASSERT_TRUE(readResult.has_value());
     EXPECT_EQ(readResult.value(), content2);
-}
-
-TEST_F(UtilsTest, MoveFile) {
-    std::string content = "move content";
-    auto srcPath = createTestFile("move_src.txt", content);
-    auto destPath = testDir / "move_dest.txt";
-
-    auto result = utils::moveFile(srcPath, destPath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE(fs::exists(srcPath));
-    EXPECT_TRUE(fs::exists(destPath));
-
-    auto readResult = utils::readTextFile(destPath);
-    ASSERT_TRUE(readResult.has_value());
-    EXPECT_EQ(readResult.value(), content);
 }
 
 TEST_F(UtilsTest, MoveFileOverwrite) {
@@ -327,47 +216,7 @@ TEST_F(UtilsTest, IsFile) {
     EXPECT_FALSE(utils::isFile(dirPath).value());
 }
 
-TEST_F(UtilsTest, IsDirectory) {
-    auto dirPath = createTestDir("isdir_check");
-    EXPECT_TRUE(utils::isDirectory(dirPath).value());
-    
-    auto filePath = createTestFile("not_dir.txt", "temp");
-    EXPECT_FALSE(utils::isDirectory(filePath).value());
-}
-
-// --- System/String Tests ---
-
-TEST_F(UtilsTest, GetSetEnv) {
-    std::string varName = "TEST_ENV_VAR_X";
-    std::string varValue = "test_value_x";
-
-    // Ensure clean state
-    auto preUnset = utils::unsetEnv(varName);
-    (void)preUnset;
-
-    auto get1 = utils::getEnv(varName);
-    EXPECT_FALSE(get1.has_value()); // Should fail
-
-    auto setRes = utils::setEnv(varName, varValue);
-    ASSERT_TRUE(setRes.has_value());
-
-    auto get2 = utils::getEnv(varName);
-    ASSERT_TRUE(get2.has_value());
-    EXPECT_EQ(get2.value(), varValue);
-
-    auto unsetRes = utils::unsetEnv(varName);
-    ASSERT_TRUE(unsetRes.has_value());
-
-    auto get3 = utils::getEnv(varName);
-    EXPECT_FALSE(get3.has_value());
-}
-
-TEST_F(UtilsTest, ExecuteCommand) {
-    auto resultSuccess = utils::executeCommand("echo hello");
-    ASSERT_TRUE(resultSuccess.has_value());
-    EXPECT_EQ(resultSuccess.value().exitCode, 0);
-    EXPECT_EQ(utils::trim(resultSuccess.value().stdoutStr), "hello");
-}
+// --- System Tests ---
 
 TEST_F(UtilsTest, ExecuteCommandFailure) {
     // Run a command that definitely fails
@@ -398,19 +247,4 @@ TEST_F(UtilsTest, ExecuteCommandLargeOutput) {
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value().exitCode, 0);
     EXPECT_GE(result.value().stdoutStr.size(), 100000);
-}
-
-TEST_F(UtilsTest, StringTrim) {
-    EXPECT_EQ(utils::trim("  hello  "), "hello");
-    EXPECT_EQ(utils::trim("hello"), "hello");
-    EXPECT_EQ(utils::trim("  \t\nhello"), "hello");
-    EXPECT_EQ(utils::trim(""), "");
-    EXPECT_EQ(utils::trim("   "), "");
-}
-
-TEST_F(UtilsTest, StringContains) {
-    EXPECT_TRUE(utils::contains("hello world", "world"));
-    EXPECT_TRUE(utils::contains("hello world", "hello"));
-    EXPECT_FALSE(utils::contains("hello world", "planet"));
-    EXPECT_TRUE(utils::contains("hello", "")); // Empty string is contained in any string
 }

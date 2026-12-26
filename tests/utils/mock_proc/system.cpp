@@ -99,12 +99,6 @@ TEST_F(MockProcTest, CpuinfoDataToString) {
     core0.cpuMhz = cpuMhz;
     core0.cpuCores = 4;
 
-    MockProc::CpuinfoData core1;
-    core1.processorId = 1;
-    core1.modelName = "Intel Core i7";
-    core1.cpuMhz = cpuMhz;
-    core1.cpuCores = 4;
-
     std::string expected0 = 
         "processor\t: 0\n"
         "vendor_id\t: GenuineIntel\n"
