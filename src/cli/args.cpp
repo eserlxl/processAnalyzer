@@ -218,6 +218,24 @@ namespace {
     }
 }
 
+std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
+    std::optional<std::regex> regex;
+    try {
+        // First the pattern by itself, so that the group cannot complete a broken one like "a)(b".
+        regex = std::regex(pattern);
+        // The polynomial matcher of libstdc++ cannot run away on a long text, and the
+        // prefix lets it look at every start position in one pass.
+        regex = std::regex(R"(^[\s\S]*(?:)" + pattern + ')',
+                           std::regex::ECMAScript | std::regex_constants::__polynomial);
+    } catch (const std::regex_error& error) {
+        // Only that matcher refuses back-references; they keep the plain pattern.
+        if (error.code() != std::regex_constants::error_complexity) {
+            regex.reset();
+        }
+    }
+    return regex;
+}
+
 void printUsage() {
     std::cout << "Usage: processAnalyzer <command> [options]\n"
               << "Commands:\n"
@@ -778,24 +796,19 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (!value) {
                 return std::nullopt;
             }
-            const auto pattern = *value;
-            try {
-                // Validate the pattern up front so an invalid regex fails parsing
-                // rather than surfacing later when the filter is built.
-                std::regex compiled(pattern.begin(), pattern.end());
-                (void)compiled;
-            } catch (const std::regex_error&) {
+            std::string pattern(*value);
+            if (!compileFilterRegex(pattern)) {
                 std::cerr << "Error: invalid regex for " << arg << " '" << pattern << "'.\n";
                 return std::nullopt;
             }
             if (arg == "--name-regex") {
-                args.nameRegexPattern = pattern;
+                args.nameRegexPattern = std::move(pattern);
             } else if (arg == "--cmdline-regex") {
-                args.cmdlineRegexPattern = pattern;
+                args.cmdlineRegexPattern = std::move(pattern);
             } else if (arg == "--exec-path-regex") {
-                args.executablePathRegexPattern = pattern;
+                args.executablePathRegexPattern = std::move(pattern);
             } else {
-                args.networkRemoteAddrRegexPattern = pattern;
+                args.networkRemoteAddrRegexPattern = std::move(pattern);
             }
         } else if (arg == "--min-vm") {
             const auto value = readValue("--min-vm", "an argument (KB)");

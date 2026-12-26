@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
@@ -192,6 +193,8 @@ private:
     std::streambuf* originalOut = nullptr;
     std::streambuf* originalErr = nullptr;
 };
+
+using RegexFilterTest = CliCommandsTest;
 
 TEST_F(CliCommandsTest, ListTable) {
     expectSuccess();
@@ -427,6 +430,83 @@ TEST_F(CliCommandsTest, NameFiltersList) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "200\n");
+}
+
+TEST_F(CliCommandsTest, NameFiltersIgnoreAsciiCase) {
+    constexpr int nginxPid = 300;
+    mockProc.buildProcess(nginxPid).withName("NGINX").withStatusField("VmRSS", "400 kB").create();
+    args.name = "nginx";
+    args.singleField = "pid";
+
+    for (const auto* command : {"list", "name"}) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        out.str({});
+        expectSuccess();
+        EXPECT_EQ(out.str(), "300\n");
+    }
+
+    args.command = "top";
+    args.singleField.reset();
+    args.outputFormat = "json";
+    args.topByMem = true;
+    out.str({});
+    expectSuccess();
+    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"resident_kb\": 400, \"name\": \"NGINX\"}]\n");
+}
+
+TEST_F(RegexFilterTest, PreservesSearchMatches) {
+    constexpr std::array cases{
+        std::pair{"^worker", true},
+        std::pair{"^--flag", false},
+        std::pair{"abab$", true},
+        std::pair{"worker$", false},
+        std::pair{"^missing|--flag", true},
+        std::pair{"^missing|absent$", false},
+        std::pair{"WORKER", false},
+        std::pair{"", true},
+        std::pair{R"((ab)\1$)", true},
+        std::pair{R"((ab)\1c)", false},
+    };
+    mockProc.createCmdline(workerPid, {"worker\n--flag abab"});
+    args.pid = workerPid;
+    args.singleField = "pid";
+
+    for (const auto& [pattern, matches] : cases) {
+        SCOPED_TRACE(pattern);
+        args.cmdlineRegexPattern = pattern;
+        out.str({});
+        expectSuccess();
+        EXPECT_EQ(out.str(), matches ? "200\n" : "");
+    }
+}
+
+TEST_F(RegexFilterTest, RejectsPatternThatOnlyCompilesWithWrapper) {
+    std::string program = "processAnalyzer";
+    std::string command = "list";
+    std::string option = "--cmdline-regex";
+    std::string pattern = "a)(b";
+    std::array argv{program.data(), command.data(), option.data(), pattern.data()};
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+    EXPECT_EQ(err.str(), "Error: invalid regex for --cmdline-regex 'a)(b'.\n");
+}
+
+TEST_F(RegexFilterTest, LongTextWithoutMatchEnds) {
+    constexpr std::size_t textLength = 100'000;
+    // A backtracking matcher would need minutes for the first pattern and never end on the second.
+    constexpr rlimit cpuSeconds{.rlim_cur = 10, .rlim_max = 10};
+    args.pid = workerPid;
+    args.singleField = "pid";
+
+    for (const auto& [pattern, fill] : {std::pair{"x.*y", 'x'}, std::pair{"(a+)+$", 'a'}}) {
+        SCOPED_TRACE(pattern);
+        mockProc.createCmdline(workerPid, {std::string(textLength, fill) + '!'});
+        args.cmdlineRegexPattern = pattern;
+        EXPECT_EXIT({
+            ::setrlimit(RLIMIT_CPU, &cpuSeconds);
+            ::_exit(runCommand(args, analyzer) == 0 && out.str().empty() ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
 }
 
 TEST_F(CliCommandsTest, UserListsProcesses) {

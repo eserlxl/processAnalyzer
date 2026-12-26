@@ -10,7 +10,6 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
-#include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -91,12 +90,15 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 ProcessFilter makeProcessFilter(const ParsedArguments& args) {
     ProcessFilter filter;
     filter.pidFilter = args.pid;
-    if (args.name) filter.nameContains = *args.name;
-    // Patterns were validated during parsing, so construction will not throw.
-    if (args.nameRegexPattern) filter.nameRegex = std::regex(*args.nameRegexPattern);
-    if (args.cmdlineRegexPattern) filter.cmdlineRegex = std::regex(*args.cmdlineRegexPattern);
+    if (args.name) {
+        filter.customPredicate = [name = *args.name](const ProcessInfo& process) {
+            return utils::containsIgnoreCase(process.name, name);
+        };
+    }
+    if (args.nameRegexPattern) filter.nameRegex = compileFilterRegex(*args.nameRegexPattern);
+    if (args.cmdlineRegexPattern) filter.cmdlineRegex = compileFilterRegex(*args.cmdlineRegexPattern);
     if (args.executablePathFilter) filter.executablePathContains = *args.executablePathFilter;
-    if (args.executablePathRegexPattern) filter.executablePathRegex = std::regex(*args.executablePathRegexPattern);
+    if (args.executablePathRegexPattern) filter.executablePathRegex = compileFilterRegex(*args.executablePathRegexPattern);
     if (args.user) filter.userFilter = *args.user;
     if (args.ppidFilter) filter.ppidFilter = args.ppidFilter;
     filter.stateFilter = args.stateFilter;
@@ -116,7 +118,7 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args) {
         netCrit.localPort = args.networkPortFilter;
         netCrit.remotePort = args.networkRemotePort;
         if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
-        if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = std::regex(*args.networkRemoteAddrRegexPattern);
+        if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);
         netCrit.protocol = args.networkProtocol;
         netCrit.state = args.networkState;
         filter.networkConnectionFilter = netCrit;

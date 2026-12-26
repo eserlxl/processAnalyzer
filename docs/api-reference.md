@@ -77,6 +77,8 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 ### Process Query & Filtering
 -   `queryProcesses(filter, sortBy, sortOrder)`: A powerful method to find, filter, and sort processes based on flexible criteria. The `filter` is a `ProcessFilter` struct, and sorting can be done on attributes like `cpu`, `memory`, `pid`, etc.
 
+`ProcessFilter::nameContains` matches a case-sensitive substring.
+
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID or an absent process yields an empty result.
 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.

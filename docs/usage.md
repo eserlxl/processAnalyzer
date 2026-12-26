@@ -234,6 +234,8 @@ Apply these options with `list`, `name`, or `user` to narrow down results. The s
 connection filters, from `--network <port>` through `--net-state`, apply only to
 those three commands.
 
+Regular expression filters are case-sensitive.
+
 | Option | Description | Example |
 | :--- | :--- | :--- |
 | `--pid <pid>` | Filter by process ID. | `--pid 1` |

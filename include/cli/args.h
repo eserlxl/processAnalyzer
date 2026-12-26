@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <optional>
+#include <regex>
 #include <span>
 #include "analyzer/process_model.h" // For ProcessSortField, SortOrder
 
@@ -71,13 +72,16 @@ struct ParsedArguments {
 
 std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const> argv);
 
+// Empty when the pattern is no valid regular expression.
+[[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
+
 void printUsage();
 
 // True when any static process-filter criterion is set (name/substring, name or
 // cmdline regex, user, state, uid, ppid, thread/memory/priority ranges). The `top`
 // command uses this to decide whether to restrict its ranking to matching processes
 // (mirroring `list`). Centralizing the predicate keeps it in lockstep with the
-// ProcessFilter populated in main.cpp, so a newly added filter can never be silently
+// ProcessFilter populated in makeProcessFilter, so a newly added filter can never be silently
 // omitted from the gate (as the name/cmdline regex filters once were).
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);
 
