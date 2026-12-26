@@ -191,6 +191,27 @@ TEST(TimestampRangeTest, RejectsIncompleteAndTrailingInput) {
     EXPECT_FALSE(utils::parseTimestamp("2024-03-09 07:30:00 extra", format).has_value());
 }
 
+TEST(TimestampRangeTest, ParsesOnlyUtcZoneNames) {
+    const std::string timestamp = "2024-01-01 12:00:00";
+    const std::string format = "%Y-%m-%d %H:%M:%S";
+    const auto unzoned = utils::parseTimestamp(timestamp, format);
+    ASSERT_TRUE(unzoned.has_value());
+
+    for (const auto* zone : {"UTC", "GMT"}) {
+        EXPECT_EQ(utils::parseTimestamp(timestamp + " " + zone, format + " %Z"), unzoned) << zone;
+    }
+    for (const auto* zone : {"EST", "EET", "XYZ"}) {
+        EXPECT_FALSE(utils::parseTimestamp(timestamp + " " + zone, format + " %Z").has_value()) << zone;
+    }
+    EXPECT_EQ(utils::parseTimestamp(timestamp + " %Z", format + " %%Z"), unzoned);
+}
+
+TEST(TimestampRangeTest, FormatsTheEarliestTimePoint) {
+    using Clock = std::chrono::system_clock;
+    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::min(), "%F %T"), "1677-09-21 00:12:43");
+    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::max(), "%F %T"), "2262-04-11 23:47:16");
+}
+
 TEST(TimeUtilsTest, FormatTimestampChrono) {
     // Test a date in the past (e.g., year 1970-01-01 00:00:01)
     auto pastTp = std::chrono::system_clock::from_time_t(1);

@@ -30,12 +30,11 @@ namespace utils {
     /// @brief Formats a time_point as UTC text according to a specified format.
     ///
     /// This function takes a `std::chrono::system_clock::time_point` and a format string
-    /// to produce a human-readable date and time representation. It is designed to be
-    /// thread-safe and handles potential errors related to the format string.
+    /// to produce a human-readable date and time representation. It is thread-safe.
     ///
     /// @param tp The time_point to format.
-    /// @param formatStr The format string (e.g., "%Y-%m-%d %H:%M:%S"). Refer to `strftime` for valid specifiers.
-    /// @return A Result object containing the formatted string on success, or an error if the format string is invalid or formatting fails.
+    /// @param formatStr The format string (e.g., "%Y-%m-%d %H:%M:%S"), interpreted by `strftime`.
+    /// @return The formatted string, or an error if the format is empty, produces no text, or formatting fails.
     Result<std::string> formatTimestamp(std::chrono::system_clock::time_point tp, const std::string& formatStr);
     /// @brief Formats a Unix timestamp as UTC text in "%Y-%m-%d %H:%M:%S" format.
     ///
@@ -48,7 +47,7 @@ namespace utils {
     /// This function is thread-safe and robust against malformed input strings.
     ///
     /// @param timestampStr The string to parse (e.g., "2023-10-27 10:30:00").
-    /// @param formatStr The format string for `std::get_time` (e.g., "%Y-%m-%d %H:%M:%S").
+    /// @param formatStr The format string for `std::get_time` (e.g., "%Y-%m-%d %H:%M:%S"). `%Z` accepts only `UTC` and `GMT`.
     /// @return The parsed time_point, or an error for invalid input or a date outside the clock's range.
     Result<std::chrono::system_clock::time_point> parseTimestamp(const std::string& timestampStr, const std::string& formatStr);
     /// @brief Formats a duration in seconds into a human-readable string (e.g., "X days, Y hours, Z minutes, W seconds").

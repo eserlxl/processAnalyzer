@@ -100,7 +100,7 @@ static Result<::std::string> formatUtcTimestamp(::std::time_t tt, const ::std::s
 }
 
 Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp, const ::std::string& formatStr) {
-    return formatUtcTimestamp(::std::chrono::system_clock::to_time_t(::std::chrono::floor<::std::chrono::seconds>(tp)), formatStr);
+    return formatUtcTimestamp(::std::chrono::floor<::std::chrono::seconds>(tp).time_since_epoch().count(), formatStr);
 }
 
 Result<::std::string> formatTimestamp(long long unixTimestamp) {
@@ -121,7 +121,13 @@ Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::stri
     parsed.tm_yday = -1;
     // A final literal catches input that ends before get_time reads the whole format.
     constexpr char endMarker = '\x01';
-    const auto completeFormat = formatStr + endMarker;
+    auto completeFormat = formatStr + endMarker;
+    // get_time ignores the zone that it reads for %Z, so only the names of UTC may stand there.
+    for (auto pos = completeFormat.find('%'); pos != ::std::string::npos; pos = completeFormat.find('%', pos + 2)) {
+        if (completeFormat[pos + 1] == 'Z') {
+            completeFormat.replace(pos, 2, timestampStr.contains("UTC") ? "UTC" : "GMT");
+        }
+    }
     ::std::istringstream ss(timestampStr + endMarker);
     ss >> ::std::get_time(&parsed, completeFormat.c_str());
     if (ss.fail()) {
