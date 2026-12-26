@@ -155,8 +155,8 @@ Detailed documentation is available in the [docs/](docs/) folder:
 | [**API Reference**](docs/api-reference.md) | Comprehensive C++ API documentation. |
 | [**Code Examples**](docs/code-examples.md) | C++ API integration examples. |
 | [**Build Guide**](docs/build.md) | Detailed compilation and installation instructions. |
-| [**Features**](docs/features.md) | An exhaustive list of all capabilities. |
-| [**Configuration**](docs/configuration.md) | Instructions for customizing tool behavior. |
+| [**Features**](docs/features.md) | Commands, filters, sort keys, and library features. |
+| [**Configuration**](docs/configuration.md) | Configuring each run with command-line options. |
 | [**Project Structure**](docs/project-structure.md) | A guide to the codebase organization. |
 | [**Utility Library**](docs/utils.md) | A guide to the internal `utils` library. |
 | [**Changelog**](docs/changelog.md) | A history of all version changes. |

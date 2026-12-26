@@ -1,19 +1,40 @@
 # Features
 
-`processAnalyzer` offers a comprehensive suite of features for process monitoring and system diagnostics:
+## Commands
 
-*   **List Processes**: Enumerate all running processes with key information.
-*   **Process Details**: Obtain comprehensive details for a specific process ID (PID), including its child processes, parent process, descendants, environment variables, memory maps, resource limits, cgroup information, CPU affinity, and open files/sockets/pipes. The `show` command exposes these via `--children`, `--descendants`, `--affinity`, and the other inspection flags.
-*   **Process Filtering**: Filter processes by various criteria such as name, user, state, parent process ID (PPID), memory usage, executable path, command line arguments, CPU usage, memory percentage, or network connection attributes. Name and command line also accept regular expressions via `--name-regex`/`--cmdline-regex`.
-*   **Process Sorting**: Sort processes based on various fields like PID, user, name, memory usage, CPU time, start time, executable path, CPU usage percentage, memory usage percentage, etc.
-*   **Customizable Output**: Choose which columns to display and output results in different formats (table, vertical, CSV, JSON, newline-delimited JSON via `ndjson`, or an indented `tree` process forest). The `--field <NAME>` option emits a single column's raw value, one process per line, with no header or quoting — ideal for piping into shell loops.
-*   **Performance Monitoring**: Provides both instantaneous snapshots of process resource consumption and metrics calculated over a specific duration. The API includes functions to measure CPU and Disk I/O usage for single processes or all processes over a defined time interval (e.g., 500ms), enabling precise performance analysis.
-*   **Real-Time Monitoring CLI**: The `top` command ranks processes by live CPU usage (or disk I/O with `--io`, or resident memory with `--mem`), limited with `--count N`, narrowed by the standard process filters (e.g. `--user`, `--name`), refreshable with `--watch`, and emittable as JSON with `--output json`. The `system --watch [SECONDS]` flag continuously refreshes the system report (clearing the screen each cycle) until interrupted, and `system --output json` emits the full system metrics as a single machine-readable JSON object for automation and diagnostics tooling.
-*   **Process Population Summary**: The `summary` command aggregates the whole process population in one glance — total count, breakdown by state, zombie tally, and total thread, resident, and virtual memory footprint — with `--output json` for automation.
-*   **System Metrics**: Monitor system-wide metrics such as total memory usage, load average, CPU statistics (user, system, idle), per-CPU usage, disk I/O per device, network interface statistics, and system activity (interrupts, context switches, forks).
-*   **Network Activity**: Inspect detailed network connections (TCP, UDP, IPv4, IPv6) for individual processes.
-*   **Thread Details**: Enumerate and inspect individual threads within a process.
-*   **Process Control** (API Only): Send POSIX signals, modify process niceness, and set CPU affinity programmatically via the C++ API.
-*   **System Information**: Retrieve system uptime, kernel version, OS name, hostname, and mounted filesystem disk usage.
-*   **C++23 Streaming API**: Utilize a modern C++23 `std::generator`-based API for efficient, lazy-loaded streaming of process information.
-*   **Utility Library**: Leverages a robust, modern C++23 utility library for common tasks. It features a `std::expected`-based error handling model and provides a comprehensive suite of functions for file system operations (including atomic writes and advanced directory traversal), string manipulation (Unicode-aware, Base64, URL encoding), numeric parsing, system interaction (command execution, environment variables), time utilities, and file hashing (SHA256/512, MD5, CRC32).
+- `list` shows readable processes. It is the default command. `name <text>` matches part of a process name and `user <username>` matches an owner.
+- `show --pid <pid>` and `pid <pid>` show one process. [Inspection options](usage.md#inspection-options) add children, descendants, threads, open files, sockets, environment variables, memory maps, resource limits, cgroups, and CPU affinity.
+- `show --pid <pid> --perf [ms]` samples CPU and disk I/O over the same interval (200 ms by default).
+- `top` ranks processes by live CPU usage, disk I/O (`--io`), or resident memory (`--mem`). Set the row limit with `--count N`.
+- `system` reports system information, uptime, load, CPU and memory use, filesystem space, disk I/O, network traffic, and system activity.
+- `summary` reports counts by state, zombies, thread totals, and memory sums for readable processes. The RSS sum can count shared pages several times.
+- The [process management commands](usage.md#process-management-commands) send a signal (`signal`), set the main thread's nice value (`renice`), or set its CPU affinity (`affinity`).
+- `help` and `--help` list commands and options.
+
+## Filters and sort keys
+
+`list`, `name`, `user`, and `top` accept these [process filters](usage.md#filtering-options).
+
+| Match | Options |
+| :--- | :--- |
+| Process, parent, owner, or state | `--pid`, `--ppid`, `--user`, `--uid`, `--state` |
+| Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path` |
+| Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex` |
+| Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
+| Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
+
+`list`, `name`, and `user` also support the following options.
+
+- Filter processes by sockets in their own network namespace with `--network <port>` (local port), `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, and `--net-state`.
+- Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
+
+## Output
+
+- [Process reports](usage.md#output-control) support table, vertical, tree, CSV, JSON, and NDJSON output. Choose columns with `--columns` or a single raw value with `--field`. Text values can contain line breaks. Use `--output ndjson` for one record per process.
+- `top`, `system`, and `summary` support `--output json`. For continuous text reports, use `--watch [SECONDS]` with `top` or `system`.
+
+## C++ library
+
+- The [C++23 API](api-reference.md) supports process queries, streaming with `std::generator`, process control, and system and process measurements.
+- Use `getProcessEnvironment(pid)` to read a vector of `KEY=VALUE` strings. `getProcessDetails(pid)` leaves `environmentVariables` empty.
+- The [utility library](utils.md) provides file, path, string, number, time, and system functions with `std::expected` for error handling.

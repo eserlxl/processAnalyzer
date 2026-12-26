@@ -7,8 +7,8 @@
 struct ParsedArguments;
 class ProcessAnalyzer;
 
-// Run a parsed command, writing to standard output and standard error.
-// Return the command's exit code.
+// Handle args.showHelp before calling runCommand, which executes the parsed command.
+// Return the command's exit code, or 1 if writing to standard output fails.
 int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer);
 
 #endif // CLI_COMMANDS_H

@@ -682,7 +682,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "root"},
         {"list", "--uid", "1000"},
         {"list", "--state", "Z"},
-        {"list", "--cmdline", "--config"},
+        {"list", "--cmdline", "worker"},
         {"list", "--exec-path", "/usr/bin"},
         {"list", "--name-regex", "^(fire|chrom)"},
         {"list", "--cmdline-regex", R"(\.py$)"},
@@ -708,7 +708,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "myuser", "--sort-by", "cpu-time", "--sort-order", "desc"},
         {"show", "--pid", "1234"},
         {"show", "--pid", "1234", "--children", "--threads", "--open-files", "--network"},
-        {"list", "--name", "nginx", "--columns", "pid"},
+        {"list", "--name", "nginx", "--field", "pid"},
         {"show", "--pid", "1234", "--network"},
         {"list", "--user", "myuser", "--output", "json"},
         {"list", "--columns", "pid,name,state,rss", "--output", "csv"},
@@ -1466,13 +1466,32 @@ TEST(PrintUsageTest, DocumentsNdjsonOutputFormat) {
     EXPECT_NE(out.find("tree"), std::string::npos);
 }
 
-// The summary command must be discoverable from --help, like every other command.
+TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
+    testing::internal::CaptureStdout();
+    printUsage();
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    const auto start = out.find("Inspection options");
+    ASSERT_NE(start, std::string::npos);
+    const auto inspection = out.substr(start, out.find("\n\n", start) - start);
+    for (const auto* option : {"show", "pid", "--children", "--perf [ms]", "--network"}) {
+        EXPECT_TRUE(inspection.contains(option)) << option;
+    }
+    EXPECT_FALSE(inspection.contains("--network <port>"));
+    const auto filters = out.find("Connection filters for list, name and user");
+    ASSERT_NE(filters, std::string::npos);
+    EXPECT_NE(out.find("--network <port>", filters), std::string::npos);
+}
+
 TEST(PrintUsageTest, DocumentsSummaryCommand) {
     testing::internal::CaptureStdout();
     printUsage();
     const std::string out = testing::internal::GetCapturedStdout();
 
-    EXPECT_NE(out.find("summary"), std::string::npos);
+    const auto summary = out.find("summary [--output json]");
+    ASSERT_NE(summary, std::string::npos);
+    EXPECT_NE(out.find("readable processes", summary), std::string::npos);
+    EXPECT_NE(out.find("shared pages", summary), std::string::npos);
 }
 
 // The --field scalar output option must be advertised so users can discover it
@@ -1483,6 +1502,8 @@ TEST(PrintUsageTest, DocumentsFieldOption) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(out.find("--field"), std::string::npos);
+    EXPECT_TRUE(out.contains("line breaks"));
+    EXPECT_TRUE(out.contains("--output ndjson"));
 }
 
 // The summary command parses to a recognized command (not an "unknown command"

@@ -33,7 +33,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
 
 The `processAnalyzer` CLI allows you to monitor and inspect running processes. The basic syntax is:
 
-```bash
+```text
 processAnalyzer [command] [options]
 ```
 
@@ -41,11 +41,12 @@ processAnalyzer [command] [options]
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
 The CLI reports unsupported options and conflicting combinations on standard error and exits with status 1.
-Use `--help` or `-h` after a command to display help.
+Use `help`, `--help`, or `-h` to display help. The flags also work after a command.
+Run examples that start with `./processAnalyzer` from the build directory.
 
 **Common Commands:**
 
--   `./processAnalyzer list`: List all running processes.
+-   `./processAnalyzer list`: List all readable processes.
 -   `./processAnalyzer show --pid <PID>`: Get detailed information about a specific process.
 -   `./processAnalyzer system`: Show system-wide information (memory, CPU load, disk, network).
 -   `./processAnalyzer --help`: Display all available commands and options.
@@ -56,10 +57,12 @@ Use `--help` or `-h` after a command to display help.
 
 ### `list` Command
 
-The `list` command enumerates, filters, and sorts running processes. It is the default command.
+The `list` command enumerates, filters, and sorts readable processes. It is the default command.
+`name <text>` and `user <username>` apply the `--name` and `--user` filters respectively
+and use the brief columns by default.
 
 **Syntax:**
-```bash
+```text
 ./processAnalyzer list [options]
 ```
 
@@ -74,10 +77,10 @@ Use this command to get an overview of system activity. You can customize the ou
 
 ### `show` Command
 
-The `show` command provides a deep dive into a single process, identified by its PID.
+The `show` command reports details for one process. `pid <PID>` is shorthand for `show --pid <PID>`.
 
 **Syntax:**
-```bash
+```text
 ./processAnalyzer show --pid <PID> [options]
 ```
 
@@ -88,8 +91,8 @@ The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS
 
 **Example:**
 ```bash
-# Show detailed info for PID 1, including children and open files
-sudo ./processAnalyzer show --pid 1 --children --open-files
+# Inspect the current shell, including its children and open files
+./processAnalyzer show --pid "$$" --children --open-files
 ```
 
 ### `system` Command
@@ -168,14 +171,14 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 ### `summary` Command
 
-The `summary` command aggregates the whole process population into the
-one-glance triage numbers that neither `system` (system-wide metrics) nor `top`
-(per-process ranking) reports: the total process count, a breakdown by state,
-the zombie count, and the total thread, resident, and virtual memory footprint.
-Its only command-specific option is `--output json`.
+`summary` counts only readable processes, skipping those whose `/proc/<pid>/stat`
+it cannot read. It reports the total count, counts by state, zombies, threads,
+and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
+several times, once per process that has them resident. The only command-specific
+option is `--output json`.
 
 ```bash
-# Human-readable population summary
+# Summary of readable processes
 ./processAnalyzer summary
 
 # Machine-readable JSON (a single object) for automation
@@ -192,12 +195,11 @@ PID names a different process there.
 
 #### `signal` Command
 
-Send a signal to a process by PID. The signal may be a number or a name, with an
-optional `SIG` prefix (case-insensitive). Both the PID and the signal are
-required — there is no implicit default — so a signal is never sent by accident.
+Supply both a PID and a signal number or name. Signal names are case-insensitive
+and the `SIG` prefix is optional.
 A successful signal 0 probe reports that the process exists and can be signaled.
-If the process ends and its PID is reused before the signal is sent, the new
-process does not get it (Linux 5.3 or newer).
+When available, `signal` uses a PID file descriptor so a process that reuses
+the PID cannot receive the signal. Otherwise it uses the numeric PID.
 
 ```bash
 ./processAnalyzer signal 4242 TERM     # graceful termination
@@ -230,8 +232,8 @@ with `show --pid <PID> --affinity`.
 ./processAnalyzer affinity 4242 0      # pin to a single CPU
 ```
 
-For `renice` and `affinity` Linux takes only the number. If the process ends right
-between the check and the change and its PID is reused, the new process is changed.
+`renice` and `affinity` always use the numeric PID. If Linux reuses the PID
+between the check and the operation, the new process can be affected.
 
 ---
 
@@ -243,9 +245,9 @@ Use that form when a text filter value matches an option name, as in
 
 ### Filtering Options
 
-Apply these options with `list`, `name`, or `user` to narrow down results. The six
-connection filters, from `--network <port>` through `--net-state`, apply only to
-those three commands.
+Use these filters with `list`, `name`, and `user`. All three modes of `top` also
+accept them except for the six connection filters from `--network <port>`
+through `--net-state`.
 
 Regular expression filters are case-sensitive.
 
@@ -253,11 +255,11 @@ Regular expression filters are case-sensitive.
 | :--- | :--- | :--- |
 | `--pid <pid>` | Filter by process ID. | `--pid 1` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
-| `--name <name>` | Filter by process name (case-insensitive substring). | `--name nginx` |
-| `--user <user>` | Filter by username. | `--user root` |
+| `--name <name>` | Match a substring of the process name, ignoring ASCII case. | `--name nginx` |
+| `--user <user>`, `-u <user>` | Filter by username. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
-| `--state <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
-| `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline --config` |
+| `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
+| `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--name-regex <pattern>` | Filter by process name using a regular expression. | `--name-regex '^(fire\|chrom)'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
@@ -270,14 +272,17 @@ Regular expression filters are case-sensitive.
 | `--max-threads <N>` | Maximum thread count. | `--max-threads 16` |
 | `--min-priority <N>` | Minimum kernel priority (signed; lower = higher priority). This is not the nice value. | `--min-priority 0` |
 | `--max-priority <N>` | Maximum kernel priority. | `--max-priority 19` |
-| `--network <port>` | Show only processes with an active connection on the given local port. | `--network 8080` |
-| `--remote-port <port>` | Filter by a connection's remote port. | `--remote-port 443` |
+| `--network <port>` | Filter by local socket port (1–65535), including listening sockets. | `--network 8080` |
+| `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. | `--remote-addr-regex '^192\.168\.'` |
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
-A UDP socket with a fixed peer is `ESTABLISHED`, any other one is `UNCONN`, as in `ss`.
+Connection filters look for a socket that matches all the criteria in the
+process's own network namespace. They skip processes whose connections cannot
+be read. A UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets
+are `UNCONN`, as in `ss`.
 
 ### Sorting Options
 
@@ -317,24 +322,28 @@ Use these values with `--sort-by`. Processes with equal values stay in ascending
 ### Output Control
 
 Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
-option applies only to `list`, `name`, and `user`.
+option applies only to `list`, `name`, and `user`. The `top`, `system`, and
+`summary` commands accept only `--output json` (or `-o json`) here.
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>` | Output format. Options: `table`, `csv`, `json`, `ndjson`, `vertical`, `tree`. Listings default to a table and `show` and `pid` default to a detailed report. The `tree` format renders the listed processes as an indented parent/child forest keyed on ppid (like `pstree`), keeping the requested sort order among roots and siblings. The `ndjson` format emits newline-delimited JSON — one object per line with no enclosing array — for streaming into tools like `jq` or log pipelines. |
-| `--columns <c1,c2...>`| Comma-separated list of distinct columns for table, CSV, JSON, or NDJSON output. See [Column Reference](#column-reference) for valid names. |
-| `--field <NAME>` | Emit a single column's raw value, one process per line, with no header, quoting, or delimiters — for piping into shell tools (e.g. `for pid in $(processAnalyzer list --field pid)`). Uses the same names as the [Column Reference](#column-reference). |
-| `--no-truncate-cmdline`| Prevents truncating long command line arguments in the output. |
-| `--brief`, `-b` | Use a brief, single-line output format. |
+| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a detailed vertical report. The `tree` format groups processes by parent PID, keeping the requested sort order among roots and siblings. |
+| `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
+| `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
+| `--no-truncate-cmdline` | Show the full command line in the `cmdline` table column and add command lines to trees. |
+| `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`). |
 
-For raw values, use `--field` without `--output` or `--columns`.
+`list --field pid` prints one PID per line. Text values can contain line breaks.
+Use `--output ndjson` for one record per process, with one JSON object per
+line and no enclosing array.
 
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched.
 
-A value that cannot be read, such as the I/O counters of another user's
-process, is shown as `N/A`. JSON and NDJSON emit `null` for it.
+Unknown UIDs, start times, and elapsed times appear as `N/A` in text and
+`null` in JSON and NDJSON. The detailed report shows `N/A` for unreadable
+I/O counters.
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
@@ -347,7 +356,7 @@ produces a diagnostic on standard error and exit status 1.
 
 ### Column Reference
 
-Use these names with `--columns`:
+Use these names with `--columns` or `--field`.
 
 | Column | Description |
 | :--- | :--- |
@@ -383,12 +392,12 @@ NDJSON, or tree output.
 | `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
-| `--network` | Display active network connections (TCP/UDP/TCP6/UDP6) with address and port, such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
+| `--network` | Show TCP, TCP6, UDP, and UDP6 sockets in the process's network namespace, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the process's environment variables. |
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [<ms>]` | Wait once (default 200 ms) and show the process's share of total CPU capacity and disk bytes read and written per second over the same measured interval. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once (default 200 ms) and show the process's share of total CPU capacity and disk bytes read and written per second over the same measured interval. I/O shows `N/A` if either read fails. |
 
 ### General Options
 
@@ -426,8 +435,8 @@ The process management commands `signal`, `renice`, and `affinity` accept positi
 
 4.  **Find top 5 memory-consuming processes**:
     ```bash
-    # Sort by RSS memory in descending order and show the top 5
-    ./processAnalyzer list --sort-by rss --sort-order desc | head -n 6
+    # Keep the column names, separator, and five process rows
+    ./processAnalyzer list --sort-by rss --sort-order desc | head -n 7
     ```
 
 5.  **Find all zombie processes**:
@@ -435,29 +444,30 @@ The process management commands `signal`, `renice`, and `affinity` accept positi
     ./processAnalyzer list --state Z
     ```
 
-6.  **List all processes for a user, sorted by CPU usage**:
+6.  **List a user's processes by accumulated CPU time**:
     ```bash
     ./processAnalyzer list --user myuser --sort-by cpu-time --sort-order desc
     ```
 
 ### Detailed Process Inspection
 
-7.  **Get detailed information for a specific PID**:
+7.  **Get detailed information for the current shell**:
     ```bash
-    ./processAnalyzer show --pid 1234
+    ./processAnalyzer show --pid "$$"
     ```
 
-8.  **Inspect a process with all details (requires sudo)**:
-    This command shows children, threads, open files, and network connections.
+8.  **Inspect the shell's children, threads, open files, and sockets**:
     ```bash
-    sudo ./processAnalyzer show --pid 1234 --children --threads --open-files --network
+    ./processAnalyzer show --pid "$$" --children --threads --open-files --network
     ```
 
 9.  **Investigate a web server process**:
     ```bash
-    # Find the PID of nginx, then inspect its network connections
-    NGINX_PID=$(./processAnalyzer list --name nginx --columns pid | awk 'NR==2 {print $1}')
-    sudo ./processAnalyzer show --pid $NGINX_PID --network
+    # Inspect the first matching process if one is running
+    NGINX_PID=$(./processAnalyzer list --name nginx --field pid | head -n 1)
+    if [ -n "$NGINX_PID" ]; then
+        ./processAnalyzer show --pid "$NGINX_PID" --network
+    fi
     ```
 
 ### Custom Output Formats
@@ -486,9 +496,10 @@ The process management commands `signal`, `renice`, and `affinity` accept positi
     ```bash
     ./processAnalyzer show --pid 1 --output vertical
     ```
+
 ## ⚡ Quick Start Examples
 
-Here are some quick examples to get you started with `processAnalyzer`s command-line interface:
+Run these examples from the project root after building with the default preset.
 
 1.  **List all processes** in a table (the default view):
     ```bash
@@ -500,9 +511,9 @@ Here are some quick examples to get you started with `processAnalyzer`s command-
     ./build/processAnalyzer list --name nginx --sort-by rss --sort-order desc
     ```
 
-3.  **Show detailed info for a PID**, including open files and network connections (may require `sudo`):
+3.  **Show open files and network connections for the current shell**:
     ```bash
-    sudo ./build/processAnalyzer show --pid 1 --open-files --network
+    ./build/processAnalyzer show --pid "$$" --open-files --network
     ```
 
 4.  **Export process data to JSON** for scripting:
