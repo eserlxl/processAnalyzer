@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -23,6 +24,34 @@ constexpr int kPid = 5000;
 constexpr int kWorkerTid = 5001;
 constexpr int kAbsentPid = 9999;
 } // namespace
+
+using EndedProcessTest = MockProcTest;
+
+TEST_F(EndedProcessTest, MissingFileMeansTheProcessEndedOnlyWhenStatIsGone) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createDirectoryAt(std::to_string(kPid));
+    const auto check = [&](utils::UtilsError error) {
+        const auto missing = std::unexpected(utils::make_error_code(error));
+        EXPECT_EQ(analyzer.getProcessEnvironment(kPid), missing);
+        EXPECT_EQ(analyzer.getProcessMemoryMaps(kPid), missing);
+        EXPECT_EQ(analyzer.getProcessResourceLimits(kPid), missing);
+        EXPECT_EQ(analyzer.getProcessCgroupInfo(kPid), missing);
+        EXPECT_EQ(analyzer.getProcessCpuAffinity(kPid), missing);
+    };
+    check(utils::UtilsError::analyzerProcessNotFound);
+    mockProc->createStat(kPid, {.pid = kPid, .comm = "worker"});
+    check(utils::UtilsError::fileNotFound);
+}
+
+TEST_F(EndedProcessTest, MissingOrEmptyTaskFolderMeansTheProcessEnded) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createDirectoryAt(std::to_string(kPid));
+    const auto missing = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    EXPECT_EQ(analyzer.getProcessThreads(kPid), missing);
+
+    mockProc->createDirectoryAt(std::to_string(kPid) + "/task");
+    EXPECT_EQ(analyzer.getProcessThreads(kPid), missing);
+}
 
 class GetProcessThreadsTest : public ::testing::Test {
 protected:
@@ -82,6 +111,26 @@ TEST_F(GetProcessThreadsTest, WorkerThreadsAreNotPidsAndLeaderStatSurvives) {
     EXPECT_EQ(detailsResult.value().pid, kPid);
     EXPECT_EQ(detailsResult.value().ppid, 1);
     EXPECT_EQ(detailsResult.value().name, "main");
+}
+
+TEST_F(GetProcessThreadsTest, ReadsBothThreadsFromTheOriginalProcessAfterPidReuse) {
+    const auto dir = analyzer.getProcPath() / std::to_string(kPid);
+    const auto stat = dir / "task" / std::to_string(kPid) / "stat";
+    ASSERT_TRUE(fs::remove(stat));
+    ASSERT_EQ(::mkfifo(stat.c_str(), 0600), 0);
+    const std::jthread replacement([&] {
+        // The worker is read only after the main thread's stat reaches EOF.
+        std::ofstream first(stat);
+        fs::rename(dir, analyzer.getProcPath() / "original");
+        mockProc->buildProcess(kPid).create();
+        mockProc->addThread(kPid, kWorkerTid, {.statData = {}, .name = "replacement"});
+        first << MockProc::ProcStatData{.pid = kPid, .comm = "main"}.toString();
+    });
+
+    const auto result = analyzer.getProcessThreads(kPid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 2U);
+    EXPECT_EQ(result->back().name, "worker");
 }
 
 class GetOpenFilesTest : public ::testing::Test {
@@ -146,6 +195,7 @@ TEST(LockedProcTest, LockedTaskFolderReturnsPermissionDenied) {
     if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
 
     MockProc mockProc("mock_proc_locked_task");
+    mockProc.buildProcess(kPid).create();
     mockProc.addThread(kPid, kPid, MockProc::AddThreadOptions{});
     ProcessAnalyzer analyzer(mockProc.getPath());
     const auto taskPath = analyzer.getProcPath() / std::to_string(kPid) / "task";
@@ -160,6 +210,7 @@ TEST(LockedProcTest, LockedFdFolderReturnsPermissionDenied) {
     if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
 
     MockProc mockProc("mock_proc_locked_fd");
+    mockProc.buildProcess(kPid).create();
     const auto fdDir = std::filesystem::path(std::to_string(kPid)) / "fd";
     mockProc.createDirectoryAt(fdDir);
     ProcessAnalyzer analyzer(mockProc.getPath());
@@ -174,7 +225,7 @@ class DescriptorAccessTest : public TempDirTest {};
 
 TEST_F(DescriptorAccessTest, MissingFdFolderReturnsProcessNotFound) {
     MockProc mockProc("descriptor_access_missing_fd");
-    mockProc.createDirectoryAt(std::to_string(kPid));
+    mockProc.buildProcess(kPid).create();
     ProcessAnalyzer analyzer(mockProc.getPath());
 
     auto result = analyzer.getProcessOpenFileDetails(kPid);
@@ -184,6 +235,7 @@ TEST_F(DescriptorAccessTest, MissingFdFolderReturnsProcessNotFound) {
 
 TEST_F(DescriptorAccessTest, EmptyReadableFdFolderReturnsEmptyList) {
     MockProc mockProc("descriptor_access_empty_fd");
+    mockProc.buildProcess(kPid).create();
     mockProc.createDirectoryAt(std::filesystem::path(std::to_string(kPid)) / "fd");
     ProcessAnalyzer analyzer(mockProc.getPath());
 
@@ -205,6 +257,37 @@ TEST_F(DescriptorAccessTest, ClassifiesAnonInodeWithoutBrackets) {
     EXPECT_EQ(result->front().fd, 4);
     EXPECT_EQ(result->front().path, "anon_inode:inotify");
     EXPECT_EQ(result->front().type, OpenFileType::anonInode);
+}
+
+TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
+    const std::jthread opener([](const std::stop_token& stop) {
+        while (!stop.stop_requested()) const utils::ScopedFd fd(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    });
+    const ProcessAnalyzer analyzer;
+    constexpr int calls = 2000;
+    for (int i = 0; i < calls; ++i) {
+        const auto result = analyzer.getProcessOpenFileDetails(::getpid());
+        ASSERT_TRUE(result.has_value());
+        for (const auto& file : *result) {
+            // Closed between the read of its link and the look at the file, it had the type of nothing.
+            if (file.path == "/dev/null") {
+                ASSERT_EQ(file.type, OpenFileType::device) << "call " << i;
+            }
+        }
+    }
+}
+
+TEST_F(DescriptorAccessTest, ClassifiesUnixSocketOpenedWithOPath) {
+    const auto path = testDir / "socket";
+    ASSERT_EQ(::mknod(path.c_str(), S_IFSOCK | 0600, 0), 0);
+    const utils::ScopedFd fd(::open(path.c_str(), O_PATH | O_CLOEXEC));
+    ASSERT_GE(fd.get(), 0);
+
+    const auto result = ProcessAnalyzer{}.getProcessOpenFileDetails(::getpid());
+    ASSERT_TRUE(result.has_value());
+    const auto it = std::ranges::find(*result, fd.get(), &OpenFileDescriptorInfo::fd);
+    ASSERT_NE(it, result->end());
+    EXPECT_EQ(it->type, OpenFileType::socket);
 }
 
 TEST_F(DescriptorAccessTest, ClassifiesDeletedRegularFileAsFile) {

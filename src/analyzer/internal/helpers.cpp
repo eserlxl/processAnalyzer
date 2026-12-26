@@ -41,6 +41,20 @@ utils::Result<std::string> ProcessDirectory::readFile(const char* name) const {
     return utils::readTextFileAt(fd.get(), name);
 }
 
+utils::Result<std::string> readProcessFile(const fs::path& procPath, pid_t pid, const char* name) {
+    const auto directory = ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+
+    auto content = directory->readFile(name);
+    // A file can be absent on a live process. The PID may already name another process by now.
+    if (!content && (content.error() == std::errc::no_such_process ||
+                     content.error() == std::errc::no_such_file_or_directory) &&
+        !directory->readFile("stat")) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    }
+    return content;
+}
+
 utils::Result<std::string> ProcessDirectory::readLink(const char* name) const {
     std::array<char, PATH_MAX> target;
     const auto size = ::readlinkat(fd.get(), name, target.data(), target.size());

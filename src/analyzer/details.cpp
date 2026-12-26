@@ -4,7 +4,6 @@
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
 #include "utils/types.h"
-#include "utils/file.h"
 #include "utils/string.h"
 #include "utils/time.h"
 #include "analyzer/internal/helpers.h"
@@ -135,9 +134,13 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
 
 // The entry in the fd folder leads to the open file itself, also when that was
 // deleted or renamed. The text of the link may name another file by now.
-OpenFileType openFileType(const std::filesystem::path& entry) {
-    std::error_code ec;
-    switch (std::filesystem::status(entry, ec).type()) {
+OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& ec) {
+    auto status = std::filesystem::status(entry, ec);
+    if (status.type() == std::filesystem::file_type::not_found) {
+        // A dangling link in a saved proc tree still has an fd entry. A closed descriptor has none.
+        status = std::filesystem::symlink_status(entry, ec);
+    }
+    switch (status.type()) {
         case std::filesystem::file_type::regular:
             return OpenFileType::file;
         case std::filesystem::file_type::character:
@@ -145,6 +148,8 @@ OpenFileType openFileType(const std::filesystem::path& entry) {
             return OpenFileType::device;
         case std::filesystem::file_type::fifo:
             return OpenFileType::pipe;
+        case std::filesystem::file_type::socket:
+            return OpenFileType::socket;
         default:
             return OpenFileType::other;
     }
@@ -245,23 +250,19 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
 
 // Implementation of ProcessAnalyzer::getProcessThreads
 utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
+    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
 
-    const auto taskPath = procPath / std::to_string(pid) / "task";
-    auto entries = Internal::listNumericDirectories(taskPath);
-    if (!entries) return std::unexpected(entries.error());
+    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    const auto entries = Internal::listNumericDirectories(procPath / std::to_string(pid) / "task");
+    if (!entries) return std::unexpected(directory->readFile("stat") ? entries.error() : notFound);
 
     std::vector<ThreadInfo> threads;
     for (const auto& [tid, name] : *entries) {
-        const auto threadPath = taskPath / name;
-        auto statContent = utils::readTextFile((threadPath / "stat").string());
-        if (!statContent) {
-            // A thread that has exited is no longer part of the process.
-            std::error_code ec;
-            if (statContent.error() == std::errc::no_such_process ||
-                (!std::filesystem::exists(threadPath, ec) && !ec)) continue;
-        }
+        const auto statContent = directory->readFile(("task/" + name + "/stat").c_str());
+        // A thread that has exited is no longer part of the process.
+        if (!statContent && (statContent.error() == std::errc::no_such_process ||
+                             statContent.error() == std::errc::no_such_file_or_directory)) continue;
 
         ThreadInfo threadInfo;
         threadInfo.tid = tid;
@@ -305,6 +306,7 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
         }
         threads.push_back(std::move(threadInfo));
     }
+    if (threads.empty()) return std::unexpected(notFound);
     return threads;
 }
 
@@ -325,7 +327,6 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
 
         std::error_code readEc;
         auto linkTarget = std::filesystem::read_symlink(entry.path(), readEc);
-        if (readEc == std::errc::no_such_file_or_directory) continue;
         if (!readEc) {
             fdInfo.path = linkTarget.string();
 
@@ -336,12 +337,13 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
             } else if (fdInfo.path.starts_with("anon_inode:")) {
                 fdInfo.type = OpenFileType::anonInode;
             } else {
-                fdInfo.type = openFileType(entry.path());
+                fdInfo.type = openFileType(entry.path(), readEc);
             }
         } else {
             fdInfo.path = "[unknown]";
             fdInfo.type = OpenFileType::unknown;
         }
+        if (readEc == std::errc::no_such_file_or_directory || readEc == std::errc::no_such_process) continue;
         openFiles.push_back(std::move(fdInfo));
     }
     if (ec) {
@@ -352,12 +354,12 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
 
 // Implementation of ProcessAnalyzer::getProcessEnvironment
 utils::Result<std::vector<std::string>> ProcessAnalyzer::getProcessEnvironment(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
-
-    std::filesystem::path environPath = procPath / std::to_string(pid) / "environ";
-    auto content = utils::readTextFile(environPath.string());
-    if (!content) return std::unexpected(content.error());
+    const auto content = Internal::readProcessFile(procPath, pid, "environ");
+    if (!content) {
+        // Only a raw ESRCH with a readable stat means the process has no address space.
+        if (content.error() == std::make_error_code(std::errc::no_such_process)) return {};
+        return std::unexpected(content.error());
+    }
 
     // /proc/[pid]/environ holds the environment as null-separated KEY=VALUE
     // entries; skip the empty trailing token after the final separator.
@@ -366,10 +368,7 @@ utils::Result<std::vector<std::string>> ProcessAnalyzer::getProcessEnvironment(i
 
 // Implementation of ProcessAnalyzer::getProcessResourceLimits
 utils::Result<ResourceLimitInfo> ProcessAnalyzer::getProcessResourceLimits(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
-
-    auto content = utils::readTextFile((procPath / std::to_string(pid) / "limits").string());
+    auto content = Internal::readProcessFile(procPath, pid, "limits");
     if (!content) return std::unexpected(content.error());
 
     // /proc/<pid>/limits uses fixed column widths: %-25s %-20s %-20s %-10s
@@ -403,10 +402,7 @@ utils::Result<ResourceLimitInfo> ProcessAnalyzer::getProcessResourceLimits(int p
 
 // Implementation of ProcessAnalyzer::getProcessCgroupInfo
 utils::Result<CgroupInfo> ProcessAnalyzer::getProcessCgroupInfo(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
-
-    auto content = utils::readTextFile((procPath / std::to_string(pid) / "cgroup").string());
+    auto content = Internal::readProcessFile(procPath, pid, "cgroup");
     if (!content) return std::unexpected(content.error());
 
     CgroupInfo info;
@@ -434,10 +430,7 @@ utils::Result<CgroupInfo> ProcessAnalyzer::getProcessCgroupInfo(int pid) const {
 
 // Implementation of ProcessAnalyzer::getProcessMemoryMaps
 utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
-
-    auto content = utils::readTextFile((procPath / std::to_string(pid) / "maps").string());
+    auto content = Internal::readProcessFile(procPath, pid, "maps");
     if (!content) return std::unexpected(content.error());
 
     constexpr int hexBase = 16;
@@ -445,7 +438,7 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
     const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
     std::vector<MemoryMapInfo> maps;
-    std::istringstream iss{*content};
+    std::istringstream iss{std::move(*content)};
     std::string line;
     while (std::getline(iss, line)) {
         // Each line: "<start>-<end> <perms> <offset> <dev> <inode>[ <pathname>]"

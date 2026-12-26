@@ -3,12 +3,16 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "cli/args.h"
+#include "cli/commands.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <csignal>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -50,6 +54,24 @@ TEST_F(GetProcessEnvironmentTest, ReturnsEnvironmentEntries) {
 TEST_F(GetProcessEnvironmentTest, AbsentPidReturnsError) {
     auto result = analyzer.getProcessEnvironment(kAbsentPid);
     EXPECT_FALSE(result.has_value());
+}
+
+TEST_F(GetProcessEnvironmentTest, ZombieHasAnEmptyEnvironment) {
+    const ChildProcess child;
+    ASSERT_EQ(::kill(child.pid(), SIGKILL), 0);
+    siginfo_t info{};
+    ASSERT_EQ(::waitid(P_PID, static_cast<id_t>(child.pid()), &info, WEXITED | WNOWAIT), 0);
+
+    analyzer.setProcPath(originalProcPath);
+    const auto result = analyzer.getProcessEnvironment(child.pid());
+    ASSERT_TRUE(result.has_value()) << result.error().message();
+    EXPECT_TRUE(result->empty());
+
+    ParsedArguments args;
+    args.command = "show";
+    args.pid = child.pid();
+    args.showEnv = true;
+    EXPECT_EQ(runCommand(args, analyzer), 0);
 }
 
 TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {

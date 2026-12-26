@@ -165,16 +165,8 @@ utils::Result<std::vector<T>> allUsage(const ProcessAnalyzer& analyzer, std::chr
 } // namespace
 
 utils::Result<CpuSet> ProcessAnalyzer::getProcessCpuAffinity(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) {
-        return std::unexpected(check.error());
-    }
-
-    const auto statusPath = procPath / std::to_string(pid) / "status";
-    auto content = utils::readTextFile(statusPath.string());
-    if (!content) {
-        return std::unexpected(content.error());
-    }
+    auto content = Internal::readProcessFile(procPath, pid, "status");
+    if (!content) return std::unexpected(content.error());
 
     std::istringstream iss{*content};
     std::string line;

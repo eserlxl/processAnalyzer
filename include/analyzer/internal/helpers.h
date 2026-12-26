@@ -35,6 +35,8 @@ private:
     pid_t pid;
 };
 
+utils::Result<std::string> readProcessFile(const std::filesystem::path& procPath, pid_t pid, const char* name);
+
 struct ProcessRecordContext {
     std::optional<long long> bootTimeUnix;
     long clockTicksPerSecond;

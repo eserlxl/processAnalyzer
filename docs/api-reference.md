@@ -37,12 +37,15 @@ ProcessAnalyzer analyzer;
 Both child and descendant lookups return an empty list for an absent root process and `analyzerPermissionDenied` for denied access to it.
 
 ### Detailed Process Context
--   `utils::Result<std::vector<ThreadInfo>> getProcessThreads(int pid) const` lists threads in ascending thread ID order. Denied access to the task directory gives `analyzerPermissionDenied`.
--   `utils::Result<std::vector<std::string>> getProcessEnvironment(int pid) const` reads `/proc/<pid>/environ` as a vector of `KEY=VALUE` strings. `ProcessInfo::environmentVariables` stays empty.
+
+Each call for threads, environment, memory maps, resource limits, cgroups or CPU affinity reads files through one open process directory. If a read fails because the process disappeared, the call returns `analyzerProcessNotFound`. Denied access to the process directory gives `analyzerPermissionDenied`. A missing file such as `cgroup` gives `fileNotFound` while the process's `stat` file is readable.
+
+-   `utils::Result<std::vector<ThreadInfo>> getProcessThreads(int pid) const` lists threads in ascending thread ID order. An empty list gives `analyzerProcessNotFound`. Denied access to the task directory gives `analyzerPermissionDenied`.
+-   `utils::Result<std::vector<std::string>> getProcessEnvironment(int pid) const` reads `/proc/<pid>/environ` as a vector of `KEY=VALUE` strings. A zombie has an empty environment. `ProcessInfo::environmentVariables` stays empty.
 -   `utils::Result<std::vector<MemoryMapInfo>> getProcessMemoryMaps(int pid) const` lists the process's memory mappings.
 -   `utils::Result<ResourceLimitInfo> getProcessResourceLimits(int pid) const` reads soft and hard limits such as maximum open files and stack size.
 -   `utils::Result<CgroupInfo> getProcessCgroupInfo(int pid) const` lists cgroup memberships.
--   `utils::Result<std::vector<OpenFileDescriptorInfo>> getProcessOpenFileDetails(int pid) const` lists open descriptors and their link targets. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) describes the open file itself, so a deleted file is still a `file`. A descriptor closed during the call is left out. An unreadable link has type `unknown`. Directory access errors include `analyzerPermissionDenied` and `analyzerProcessNotFound`.
+-   `utils::Result<std::vector<OpenFileDescriptorInfo>> getProcessOpenFileDetails(int pid) const` lists open descriptors and their link targets. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) describes the open file itself. A deleted file is still a `file` and a Unix socket opened with `O_PATH` is a `socket`. A descriptor closed during the call is left out. An unreadable link has type `unknown`. Directory access errors include `analyzerPermissionDenied` and `analyzerProcessNotFound`.
 -   `utils::Result<std::vector<NetworkConnection>> getNetworkConnections(int pid) const` reports only TCP and UDP sockets over IPv4 and IPv6. It matches socket descriptors against `/proc/<pid>/net` in the process's network namespace. Each match appears once, in table order (TCP, TCP6, UDP, UDP6) and row order within each table. A process with no sockets returns an empty list without reading the tables. Missing IPv6 tables are skipped. Other table read errors are returned to the caller. `NetworkConnection::timeout` is always zero and carries no timeout information.
 
 ### Process Performance Metrics
