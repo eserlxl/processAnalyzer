@@ -7,6 +7,7 @@
 #include <iostream>
 #include <array>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 #include <algorithm>
@@ -17,8 +18,10 @@
 namespace {
     constexpr unsigned char firstNonAsciiByte = 0x80U;
 
-    // Helper to get string value of a ProcessInfo field based on column name
-    std::string getProcessInfoValue(const ProcessInfo& info, std::string_view col) {
+    // Helper to get string value of a ProcessInfo field based on column name; empty when it is unknown
+    std::optional<std::string> getProcessInfoValue(const ProcessInfo& info, std::string_view col) {
+        if (col == "uid" && !info.uidKnown) return std::nullopt;
+        if ((col == "start-time" || col == "elapsed-time") && !info.startTimeKnown) return std::nullopt;
         if (col == "pid") return std::to_string(info.pid);
         if (col == "ppid") return std::to_string(info.ppid);
         if (col == "uid") return std::to_string(info.uid);
@@ -35,7 +38,7 @@ namespace {
         }
         if (col == "elapsed-time") return info.elapsedTime;
         if (col == "exec-path") return info.executablePath;
-        if (col == "nice") return std::to_string(info.priority);
+        if (col == "nice") return std::to_string(info.nice);
         if (col == "cwd") return info.currentWorkingDirectory;
         std::unreachable();
     }
@@ -236,22 +239,22 @@ std::vector<std::string> getDefaultColumnsForTable(bool fullDetails) {
 void printVerticalProcessDetails(const ProcessInfo& info) {
     std::cout << "PID:               " << info.pid << "\n"
               << "PPID:              " << info.ppid << "\n"
-              << "UID:               " << info.uid << "\n"
+              << "UID:               " << getProcessInfoValue(info, "uid").value_or("N/A") << "\n"
               << "User:              " << escapeForTerminal(info.username) << "\n"
               << "Name:              " << escapeForTerminal(info.name) << "\n"
               << "State:             " << escapeForTerminal(info.state) << "\n"
-              << "Nice Value:        " << info.priority << "\n"
+              << "Nice Value:        " << info.nice << "\n"
               << "RSS Memory:        " << info.residentMemory << " KB\n"
               << "Virtual Memory:    " << info.virtualMemory << " KB\n"
               << "Threads:           " << info.threadCount << "\n"
-              << "Start Time:        " << utils::formatTimestamp(info.startTimeUnix).value_or("N/A") << "\n"
-              << "Elapsed Time:      " << info.elapsedTime << "\n"
+              << "Start Time (UTC):  " << getProcessInfoValue(info, "start-time").value_or("N/A") << "\n"
+              << "Elapsed Time:      " << getProcessInfoValue(info, "elapsed-time").value_or("N/A") << "\n"
               << "Executable Path:   " << escapeForTerminal(info.executablePath) << "\n"
               << "Working Directory: " << escapeForTerminal(info.currentWorkingDirectory) << "\n"
               << "CPU User Time:     " << info.cpuUserTimeTicks << " ticks\n"
               << "CPU Kernel Time:   " << info.cpuKernelTimeTicks << " ticks\n"
-              << "IO Read:           " << info.ioReadBytes << " B\n"
-              << "IO Write:          " << info.ioWriteBytes << " B\n"
+              << "IO Read:           " << (info.ioAvailable ? std::to_string(info.ioReadBytes) + " B" : "N/A") << "\n"
+              << "IO Write:          " << (info.ioAvailable ? std::to_string(info.ioWriteBytes) + " B" : "N/A") << "\n"
               << "Command:           " << escapeForTerminal(info.cmdline) << "\n";
 }
 
@@ -267,6 +270,7 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
         std::string title = name;
         std::ranges::transform(title, title.begin(), ::toupper);
         if (name == "rss" || name == "vm") title += "(KB)";
+        if (name == "start-time") title += " (UTC)";
         appendCell(header, title, col.width, false);
         appendCell(rule, std::string(col.width, '-'), col.width, false);
     }
@@ -276,7 +280,7 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
         std::string row;
         for (const auto& col : selected) {
             const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
-            std::string value = getProcessInfoValue(info, col.name);
+            std::string value = getProcessInfoValue(info, col.name).value_or("N/A");
             // A character has at most 4 bytes, so the rest of a long text cannot show.
             if (cut) value.resize(std::min(value.size(), 4 * (col.width + 1)));
             appendCell(row, escapeForTerminal(value), col.width, cut);
@@ -293,7 +297,7 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
     for (const auto& info : processes) {
         std::vector<std::string> values;
         for (const auto& col : columns) {
-            std::string value = getProcessInfoValue(info, col);
+            std::string value = getProcessInfoValue(info, col).value_or("N/A");
 
             // Quote if necessary (RFC 4180: comma, quote, or embedded CR/LF)
             if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
@@ -310,13 +314,14 @@ namespace {
     // Build a single `"key": value` JSON member for a column, emitting the six
     // known numeric columns unquoted and every other value as an escaped string.
     std::string jsonKeyValue(const ProcessInfo& info, const std::string& col) {
-        const std::string value = getProcessInfoValue(info, col);
+        const auto value = getProcessInfoValue(info, col);
+        if (!value) return "\"" + col + "\": null";
         const bool numeric = (col == "pid" || col == "ppid" || col == "uid" ||
                               col == "rss" || col == "vm" || col == "threads");
         if (numeric) {
-            return "\"" + col + "\": " + value;
+            return "\"" + col + "\": " + *value;
         }
-        return "\"" + col + "\": \"" + jsonEscape(value) + "\"";
+        return "\"" + col + "\": \"" + jsonEscape(*value) + "\"";
     }
 } // namespace
 
@@ -358,7 +363,7 @@ void printProcessNdjson(const std::vector<ProcessInfo>& processes, const std::ve
 
 void printProcessField(const std::vector<ProcessInfo>& processes, std::string_view field) {
     for (const auto& info : processes) {
-        std::cout << getProcessInfoValue(info, field) << "\n";
+        std::cout << getProcessInfoValue(info, field).value_or("N/A") << "\n";
     }
 }
 

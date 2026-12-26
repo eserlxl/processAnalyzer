@@ -647,9 +647,14 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     return !pidPassesFilter(u.pid);
                 });
             }
-            std::ranges::sort(usages, [](const ProcessDiskIoUsage& a, const ProcessDiskIoUsage& b) {
-                return (a.readBytesPerSec + a.writeBytesPerSec) > (b.readBytesPerSec + b.writeBytesPerSec);
+            // Processes that do not let us read their counters come last.
+            std::ranges::stable_sort(usages, std::ranges::greater{}, [](const ProcessDiskIoUsage& u) {
+                return std::pair{u.ioAvailable, u.readBytesPerSec + u.writeBytesPerSec};
             });
+            const std::string unknownRate = asJson ? "null" : "N/A";
+            const auto rateText = [&unknownRate](const ProcessDiskIoUsage& u, long long rate) {
+                return u.ioAvailable ? std::to_string(rate) : unknownRate;
+            };
             const std::size_t count = std::min(topCount, usages.size());
             if (asJson) {
                 std::ostringstream out;
@@ -658,8 +663,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     const auto& u = usages[i];
                     if (i != 0) { out << ", "; }
                     out << R"({"pid": )" << u.pid
-                        << R"(, "read_bytes_per_sec": )" << u.readBytesPerSec
-                        << R"(, "write_bytes_per_sec": )" << u.writeBytesPerSec
+                        << R"(, "read_bytes_per_sec": )" << rateText(u, u.readBytesPerSec)
+                        << R"(, "write_bytes_per_sec": )" << rateText(u, u.writeBytesPerSec)
                         << R"(, "name": ")" << jsonEscape(nameOf(u.pid)) << "\"}";
                 }
                 out << "]";
@@ -674,8 +679,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& u = usages[i];
                 std::cout << std::left << std::setw(pidWidth) << u.pid
-                          << ' ' << std::right << std::setw(ioWidth) << u.readBytesPerSec
-                          << ' ' << std::setw(ioWidth) << u.writeBytesPerSec
+                          << ' ' << std::right << std::setw(ioWidth) << rateText(u, u.readBytesPerSec)
+                          << ' ' << std::setw(ioWidth) << rateText(u, u.writeBytesPerSec)
                           << "  " << std::left << escapeForTerminal(nameOf(u.pid)) << "\n";
             }
             return 0;
@@ -1027,7 +1032,9 @@ void printPerformance(const ProcessAnalyzer& analyzer, int targetPid, int perfDu
     } else {
         std::cerr << "  CPU:         error: " << cpuResult.error().message() << "\n";
     }
-    if (ioResult) {
+    if (ioResult && !ioResult->ioAvailable) {
+        std::cout << "  I/O:         N/A\n";
+    } else if (ioResult) {
         std::cout << "  Read:        " << ioResult->readBytesPerSec << " bytes/s\n";
         std::cout << "  Write:       " << ioResult->writeBytesPerSec << " bytes/s\n";
     } else {

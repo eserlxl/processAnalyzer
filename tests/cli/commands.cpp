@@ -510,8 +510,10 @@ TEST_F(RegexFilterTest, LongTextWithoutMatchEnds) {
 }
 
 TEST_F(CliCommandsTest, UserListsProcesses) {
+    mockProc.createStatus(parentPid, {{"Uid", "100 100 100 100"}});
+    mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}});
     args.command = "user";
-    args.user = "Unknown";
+    args.user = "100"; // the test program knows no name for this owner
     args.singleField = "pid";
 
     expectSuccess();
@@ -751,6 +753,21 @@ TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+}
+
+TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
+    mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    args.command = "top";
+    args.topByIo = true;
+
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("0              0  worker\n100                 N/A            N/A  parent\n")) << out.str();
+
+    out.str("");
+    args.outputFormat = "json";
+    expectSuccess();
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, \"name\": \"parent\"}]\n");
 }
 
 TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {

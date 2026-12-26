@@ -84,7 +84,7 @@ The `show` command provides a deep dive into a single process, identified by its
 **Description:**
 Use this command for detailed diagnostics of a specific process. You can include information about its children, open files, network connections, and threads. Accessing certain details may require `sudo` privileges.
 
-The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time, elapsed time, executable path, working directory, CPU user time (ticks), CPU kernel time (ticks), I/O read bytes, I/O write bytes, and full command line.
+The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (ticks), CPU kernel time (ticks), I/O read bytes, I/O write bytes, and full command line.
 
 **Example:**
 ```bash
@@ -150,7 +150,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by disk I/O (read + write bytes per second) instead of CPU.
+- `--io` — rank by disk I/O (read + write bytes per second) instead of CPU. Processes whose counters you may not read come last, with `N/A` in the table and `null` in JSON.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
 - `--watch [SECONDS]` — refresh the ranking continuously until interrupted with Ctrl-C. When standard output is a terminal the screen is cleared before each frame; otherwise frames are separated by an empty line with no terminal escape codes. The interval defaults to 2 seconds. Choose either `--watch` or `--output json`.
@@ -255,8 +255,8 @@ Regular expression filters are case-sensitive.
 | `--max-vm <KB>` | Maximum virtual memory size in KB. | `--max-vm 524288` |
 | `--min-threads <N>` | Minimum thread count. | `--min-threads 4` |
 | `--max-threads <N>` | Maximum thread count. | `--max-threads 16` |
-| `--min-priority <N>` | Minimum process priority (signed; lower = higher priority). | `--min-priority 0` |
-| `--max-priority <N>` | Maximum process priority. | `--max-priority 19` |
+| `--min-priority <N>` | Minimum kernel priority (signed; lower = higher priority). This is not the nice value. | `--min-priority 0` |
+| `--max-priority <N>` | Maximum kernel priority. | `--max-priority 19` |
 | `--network <port>` | Show only processes with an active connection on the given local port. | `--network 8080` |
 | `--remote-port <port>` | Filter by a connection's remote port. | `--remote-port 443` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
@@ -275,7 +275,7 @@ Apply these options with `list`, `name`, or `user` to order the results.
 
 ### Sort Field Reference
 
-Use these values with `--sort-by`:
+Use these values with `--sort-by`. Processes with equal values stay in ascending PID order.
 
 | Field | Sorts by |
 | :--- | :--- |
@@ -297,7 +297,7 @@ Use these values with `--sort-by`:
 | `cpu-kernel-time` | Kernel-space CPU ticks |
 | `io-read` | I/O bytes read |
 | `io-write` | I/O bytes written |
-| `priority` | Process priority value |
+| `priority` | Kernel priority, not the nice value |
 
 ### Output Control
 
@@ -317,6 +317,9 @@ For raw values, use `--field` without `--output` or `--columns`.
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched.
+
+A value that cannot be read, such as the I/O counters of another user's
+process, is shown as `N/A`. JSON and NDJSON emit `null` for it.
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
@@ -343,10 +346,10 @@ Use these names with `--columns`:
 | `vm` | Virtual memory size (KB) |
 | `threads` | Thread count |
 | `cmdline` | Full command line |
-| `start-time` | Process start timestamp |
+| `start-time` | Process start timestamp (UTC) |
 | `elapsed-time` | Elapsed wall-clock time since start |
 | `exec-path` | Path to the executable |
-| `nice` | Nice value (priority offset) |
+| `nice` | Nice value, from -20 to 19 |
 | `cwd` | Current working directory |
 
 ### Inspection Options

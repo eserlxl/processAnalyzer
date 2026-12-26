@@ -23,7 +23,7 @@ ProcessAnalyzer analyzer; // Create an instance
 
 ### Core Process Information
 -   `getPids()` returns positive process IDs in ascending order. It returns `fileNotFound` if the proc root is missing, `analyzerPermissionDenied` if access is denied, and `analyzerSystemError` for other listing failures.
--   `getProcessDetails(pid)`: Fetches a comprehensive `ProcessInfo` struct for a specific PID, containing static and quasi-static data.
+-   `getProcessDetails(pid)`: Fetches a comprehensive `ProcessInfo` struct for a specific PID, containing static and quasi-static data. `nice` is the nice value, `priority` the kernel priority. Check `uidKnown`, `ioAvailable` and `startTimeKnown` before you use the owner, the I/O counters, or the start and elapsed time: they are placeholders when the flag is false.
 -   `snapshot()`: Returns a `std::vector<ProcessInfo>` containing details for all running processes at a single point in time. This is useful for creating a complete system snapshot.
 
 ### Process Hierarchy and Relationships
@@ -43,7 +43,7 @@ ProcessAnalyzer analyzer; // Create an instance
 ### Process Performance Metrics
 -   `getProcessCpuUsage(pid, duration)`: Snapshots `/proc/<pid>/stat` and `/proc/stat` before and after the given `std::chrono::milliseconds` sleep; returns `ProcessCpuUsage{pid, cpuPercentage}` — process ticks delta divided by system total ticks delta.
 -   `getAllProcessesCpuUsage(duration)`: Same delta-based calculation for every running process in one sleep interval; returns `std::vector<ProcessCpuUsage>`. PIDs that disappear between snapshots are silently skipped.
--   `getProcessDiskIoUsage(pid, duration)`: Snapshots `/proc/<pid>/io` bytes before and after the given `std::chrono::milliseconds` sleep; returns `ProcessDiskIoUsage{pid, readBytesPerSec, writeBytesPerSec}`.
+-   `getProcessDiskIoUsage(pid, duration)`: Snapshots `/proc/<pid>/io` bytes before and after the given `std::chrono::milliseconds` sleep; returns `ProcessDiskIoUsage{pid, readBytesPerSec, writeBytesPerSec, ioAvailable}`. `ioAvailable` is false, and both rates are 0, when the caller may not read the counters.
 -   `getAllProcessesDiskIoUsage(duration)`: Same I/O-rate calculation for every running process in one sleep interval; returns `std::vector<ProcessDiskIoUsage>`.
 
 ### Process Control & Manipulation

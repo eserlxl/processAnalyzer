@@ -34,7 +34,12 @@ struct ProcessInfo {
     long long cpuKernelTimeTicks = 0; // Kernel mode CPU time in clock ticks
     long long ioReadBytes = 0;      // Total bytes read by the process (from /proc/<pid>/io)
     long long ioWriteBytes = 0;     // Total bytes written by the process (from /proc/<pid>/io)
-    int priority = 0;               // Process priority (nice value)
+    int priority = 0;               // Kernel priority (stat field 18)
+    int nice = 0;                   // Nice value (stat field 19), from -20 to 19
+    // False when the values could not be read; they are only placeholders then.
+    bool uidKnown = false;          // uid and username
+    bool ioAvailable = false;       // ioReadBytes and ioWriteBytes
+    bool startTimeKnown = false;    // startTimeUnix and elapsedTime
 };
 
 struct ProcessCpuUsage {
@@ -46,6 +51,7 @@ struct ProcessDiskIoUsage {
     int pid;
     long long readBytesPerSec;
     long long writeBytesPerSec;
+    bool ioAvailable = false; // False when the process does not let us read its counters; the rates are 0 then
 };
 
 // New for Iteration 9: Process Threads Details

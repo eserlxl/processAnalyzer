@@ -27,6 +27,7 @@ ProcessInfo makeProcess() {
     p.pid = kProcPid;
     p.ppid = kProcPpid;
     p.uid = kProcUid;
+    p.uidKnown = true;
     p.username = "alice";
     p.name = "firefox";
     p.state = "S";

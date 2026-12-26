@@ -11,12 +11,15 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <pwd.h>
 #include <string>
 #include <sys/inotify.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -326,6 +329,74 @@ protected:
     }
 };
 
+class NiceAndUnknownTest : public MockProcTest {
+protected:
+    static constexpr int pid = 4242;
+};
+
+TEST_F(NiceAndUnknownTest, ReadsNiceSeparatelyFromPriority) {
+    constexpr int nice = -5;
+    constexpr int priority = 15;
+    MockProc::ProcStatData stat;
+    stat.nice = nice;
+    stat.priority = priority;
+    mockProc->buildProcess(pid).withStat(stat).create();
+
+    const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->nice, nice);
+    EXPECT_EQ(record->priority, priority);
+}
+
+TEST_F(NiceAndUnknownTest, CounterThatDoesNotFitFailsTheRecord) {
+    MockProc::ProcStatData stat;
+    stat.utime = std::numeric_limits<decltype(stat.utime)>::max();
+    mockProc->buildProcess(pid).withStat(stat).create();
+
+    const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_FALSE(record.has_value());
+    EXPECT_EQ(record.error(), utils::make_error_code(utils::UtilsError::analyzerParsingError));
+}
+
+TEST_F(NiceAndUnknownTest, UnknownOwnerMatchesNoUserFilter) {
+    ProcessFilter byUid;
+    byUid.uidFilter = 0;
+    ProcessFilter byName;
+    byName.userFilter = "Unknown";
+    mockProc->buildProcess(pid).create();
+    const ProcessAnalyzer analyzer(mockRootPath);
+
+    for (const auto* status : {"Name:\tworker\n", "Uid:\t0 0 0\n"}) {
+        SCOPED_TRACE(status);
+        mockProc->createProcFile(pid, "status", status);
+        EXPECT_TRUE(analyzer.queryProcesses(byUid).value().empty());
+        EXPECT_TRUE(analyzer.queryProcesses(byName).value().empty());
+    }
+
+    mockProc->createProcFile(pid, "status", "Uid:\t0 0 0 0\n");
+    EXPECT_EQ(analyzer.queryProcesses(byUid).value().size(), 1U);
+}
+
+TEST_F(NiceAndUnknownTest, UnreadableIoCountersAreMarked) {
+    mockProc->buildProcess(pid).create();
+    const ProcessAnalyzer analyzer(mockRootPath);
+    constexpr auto noWait = std::chrono::milliseconds(0);
+
+    for (const auto& [io, available] : {
+             std::pair{"read_bytes: 1\nwrite_bytes: 2\n", true},
+             std::pair{"read_bytes: 1\n", false},
+             std::pair{"read_bytes: 1\nwrite_bytes: x\n", false},
+         }) {
+        SCOPED_TRACE(io);
+        mockProc->createProcFile(pid, "io", io);
+        EXPECT_EQ(analyzer.getProcessDetails(pid).value().ioAvailable, available);
+        EXPECT_EQ(analyzer.getProcessDiskIoUsage(pid, noWait).value().ioAvailable, available);
+        const auto usages = analyzer.getAllProcessesDiskIoUsage(noWait).value();
+        ASSERT_EQ(usages.size(), 1U);
+        EXPECT_EQ(usages.front().ioAvailable, available);
+    }
+}
+
 TEST_F(ProcessRecordTest, PreservesTrailingBlankInUnterminatedTitle) {
     mockProc->buildProcess(pid).withName("title").create();
     mockProc->createProcFile(pid, "cmdline", "a b ");
@@ -343,6 +414,8 @@ TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
     EXPECT_EQ(record->name, "no-io");
     EXPECT_EQ(record->ioReadBytes, 0LL);
     EXPECT_EQ(record->ioWriteBytes, 0LL);
+    EXPECT_FALSE(record->ioAvailable);
+    EXPECT_FALSE(record->startTimeKnown);
     EXPECT_EQ(record->startTimeUnix, 0LL);
     EXPECT_EQ(record->elapsedTime, "N/A");
 }

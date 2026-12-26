@@ -52,7 +52,6 @@ utils::Result<ProcessInfo> parseStatFile(pid_t pid, std::string_view statContent
 
     // Read remaining fields
     char stateChar;
-    long ppidL;
     long pgrpL;
     long sessionL;
     long ttyNrL;
@@ -62,33 +61,22 @@ utils::Result<ProcessInfo> parseStatFile(pid_t pid, std::string_view statContent
     unsigned long cminfltUl;
     unsigned long majfltUl;
     unsigned long cmajfltUl;
-    unsigned long utimeUl;
-    unsigned long stimeUl;
     unsigned long cutimeUl;
     unsigned long cstimeUl;
-    long priorityL;
-    long niceL;
-    long numThreadsL;
     long itrealvalueL;
-    unsigned long long starttimeUll; // in clock ticks
     unsigned long vsizeUl;
     long rssL; // in pages
 
-    if (!(iss >> stateChar >> ppidL >> pgrpL >> sessionL >> ttyNrL >> tpgidL
+    // Reading a number that does not fit its field fails.
+    if (!(iss >> stateChar >> info.ppid >> pgrpL >> sessionL >> ttyNrL >> tpgidL
               >> flagsUl >> minfltUl >> cminfltUl >> majfltUl >> cmajfltUl
-              >> utimeUl >> stimeUl >> cutimeUl >> cstimeUl
-              >> priorityL >> niceL >> numThreadsL >> itrealvalueL
-              >> starttimeUll >> vsizeUl >> rssL)) {
+              >> info.cpuUserTimeTicks >> info.cpuKernelTimeTicks >> cutimeUl >> cstimeUl
+              >> info.priority >> info.nice >> info.threadCount >> itrealvalueL
+              >> info.startTimeTicks >> vsizeUl >> rssL)) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
     }
 
     info.state = std::string(1, stateChar);
-    info.ppid = static_cast<pid_t>(ppidL);
-    info.cpuUserTimeTicks = static_cast<long long>(utimeUl);
-    info.cpuKernelTimeTicks = static_cast<long long>(stimeUl);
-    info.priority = static_cast<int>(priorityL);
-    info.threadCount = static_cast<int>(numThreadsL);
-    info.startTimeTicks = static_cast<long long>(starttimeUll);
     info.virtualMemory = static_cast<long long>(vsizeUl) / kilobyteSize; // Convert bytes to KB
     info.residentMemory = rssL * (sysconf(_SC_PAGESIZE) / kilobyteSize); // Convert pages to KB
 
@@ -111,6 +99,7 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
             lineStream >> label >> ruid >> euid >> suid >> fsuid;
             if (!lineStream.fail()) {
                 info.uid = ruid;
+                info.uidKnown = true;
                 info.username = context.userName(ruid);
             }
         } else if (line.starts_with("VmSize:")) {
@@ -163,22 +152,19 @@ OpenFileType openFileType(const std::filesystem::path& entry) {
 
 // Helper to parse /proc/[pid]/io
 void parseIoFile(ProcessInfo& info, std::string_view ioContent) {
+    std::optional<long long> readBytes;
+    std::optional<long long> writeBytes;
     std::istringstream iss{std::string(ioContent)};
-    std::string line;
-    while (std::getline(iss, line)) {
-        if (line.starts_with("read_bytes:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            long long value;
-            lineStream >> label >> value;
-            if (!lineStream.fail()) info.ioReadBytes = value;
-        } else if (line.starts_with("write_bytes:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            long long value;
-            lineStream >> label >> value;
-            if (!lineStream.fail()) info.ioWriteBytes = value;
-        }
+    std::string label;
+    long long value = 0;
+    while (iss >> label >> value) {
+        if (label == "read_bytes:") readBytes = value;
+        if (label == "write_bytes:") writeBytes = value;
+    }
+    if (readBytes && writeBytes) {
+        info.ioReadBytes = *readBytes;
+        info.ioWriteBytes = *writeBytes;
+        info.ioAvailable = true;
     }
 }
 
@@ -236,11 +222,10 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
 
     if (context.bootTimeUnix && context.clockTicksPerSecond > 0) {
         info.startTimeUnix = *context.bootTimeUnix + (info.startTimeTicks / context.clockTicksPerSecond);
-        if (info.startTimeUnix > 0) {
-            // A process may start just after the time captured for the scan.
-            const auto elapsed = std::max(0LL, context.currentTimeUnix - info.startTimeUnix);
-            info.elapsedTime = utils::formatElapsedTime(elapsed).value_or("N/A");
-        }
+        // A process may start just after the time captured for the scan.
+        const auto elapsed = std::max(0LL, context.currentTimeUnix - info.startTimeUnix);
+        info.elapsedTime = utils::formatElapsedTime(elapsed).value_or("N/A");
+        info.startTimeKnown = true;
     }
 
     return parsed;

@@ -26,6 +26,7 @@ ProcessInfo makeProcess() {
     info.pid = kPid;
     info.ppid = kPpid;
     info.uid = kUid;
+    info.uidKnown = true;
     info.username = "alice";
     info.name = "bash";
     info.state = "S";
@@ -190,6 +191,7 @@ TEST(OutputTest, VerticalDetailsPrintsIoStats) {
     ProcessInfo info = makeProcess();
     info.ioReadBytes = kIoRead;
     info.ioWriteBytes = kIoWrite;
+    info.ioAvailable = true;
 
     testing::internal::CaptureStdout();
     printVerticalProcessDetails(info);
@@ -199,6 +201,50 @@ TEST(OutputTest, VerticalDetailsPrintsIoStats) {
     EXPECT_NE(out.find("IO Write:"), std::string::npos);
     EXPECT_NE(out.find("123456"), std::string::npos);
     EXPECT_NE(out.find("654321"), std::string::npos);
+}
+
+TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
+    auto known = makeProcess();
+    known.startTimeKnown = true;
+    known.elapsedTime = "0s";
+    constexpr int normalPriority = 20;
+    ProcessInfo unknown;
+    unknown.priority = normalPriority;
+
+    testing::internal::CaptureStdout();
+    printVerticalProcessDetails(unknown);
+    const auto vertical = testing::internal::GetCapturedStdout();
+    for (const auto* line : {
+             "UID:               N/A\n", "User:              Unknown\n", "Nice Value:        0\n",
+             "IO Read:           N/A\n", "IO Write:          N/A\n",
+         }) {
+        EXPECT_NE(vertical.find(line), std::string::npos) << vertical;
+    }
+
+    testing::internal::CaptureStdout();
+    printProcessTable({known, unknown}, {"uid", "start-time", "elapsed-time"}, false);
+    const auto table = testing::internal::GetCapturedStdout();
+    EXPECT_NE(table.find("START-TIME (UTC)"), std::string::npos);
+    EXPECT_EQ(table.find("1970-01-01 00:00:00"), table.rfind("1970-01-01 00:00:00"));
+    EXPECT_NE(table.find("1970-01-01 00:00:00"), std::string::npos);
+    EXPECT_NE(table.find("N/A      N/A                    N/A"), std::string::npos) << table;
+}
+
+TEST(OutputTest, JsonUsesNullForUnknownValuesAndKeepsExistingFieldTypes) {
+    constexpr int normalPriority = 20;
+    auto known = makeProcess();
+    known.startTimeKnown = true;
+    known.elapsedTime = "0s";
+    known.priority = normalPriority;
+    const std::vector<ProcessInfo> records{known, ProcessInfo{}};
+    const std::vector<std::string> columns{"uid", "start-time", "elapsed-time", "nice"};
+
+    testing::internal::CaptureStdout();
+    printProcessJson(records, columns);
+    const auto json = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start-time\": \"1970-01-01 00:00:00\",\n"
+                    "    \"elapsed-time\": \"0s\",\n    \"nice\": \"0\"\n  },\n  {\n"
+                    "    \"uid\": null,\n    \"start-time\": null,\n    \"elapsed-time\": null,\n    \"nice\": \"0\"\n  }\n]\n");
 }
 
 TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
@@ -221,7 +267,8 @@ TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
 TEST(OutputTest, DefaultColumnsFullDetails) {
     const auto cols = getDefaultColumnsForTable(true);
     const std::vector<std::string> expected = {
-        "pid", "user", "name", "state", "rss", "vm", "threads", "cmdline"};
+        "pid", "user", "name", "state", "rss", "vm", "threads", "cmdline",
+    };
     EXPECT_EQ(cols, expected);
 }
 

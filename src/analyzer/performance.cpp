@@ -31,6 +31,17 @@ bool expandCpuToken(std::string_view token, std::vector<int>& out) {
     return true;
 }
 
+ProcessDiskIoUsage diskIoUsage(const ProcessInfo& before, const ProcessInfo& after, std::chrono::milliseconds duration) {
+    ProcessDiskIoUsage usage{.pid = after.pid, .readBytesPerSec = 0, .writeBytesPerSec = 0};
+    usage.ioAvailable = before.ioAvailable && after.ioAvailable;
+    if (usage.ioAvailable) {
+        const double seconds = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
+        usage.readBytesPerSec = static_cast<long long>(static_cast<double>(after.ioReadBytes - before.ioReadBytes) / seconds);
+        usage.writeBytesPerSec = static_cast<long long>(static_cast<double>(after.ioWriteBytes - before.ioWriteBytes) / seconds);
+    }
+    return usage;
+}
+
 } // namespace
 
 utils::Result<CpuSet> ProcessAnalyzer::getProcessCpuAffinity(int pid) const {
@@ -198,14 +209,7 @@ utils::Result<ProcessDiskIoUsage> ProcessAnalyzer::getProcessDiskIoUsage(int pid
     auto proc2 = getProcessDetails(pid);
     if (!proc2) return std::unexpected(proc2.error());
 
-    const double durationSec = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
-    const auto readDelta  = proc2->ioReadBytes  - proc1->ioReadBytes;
-    const auto writeDelta = proc2->ioWriteBytes - proc1->ioWriteBytes;
-    return ProcessDiskIoUsage{
-        .pid              = pid,
-        .readBytesPerSec  = static_cast<long long>(static_cast<double>(readDelta)  / durationSec),
-        .writeBytesPerSec = static_cast<long long>(static_cast<double>(writeDelta) / durationSec),
-    };
+    return diskIoUsage(*proc1, *proc2, duration);
 }
 
 // Implementation of ProcessAnalyzer::getAllProcessesDiskIoUsage
@@ -214,27 +218,19 @@ utils::Result<std::vector<ProcessDiskIoUsage>> ProcessAnalyzer::getAllProcessesD
     if (!pids) return std::unexpected(pids.error());
     auto context = makeProcessRecordContext();
 
-    std::vector<std::pair<int, std::pair<long long, long long>>> snap1;
+    std::vector<ProcessInfo> snap1;
     snap1.reserve(pids->size());
     for (int pid : *pids) {
         auto proc = readProcessDetails(pid, context);
-        if (proc) snap1.emplace_back(pid, std::make_pair(proc->ioReadBytes, proc->ioWriteBytes));
+        if (proc) snap1.push_back(std::move(*proc));
     }
 
     std::this_thread::sleep_for(duration);
 
-    const double durationSec = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
     std::vector<ProcessDiskIoUsage> result;
-    for (const auto& [pid, io1] : snap1) {
-        auto proc2 = readProcessDetails(pid, context);
-        if (!proc2) continue;
-        const auto readDelta  = proc2->ioReadBytes  - io1.first;
-        const auto writeDelta = proc2->ioWriteBytes - io1.second;
-        result.push_back(ProcessDiskIoUsage{
-            .pid              = pid,
-            .readBytesPerSec  = static_cast<long long>(static_cast<double>(readDelta)  / durationSec),
-            .writeBytesPerSec = static_cast<long long>(static_cast<double>(writeDelta) / durationSec),
-        });
+    for (const auto& proc1 : snap1) {
+        auto proc2 = readProcessDetails(proc1.pid, context);
+        if (proc2) result.push_back(diskIoUsage(proc1, *proc2, duration));
     }
     return result;
 }

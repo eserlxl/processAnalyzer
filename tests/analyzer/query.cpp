@@ -1176,5 +1176,30 @@ TEST_F(QuerySortByStartTimeTest, SortByStartTimeAscending) {
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 2U);
     EXPECT_EQ(result.value()[0].pid, kEarlyPid);
+    EXPECT_TRUE(result.value()[0].startTimeKnown);
     EXPECT_EQ(result.value()[1].pid, kLatePid);
+}
+
+TEST_F(QuerySortByStartTimeTest, SortsWithinOneSecond) {
+    MockProc::ProcStatData oneTick;
+    oneTick.starttime = 1;
+    mockProc->buildProcess(kEarlyPid).withStat(oneTick).create();
+    mockProc->buildProcess(kLatePid).create(); // starts at tick 0
+
+    const auto processes = analyzer.queryProcesses({}, ProcessSortField::startTime, SortOrder::asc).value();
+    ASSERT_EQ(processes.size(), 2U);
+    EXPECT_EQ(processes.front().pid, kLatePid);
+}
+
+TEST_F(QuerySortByStartTimeTest, EqualValuesStayInPidOrder) {
+    // An unstable sort keeps the order of a short list by chance.
+    constexpr int processCount = 40;
+    for (int i = 1; i <= processCount; ++i) {
+        mockProc->buildProcess(kLatePid + i).create();
+    }
+    for (const auto order : {SortOrder::asc, SortOrder::desc}) {
+        const auto processes = analyzer.queryProcesses({}, ProcessSortField::state, order).value();
+        EXPECT_EQ(processes.size(), processCount + 2U);
+        EXPECT_TRUE(std::ranges::is_sorted(processes, {}, &ProcessInfo::pid));
+    }
 }

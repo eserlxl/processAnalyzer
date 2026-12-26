@@ -63,7 +63,7 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
             case ProcessSortField::ppid:            return a.ppid < b.ppid;
             case ProcessSortField::rss:             return a.residentMemory < b.residentMemory;
             case ProcessSortField::vmsize:          return a.virtualMemory < b.virtualMemory;
-            case ProcessSortField::startTime:       return a.startTimeUnix < b.startTimeUnix;
+            case ProcessSortField::startTime:       return a.startTimeTicks < b.startTimeTicks;
             case ProcessSortField::cpuTime:         return (a.cpuUserTimeTicks + a.cpuKernelTimeTicks) < (b.cpuUserTimeTicks + b.cpuKernelTimeTicks);
             case ProcessSortField::name:            return a.name < b.name;
             case ProcessSortField::executablePath:  return a.executablePath < b.executablePath;
@@ -81,7 +81,8 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         }
         std::unreachable();
     };
-    std::ranges::sort(filteredProcesses,
+    // Equal keys stay in PID order, in which the processes were read.
+    std::ranges::stable_sort(filteredProcesses,
         [&](const ProcessInfo& a, const ProcessInfo& b) {
             return (sortOrder == SortOrder::asc) ? compareLess(a, b) : compareLess(b, a);
         }
