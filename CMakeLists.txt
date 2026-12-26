@@ -8,10 +8,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+add_library(processAnalyzerWarnings INTERFACE)
 if(MSVC)
-    add_compile_options(/W4 /WX)
+    target_compile_options(processAnalyzerWarnings INTERFACE /W4 /WX)
 else()
-    add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(processAnalyzerWarnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 # Find clang-tidy for static analysis
@@ -48,6 +49,7 @@ add_library(processAnalyzerLib STATIC
 # Add include directory correctly to the library target
 target_include_directories(processAnalyzerLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_compile_features(processAnalyzerLib PUBLIC cxx_std_23)
+target_link_libraries(processAnalyzerLib PRIVATE processAnalyzerWarnings)
 
 # Create a library for CLI logic
 add_library(processAnalyzerCliLib STATIC
@@ -57,7 +59,7 @@ add_library(processAnalyzerCliLib STATIC
     src/cli/summary.cpp
 )
 target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib)
+target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib PRIVATE processAnalyzerWarnings)
 
 if(ENABLE_COVERAGE)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -84,7 +86,7 @@ endif()
 
 add_executable(processAnalyzer src/main.cpp)
 target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
+target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib processAnalyzerWarnings)
 
 include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -15,9 +15,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Define constants for common magic numbers
-constexpr unsigned long kbInBytes = 1024;
-
 // Constants for test values
 constexpr unsigned long mapOffset = 0x1000;
 constexpr unsigned long inode = 12345;

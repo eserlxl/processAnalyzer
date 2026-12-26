@@ -39,10 +39,8 @@ constexpr long long thirtyDays = 30LL;
 constexpr long long tenHours = 10LL;
 constexpr long long fiveMinutes = 5LL;
 constexpr long long thirtySeconds = 30LL;
-constexpr long long oneDay = 1LL;
 constexpr long long twoHours = 2LL;
 constexpr long long threeMinutes = 3LL;
-constexpr long long fourSeconds = 4LL;
 constexpr long long oneSecond = 1LL;
 constexpr long long negativeTestValue = -100LL;
 

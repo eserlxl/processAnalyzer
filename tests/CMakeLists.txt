@@ -14,7 +14,8 @@ target_include_directories(ProcessAnalyzerTests PRIVATE
     ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/tests
 )
-target_link_libraries(ProcessAnalyzerTests PRIVATE processAnalyzerLib processAnalyzerCliLib GTest::gtest_main)
+target_link_libraries(ProcessAnalyzerTests PRIVATE
+    processAnalyzerLib processAnalyzerCliLib processAnalyzerWarnings GTest::gtest_main)
 
 set_target_properties(ProcessAnalyzerTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
