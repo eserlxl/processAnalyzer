@@ -21,7 +21,7 @@
 #include "analyzer/system_model.h"
 #include "analyzer/network_model.h"
 
-namespace Internal {
+namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 struct ProcessRecordContext;
 }
 

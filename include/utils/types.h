@@ -15,7 +15,7 @@ namespace utils {
 template <typename T>
 using Result = ::std::expected<T, ::std::error_code>;
 
-enum class UtilsError {
+enum class UtilsError { // NOLINT(performance-enum-size) -- std::error_code carries the value as an int
     none = 0,
     analyzerPermissionDenied,
     analyzerParsingError,
@@ -173,7 +173,7 @@ inline const UtilsErrorCategory& utilsErrorCategory() {
 }
 
 // Define make_error_code inline in the header.
-inline ::std::error_code make_error_code(UtilsError e) {
+inline ::std::error_code make_error_code(UtilsError e) { // NOLINT(readability-identifier-naming) -- required name for std::error_code ADL
     return {static_cast<int>(e), utilsErrorCategory()};
 }
 

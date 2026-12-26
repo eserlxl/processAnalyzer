@@ -22,9 +22,6 @@ std::string getFileExtension(const std::filesystem::path& path);
 std::filesystem::path getParentPath(const std::filesystem::path& path);
 std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths);
 bool hasEmbeddedNul(const std::filesystem::path& path);
-Result<void> createSymlink(const std::filesystem::path& target, const std::filesystem::path& link);
-Result<std::filesystem::path> readSymlink(const std::filesystem::path& link);
-Result<bool> isSymlink(const std::filesystem::path& path);
 
 } // namespace utils
 

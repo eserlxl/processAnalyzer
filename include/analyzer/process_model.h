@@ -106,7 +106,7 @@ enum class OpenFileType : std::uint8_t {
     anonInode,
     device,
     other,
-    unknown
+    unknown,
 };
 
 struct OpenFileDescriptorInfo {
@@ -179,12 +179,12 @@ enum class ProcessSortField : std::uint8_t {
     cpuKernelTime,
     ioReadBytes,
     ioWriteBytes,
-    priority
+    priority,
 };
 
 enum class SortOrder : std::uint8_t {
     asc,
-    desc
+    desc,
 };
 
 #endif // ANALYZER_PROCESS_MODEL_H

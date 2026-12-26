@@ -4,6 +4,7 @@
 #pragma once
 
 #include "utils/types.h"
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -35,8 +36,8 @@ Result<void> copyFile(const std::filesystem::path& source, const std::filesystem
 
 
 // Enum to control directory traversal flow
-enum class TraversalControl {
-    Continue,    // Continue traversal normally. (PascalCase: 'continue' is a reserved keyword.)
+enum class TraversalControl : std::uint8_t {
+    Continue, // NOLINT(readability-identifier-naming) -- 'continue' is a reserved keyword; continues traversal normally
     skipDir,     // When returned from a callback for a directory, the traversal will not recurse into that directory. It will continue with the next sibling.
     stop,        // Stop traversal immediately.
 };

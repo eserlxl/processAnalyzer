@@ -44,7 +44,6 @@ add_library(processAnalyzerLib STATIC
     src/utils/string.cpp
     src/utils/system.cpp
     src/utils/time.cpp
-    src/utils/types.cpp
 )
 # Add include directory correctly to the library target
 target_include_directories(processAnalyzerLib PUBLIC ${PROJECT_SOURCE_DIR}/include)

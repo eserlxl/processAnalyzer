@@ -7,7 +7,7 @@
 #include "analyzer/network_model.h"
 #include <vector>
 
-namespace Internal {
+namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
 // Returns true if pInfo passes every ProcessFilter condition that does not
 // require a network-connection lookup (i.e. everything except networkConnectionFilter).

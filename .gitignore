@@ -60,20 +60,15 @@ build-coverage/
 CMakeCache.txt
 CMakeFiles/
 CMake/
-!cmake/
-!cmake/*.cmake
 /*.cmake
 DartConfiguration.tcl
 install_manifest.txt
 Makefile
 Makefile.in
-*.in
 *.mk
 *.make
 
 # Generated CMake files (test discovery, backup files, etc.)
-*[1-9]*.cmake
-*[1-9]_*.cmake
 *_tests.cmake
 *_discovery_*.cmake
 *_setup_data.cmake
@@ -87,6 +82,9 @@ CPack*.cmake
 *ConfigVersion.cmake
 *Targets.cmake
 *Targets-*.cmake
+
+!cmake/
+!cmake/*.cmake
 
 compile_commands.json
 
@@ -376,11 +374,11 @@ backup*/
 ###############################################################################
 # PROJECT-SPECIFIC (generated only)
 ###############################################################################
-bot/
-data/
-ci-gpg-out/
-.last_prompt
-install/
+/bot/
+/data/
+/ci-gpg-out/
+/.last_prompt
+/install/
 
 ###############################################################################
 # AI AGENTS / IDE AUTOMATION
@@ -394,6 +392,6 @@ install/
 ###############################################################################
 # RELEASES
 ###############################################################################
-releases/
+releases/*
 !releases/README.md
 .qb/

@@ -12,7 +12,7 @@
 enum class AddressFamily : std::uint8_t {
     iPv4,
     iPv6,
-    unknown
+    unknown,
 };
 
 // Enum for socket types
@@ -21,7 +21,7 @@ enum class SocketType : std::uint8_t {
     udp,
     raw,
     unixSocket, // Unix Domain Sockets
-    unknown
+    unknown,
 };
 
 struct NetworkConnection {

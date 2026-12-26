@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace Internal {
+namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
 class ProcessDirectory {
 public:

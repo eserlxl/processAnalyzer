@@ -17,6 +17,8 @@ namespace utils {
 
 
 
+inline constexpr int defaultRadix = 10;
+
 /**
  * @brief Parses a string view into an integer type, returning an optional.
  *
@@ -32,8 +34,10 @@ namespace utils {
  * @return A `std::optional<TInt>` containing the parsed value, or `std::nullopt` on failure.
  */
 template <typename TInt>
-[[nodiscard]] inline std::optional<TInt> parseInteger(std::string_view text, int base = 10) {
-    if (base < 2 || base > 36) {
+[[nodiscard]] inline std::optional<TInt> parseInteger(std::string_view text, int base = defaultRadix) {
+    constexpr int minBase = 2;
+    constexpr int maxBase = 36;
+    if (base < minBase || base > maxBase) {
         return std::nullopt;
     }
     TInt value{};
@@ -45,8 +49,6 @@ template <typename TInt>
     }
     return value;
 }
-
-inline constexpr int defaultRadix = 10;
 
 /**
  * @brief Provides utility functions for string manipulation and parsing.

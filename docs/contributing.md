@@ -19,7 +19,7 @@ We welcome and appreciate contributions to the `processAnalyzer` project! Whethe
 
 ## Coding Style
 
-*   We use `.clang-format` for C++ code formatting. Please ensure your code is formatted correctly before submitting a Pull Request.
+*   We use `.clang-format` (requiring `clang-format` 20 or newer) for C++ code formatting. Please ensure your code is formatted correctly before submitting a Pull Request.
 *   Follow best practices for C++ development, including clear naming conventions, robust error handling, and efficient algorithms.
 
 ## Development Setup
