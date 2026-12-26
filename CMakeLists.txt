@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 
-cmake_minimum_required(VERSION 3.17)
+cmake_minimum_required(VERSION 3.21)
 project(processAnalyzer VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -54,7 +54,8 @@ add_library(processAnalyzerLib STATIC
     src/utils/types.cpp
 )
 # Add include directory correctly to the library target
-target_include_directories(processAnalyzerLib PUBLIC ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(processAnalyzerLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_compile_features(processAnalyzerLib PUBLIC cxx_std_23)
 
 # Apply coverage options to the library
 if(ENABLE_COVERAGE AND (CMAKE_COMPILER_ID MATCHES "GNU|Clang"))
@@ -69,13 +70,16 @@ add_library(processAnalyzerCliLib STATIC
     src/cli/output.cpp
     src/cli/summary.cpp
 )
-target_include_directories(processAnalyzerCliLib PUBLIC ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib)
 
 
 add_executable(processAnalyzer src/main.cpp)
-target_include_directories(processAnalyzer PUBLIC ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
+
+include(GNUInstallDirs)
+install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Enable testing
 include(FetchContent)
@@ -83,9 +87,9 @@ include(FetchContent)
 # Reuse an already fetched googletest source tree when available.
 # This keeps clean out-of-tree builds usable in offline environments.
 if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_GOOGLETEST OR FETCHCONTENT_SOURCE_DIR_GOOGLETEST STREQUAL "") AND
-   EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
+   EXISTS "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
     set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST
-        "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src"
+        "${PROJECT_SOURCE_DIR}/build/_deps/googletest-src"
         CACHE PATH "Path to pre-fetched googletest sources" FORCE)
 endif()
 
@@ -100,6 +104,9 @@ set(CMAKE_CXX_CLANG_TIDY_BACKUP ${CMAKE_CXX_CLANG_TIDY})
 set(CMAKE_CXX_CLANG_TIDY "")
 set(CMAKE_WARN_DEPRECATED_BACKUP ${CMAKE_WARN_DEPRECATED})
 set(CMAKE_WARN_DEPRECATED OFF)
+
+# Prevent googletest from adding its own install rules
+set(INSTALL_GTEST OFF)
 
 # The following will download and add googletest to the project
 FetchContent_MakeAvailable(googletest)

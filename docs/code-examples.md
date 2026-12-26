@@ -280,7 +280,7 @@ int main() {
 
 **Example `CMakeLists.txt`:**
 ```cmake
-cmake_minimum_required(VERSION 3.17)
+cmake_minimum_required(VERSION 3.21)
 project(MyMonitor)
 
 set(CMAKE_CXX_STANDARD 23)

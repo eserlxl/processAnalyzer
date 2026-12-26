@@ -4,7 +4,7 @@
 
 [![Version](https://img.shields.io/badge/Version-1.0.0-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
-[![CMake](https://img.shields.io/badge/CMake-3.17%2B-blue.svg)](https://cmake.org/)
+[![CMake](https://img.shields.io/badge/CMake-3.21%2B-blue.svg)](https://cmake.org/)
 [![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey.svg)](https://www.linux.org/)
 [![License: GPL v3 or later](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 [![Maintenance](https://img.shields.io/badge/Maintained-Yes-green.svg)](https://github.com/eserlxl/processAnalyzer/pulse)
@@ -62,7 +62,7 @@ The project follows a standard CMake structure. For a detailed breakdown of the 
   - GCC 14 or newer
   - Clang 17 or newer (with `libc++`)
 - **Build Tools**:
-  - CMake 3.17 or newer
+  - CMake 3.21 or newer
   - Make or Ninja
 
 ---
@@ -130,7 +130,7 @@ int main() {
 
 **Example `CMakeLists.txt`:**
 ```cmake
-cmake_minimum_required(VERSION 3.17)
+cmake_minimum_required(VERSION 3.21)
 project(MyMonitor)
 
 set(CMAKE_CXX_STANDARD 23)

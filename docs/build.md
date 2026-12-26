@@ -8,7 +8,7 @@ To build and run `processAnalyzer`, ensure your system meets the following requi
 
 *   **Operating System**: Linux (relies on `/proc` filesystem).
 *   **Compiler**: A C++ compiler supporting C++23 with `std::generator` support (e.g., GCC 14+, Clang 17+ with libc++).
-*   **Build System**: CMake (version 3.17 or higher) and Make (or Ninja).
+*   **Build System**: CMake (version 3.21 or higher) and Make (or Ninja).
 *   **VCS**: `git` for cloning the repository.
 *   **Testing**: `gtest` and `gmock` are required for building and running the test suite. They are automatically fetched by CMake if not found.
 
@@ -34,7 +34,7 @@ Follow these steps to clone the repository and compile the project:
 
     You can use standard CMake commands with presets to configure and build the project:
     ```bash
-    # Configure using the Release preset (creates a 'build' directory if it doesn't exist)
+    # Configure using the default preset (creates a 'build' directory if it doesn't exist)
     cmake --preset default
     # Build the project
     cmake --build --preset default
