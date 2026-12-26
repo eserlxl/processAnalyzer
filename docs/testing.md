@@ -25,7 +25,7 @@ After building the project, you can run tests in two ways:
 
 ## Code Coverage
 
-With GCC or Clang and `gcovr` installed, configure a build directory with coverage enabled, build, run the tests, and generate the HTML report:
+Install `gcovr` and the reader for your compiler. GCC uses `gcov`. For Clang, install `llvm-cov` from the same major release. CMake tries `llvm-cov-<major>` then `llvm-cov` and passes `llvm-cov gcov` to `gcovr`. Without a match, CMake warns and leaves the default reader in place.
 
 ```bash
 cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON

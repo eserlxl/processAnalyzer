@@ -52,12 +52,13 @@ mockProc->buildProcess(300)
 
 #### High-Level `addProcess`
 
-For simpler cases, you can use the `addProcess(pid, options)` method. It takes an `AddProcessOptions` struct that allows you to specify various attributes.
+For simpler cases, use `addProcess(pid, options)`. Set `populateDefaultStat` to `true` to create the `stat` file that `getProcessDetails()` needs.
 
 **Example:**
 ```cpp
 MockProc::AddProcessOptions options;
 options.name = "my_app";
+options.populateDefaultStat = true;
 options.exePath = "/usr/bin/my_app";
 options.environVars = {{"USER", "test"}};
 mockProc->addProcess(205, options);

@@ -22,11 +22,13 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_options(processAnalyzerWarnings INTERFACE -Werror)
     endif()
 
-    find_program(CLANG_TIDY_EXE clang-tidy)
-    if(CLANG_TIDY_EXE)
-        set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};-p;${CMAKE_BINARY_DIR}")
-    else()
-        message(WARNING "clang-tidy not found. Static analysis will be skipped.")
+    if(NOT DEFINED CMAKE_CXX_CLANG_TIDY)
+        find_program(CLANG_TIDY_EXE clang-tidy)
+        if(CLANG_TIDY_EXE)
+            set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};-p;${CMAKE_BINARY_DIR}")
+        else()
+            message(WARNING "clang-tidy not found. Static analysis will be skipped.")
+        endif()
     endif()
 endif()
 
@@ -80,10 +82,25 @@ if(ENABLE_COVERAGE)
 
         find_program(GCOVR_COMMAND gcovr)
         if(GCOVR_COMMAND)
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                string(REGEX MATCH "^[0-9]+" CLANG_MAJOR "${CMAKE_CXX_COMPILER_VERSION}")
+                get_filename_component(CLANG_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+                find_program(LLVM_COV_COMMAND NAMES llvm-cov-${CLANG_MAJOR} llvm-cov HINTS "${CLANG_DIR}" NO_CACHE)
+                if(LLVM_COV_COMMAND)
+                    execute_process(COMMAND "${LLVM_COV_COMMAND}" --version OUTPUT_VARIABLE LLVM_COV_VERSION)
+                endif()
+                if(LLVM_COV_VERSION MATCHES "version ${CLANG_MAJOR}[.]")
+                    set(GCOVR_READER --gcov-executable "${LLVM_COV_COMMAND} gcov")
+                else()
+                    message(WARNING "llvm-cov ${CLANG_MAJOR} not found. gcovr may not read Clang coverage data.")
+                endif()
+            endif()
             add_custom_target(coverage
-                COMMAND ${GCOVR_COMMAND} --root ${CMAKE_SOURCE_DIR} -e '.*tests/.*' --html --html-details -o coverage.html
+                COMMAND ${GCOVR_COMMAND} ${GCOVR_READER} --root "${CMAKE_SOURCE_DIR}" -e ".*tests/.*"
+                        --html --html-details -o coverage.html
                 WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
                 COMMENT "Generating code coverage report..."
+                VERBATIM
             )
         else()
             message(WARNING "gcovr not found. Cannot generate coverage report.")
@@ -102,7 +119,7 @@ install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 include(CTest)
 if(BUILD_TESTING)
-    find_package(GTest 1.14 QUIET)
+    find_package(GTest 1.14 CONFIG QUIET)
     if(NOT TARGET GTest::gtest_main)
         include(FetchContent)
 
@@ -122,7 +139,7 @@ if(BUILD_TESTING)
         )
 
         # Temporarily disable clang-tidy and CMake deprecation warnings for third-party deps
-        set(CMAKE_CXX_CLANG_TIDY_BACKUP ${CMAKE_CXX_CLANG_TIDY})
+        set(CMAKE_CXX_CLANG_TIDY_BACKUP "${CMAKE_CXX_CLANG_TIDY}")
         set(CMAKE_CXX_CLANG_TIDY "")
         set(CMAKE_WARN_DEPRECATED_BACKUP ${CMAKE_WARN_DEPRECATED})
         set(CMAKE_WARN_DEPRECATED OFF)
@@ -135,7 +152,7 @@ if(BUILD_TESTING)
         FetchContent_MakeAvailable(googletest)
 
         # Restore configuration
-        set(CMAKE_CXX_CLANG_TIDY ${CMAKE_CXX_CLANG_TIDY_BACKUP})
+        set(CMAKE_CXX_CLANG_TIDY "${CMAKE_CXX_CLANG_TIDY_BACKUP}")
         set(CMAKE_WARN_DEPRECATED ${CMAKE_WARN_DEPRECATED_BACKUP})
     endif()
 

@@ -7,6 +7,16 @@
 ###############################################################################
 # GENERAL BUILD OUTPUT
 ###############################################################################
+# Generated test output; source files can share these names.
+*_test_*
+*_discovery_*
+!/src/**/*_test_*
+!/src/**/*_discovery_*
+!/include/**/*_test_*
+!/include/**/*_discovery_*
+!/tests/**/*_test_*
+!/tests/**/*_discovery_*
+
 build/
 **/build-*/
 **/build_*/
@@ -139,9 +149,6 @@ TestingTemporary/
 
 test_results/
 test_results_*/
-
-*_test_*
-*_discovery_*
 
 *.vglog
 valgrind-out.txt

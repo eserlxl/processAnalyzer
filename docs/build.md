@@ -10,7 +10,7 @@ To build and run `processAnalyzer`, ensure your system meets the following requi
 *   **Compiler**: GCC 14 or newer, or a Clang that supports C++23 with `libstdc++` 14 or newer (required for `std::generator`).
 *   **Build System**: CMake (version 3.21 or higher) and Ninja (used by the default preset) or Make.
 *   **VCS**: `git` for cloning the repository.
-*   **Testing**: GoogleTest (`gtest`, 1.14 or newer) is required for building and running the test suite. It is automatically fetched by CMake if not found, and can be disabled with `-DBUILD_TESTING=OFF`.
+*   **Testing** requires GoogleTest 1.14 or newer. If CMake cannot find a compatible installed package configuration, it reuses local GoogleTest sources or fetches 1.14.0. Skip the tests with `-DBUILD_TESTING=OFF`.
 
 ### Dependency Installation (Debian-based Systems)
 
@@ -38,6 +38,8 @@ Follow these steps to clone the repository and compile the project:
     cmake --build --preset default
     ```
     The executable will be located at `build/processAnalyzer`.
+
+    The top-level build runs `clang-tidy` when available. To switch it off, configure with `cmake --preset default -DCMAKE_CXX_CLANG_TIDY=`. To restore automatic detection, run `cmake --preset default -U CMAKE_CXX_CLANG_TIDY`.
 
     On systems whose default `c++` compiler is older than GCC 14, select `g++-14` explicitly when configuring:
     ```bash

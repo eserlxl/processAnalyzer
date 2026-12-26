@@ -43,6 +43,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake --install` installs only the executable.
 - The license changed from GPL-3.0-only to GPL-3.0-or-later.
 
+### Removed
+
+- `--config-file` and `ParsedArguments::configFilePath`. The CLI never read the file.
+- `cpu` and `mem-perc` for `--columns` and `--sort-by`, plus the `mem` sort alias.
+- `utils.h` and CamelCase header names. Use `utils/core.h` and lowercase paths such as `analyzer/process_model.h`.
+- `ProcessSignal` and `setProcessNiceness()`. Use integer signal numbers and `setProcessPriority()`.
+- Static `sendSignal()`, `setProcessCpuAffinity()`, and `getSystemBootTimeUnix(path)`. Call them on an instance, as in `ProcessAnalyzer(path).getSystemBootTimeUnix()`.
+- `cpuUsage` and `memoryPercentage` in `ProcessInfo` and `ProcessSortField`, and the corresponding limits in `ProcessFilter`.
+- `name` in `ProcessCpuUsage` and `ProcessDiskIoUsage`. Disk rate fields now end in `PerSec` instead of `PerSecond`.
+- `SocketType::UNIX` became `SocketType::unixSocket`. `OpenFileType` values now start with a lowercase letter.
+- The file helpers `readLines()`, `writeBinaryFile()`, `appendToBinaryFile()`, `writeTextFileAtomic()`, and `writeBinaryFileAtomic()`.
+- `utils::tryParse()` and `utils::default_radix`. For integers, use `utils::parseInteger()` and `utils::defaultRadix`.
+
 ### Fixed
 
 - `list`, `name`, `user`, and `top` apply `--pid` together with the other filters.

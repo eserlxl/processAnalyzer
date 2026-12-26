@@ -18,8 +18,7 @@ Checks: |
   -readability-simplify-boolean-expr,
   -readability-implicit-bool-conversion,
   portability-*,
-  -portability-avoid-pragma-once,
-  hicpp-use-auto
+  -portability-avoid-pragma-once
 
 WarningsAsErrors: ''
 HeaderFilterRegex: '(^|/)(include|src)/(analyzer|cli|utils)/'
