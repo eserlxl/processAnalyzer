@@ -4,20 +4,26 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/network_model.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <filesystem>
+#include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
+#include <sys/inotify.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // Test suite for ProcessAnalyzer::getNetworkConnections. The analyzer collects
 // the socket inodes referenced by a process's open fds, then matches them
-// against the inode column of /proc/net/{tcp,tcp6,udp,udp6}.
+// against the inode column of /proc/<pid>/net/{tcp,tcp6,udp,udp6}.
 class GetNetworkConnectionsTest : public ::testing::Test {
 protected:
     ProcessAnalyzer analyzer;
@@ -36,7 +42,6 @@ protected:
         mockProc = std::make_unique<MockProc>("mock_proc_net_conn_test");
         originalProcPath = analyzer.getProcPath();
         analyzer.setProcPath(mockProc->getPath());
-        mockProc->createDirectoryAt("net");
 
         // A process owning a socket fd whose inode (12345) appears in net/tcp.
         mockProc->buildProcess(kMatchingPid).withName("netproc").withParent(1)
@@ -45,12 +50,13 @@ protected:
         mockProc->buildProcess(kNonMatchingPid).withName("lonely").withParent(1)
             .withFd(kSocketFd, "socket:[99999]").create();
 
-        // /proc/net/tcp: a header line followed by one ESTABLISHED connection
+        // A header line followed by one ESTABLISHED connection
         // (local 127.0.0.1:8080, remote 127.0.0.1:80) owned by inode 12345.
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 0100007F:1F90 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createFileAt("net/tcp", tcpContent);
+        mockProc->createSocketTable(kMatchingPid, "tcp", tcpContent);
+        mockProc->createSocketTable(kNonMatchingPid, "tcp", tcpContent);
     }
 
     void TearDown() override {
@@ -89,15 +95,14 @@ TEST(GetNetworkConnectionsUdp, ParsesMatchingUdpConnection) {
     MockProc mockProc("mock_proc_net_conn_udp_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
 
-    mockProc.createDirectoryAt("net");
     mockProc.buildProcess(kUdpPid).withName("udpproc").withParent(1)
         .withFd(kUdpSocketFd, "socket:[55555]").create();
 
-    // /proc/net/udp: one entry on port 5353 (0x14E9) owned by inode 55555.
+    // One entry on port 5353 (0x14E9) owned by inode 55555.
     const std::string udpContent =
         "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
         "   0: 00000000:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 55555 2 0000000000000000\n";
-    mockProc.createFileAt("net/udp", udpContent);
+    mockProc.createSocketTable(kUdpPid, "udp", udpContent);
 
     auto result = analyzer.getNetworkConnections(kUdpPid);
     ASSERT_TRUE(result.has_value());
@@ -116,16 +121,15 @@ TEST(GetNetworkConnectionsTcp6, ParsesTcp6Connection) {
     MockProc mockProc("mock_proc_net_conn_tcp6_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
 
-    mockProc.createDirectoryAt("net");
     mockProc.buildProcess(kTcp6Pid).withName("tcp6proc").withParent(1)
         .withFd(kTcp6SocketFd, "socket:[88888]").create();
 
-    // /proc/net/tcp6: ::1:9000 in LISTEN state, inode 88888.
+    // ::1:9000 in LISTEN state, inode 88888.
     // IPv6 ::1 encodes as 00000000000000000000000001000000 (4 LE uint32 words).
     const std::string tcp6Content =
         "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
         "   0: 00000000000000000000000001000000:2328 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 88888 1 0000000000000000 100 0 0 10 0\n";
-    mockProc.createFileAt("net/tcp6", tcp6Content);
+    mockProc.createSocketTable(kTcp6Pid, "tcp6", tcp6Content);
 
     auto result = analyzer.getNetworkConnections(kTcp6Pid);
     ASSERT_TRUE(result.has_value());
@@ -145,14 +149,13 @@ protected:
     ProcessAnalyzer analyzer{mockProc.getPath()};
 
     void SetUp() override {
-        mockProc.createDirectoryAt("net");
         mockProc.buildProcess(pid).withName("netproc").withParent(1)
             .withFd(socketFd, "socket:[1000]").create();
     }
 };
 
 TEST_F(SocketTableTest, IgnoresInodeMatchInUidField) {
-    mockProc.createFileAt("net/tcp", std::string(header) +
+    mockProc.createSocketTable(pid, "tcp", std::string(header) +
         "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345\n");
 
     const auto result = analyzer.getNetworkConnections(pid);
@@ -174,7 +177,7 @@ TEST_F(SocketTableTest, DropsBrokenRowsAndKeepsValidRow) {
 
     for (const auto* brokenRow : brokenRows) {
         SCOPED_TRACE(brokenRow);
-        mockProc.createFileAt("net/tcp", (std::string(header) + brokenRow).append(validRow));
+        mockProc.createSocketTable(pid, "tcp", (std::string(header) + brokenRow).append(validRow));
 
         const auto result = analyzer.getNetworkConnections(pid);
         ASSERT_TRUE(result.has_value());
@@ -192,7 +195,7 @@ TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
                                                       : "20010DB81234567890ABCDEF01020304:01BB";
     constexpr const char* remoteEndpoint = littleEndian ? "0000000000000000FFFF0000010200C0:0050"
                                                        : "00000000000000000000FFFFC0000201:0050";
-    mockProc.createFileAt("net/tcp6", std::string(header) +
+    mockProc.createSocketTable(pid, "tcp6", std::string(header) +
         "   0: " + localEndpoint + " " + remoteEndpoint +
         " 01 00000000:00000000 00:00000000 00000000 500 0 1000\n");
 
@@ -207,9 +210,10 @@ TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
 TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
     constexpr const char* peer = std::endian::native == std::endian::little ? "010200C0:0050"
                                                                          : "C0000201:0050";
-    mockProc.createFileAt("net/udp", std::string(header) +
+    mockProc.createFdDir(pid, {{socketFd + 1, "socket:[1001]"}});
+    mockProc.createSocketTable(pid, "udp", std::string(header) +
         "   0: 00000000:14E9 " + peer + " 01 00000000:00000000 00:00000000 00000000 500 0 1000\n"
-        "   1: 00000000:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 500 0 1000\n");
+        "   1: 00000000:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 500 0 1001\n");
 
     const auto result = analyzer.getNetworkConnections(pid);
     ASSERT_TRUE(result.has_value());
@@ -219,6 +223,130 @@ TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
     EXPECT_EQ(result->back().state, "UNCONN");
     EXPECT_EQ(result->back().remoteAddress, "*");
     EXPECT_EQ(result->back().remotePort, 0U);
+}
+
+class SocketNamespaceTest : public ::testing::Test {
+protected:
+    static constexpr int firstPid = 100;
+    static constexpr int secondPid = 200;
+    static constexpr int socketFd = 3;
+    static constexpr uint16_t httpsPort = 443;
+    static constexpr uint16_t httpPort = 80;
+
+    MockProc mockProc{"mock_proc_socket_namespace"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
+    ProcessFilter filter;
+
+    void SetUp() override {
+        mockProc.buildProcess(firstPid).withName("first")
+            .withFd(socketFd, "socket:[1001]").withFd(socketFd + 1, "socket:[1001]").create();
+        mockProc.buildProcess(secondPid).withName("second").withFd(socketFd, "socket:[1002]").create();
+        mockProc.createSymlinkAt("net", "100/net");
+        mockProc.createSocketTable(firstPid, "tcp",
+            "header\n"
+            "0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1001\n"
+            "1: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n");
+        filter.networkConnectionFilter.emplace().localPort = httpsPort;
+    }
+};
+
+TEST_F(SocketNamespaceTest, UsesSeparateTablesWithDistinctOrMissingNamespaceLinks) {
+    mockProc.createSocketTable(secondPid, "tcp",
+        "header\n0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n");
+
+    for (const bool withLinks : {false, true}) {
+        SCOPED_TRACE(withLinks);
+        if (withLinks) {
+            mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
+            mockProc.createSymlinkAt("200/ns/net", "net:[4026531841]");
+        }
+        for (const auto& [pid, port] : {std::pair{firstPid, httpsPort}, std::pair{secondPid, httpPort}}) {
+            const auto result = analyzer.getNetworkConnections(pid);
+            ASSERT_TRUE(result.has_value());
+            ASSERT_EQ(result->size(), 1U);
+            EXPECT_EQ(result->front().localPort, port);
+        }
+
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches.has_value());
+        ASSERT_EQ(matches->size(), 1U);
+        EXPECT_EQ(matches->front().pid, firstPid);
+    }
+}
+
+TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
+    constexpr int noSocketPid = 300;
+    mockProc.buildProcess(noSocketPid).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+    mockProc.createSymlinkAt("300/net", "../100/net");
+    mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
+    mockProc.createSocketTable(firstPid, "tcp6", "");
+    mockProc.createSocketTable(firstPid, "udp6", "");
+
+    const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    if (notifications.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    std::multiset<int> watches;
+    for (const auto* protocol : {"tcp", "tcp6", "udp", "udp6"}) {
+        const auto path = fs::path("100/net") / protocol;
+        mockProc.createSymlinkAt(fs::path("200/net") / protocol, "../.." / path);
+        // Close events keep consecutive opens from being coalesced.
+        const int watch = ::inotify_add_watch(notifications.get(), (analyzer.getProcPath() / path).c_str(),
+                                              IN_OPEN | IN_CLOSE_NOWRITE);
+        ASSERT_GE(watch, 0);
+        watches.insert(watch);
+    }
+
+    const auto expectOneOpenPerTable = [&] {
+        std::multiset<int> opens;
+        while (true) {
+            inotify_event event{};
+            const auto size = ::read(notifications.get(), &event, sizeof(event));
+            if (size < 0 && errno == EAGAIN) break;
+            ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+            if ((event.mask & IN_OPEN) != 0U) opens.insert(event.wd);
+        }
+        EXPECT_EQ(opens, watches);
+    };
+
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    EXPECT_EQ(matches->size(), 2U);
+    expectOneOpenPerTable();
+
+    // A failed UDP lookup must not force the next process to read TCP again.
+    constexpr int partialPid = 99;
+    mockProc.buildProcess(partialPid).withName("partial").withFd(socketFd, "socket:[1001]").create();
+    mockProc.createSymlinkAt("99/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("99/net/tcp", "../../100/net/tcp");
+    mockProc.createSymlinkAt("99/net/tcp6", "../../100/net/tcp6");
+    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "99/net/udp"));
+    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 2);
+    expectOneOpenPerTable();
+}
+
+TEST_F(SocketNamespaceTest, UnreadableTableFailsLookupAndSkipsProcess) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
+    mockProc.createSocketTable(firstPid, "tcp6", "");
+    mockProc.createSymlinkAt("200/net/tcp", "../../100/net/tcp");
+    const ScopedPermissionsGuard locked(analyzer.getProcPath() / "100/net/tcp6", fs::perms::none);
+
+    const auto result = analyzer.getNetworkConnections(firstPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().pid, secondPid);
+}
+
+TEST_F(SocketNamespaceTest, SkipsMissingIpv6TablesButRequiresUdp) {
+    const auto result = analyzer.getNetworkConnections(firstPid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 1U);
+    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "100/net/udp"));
+    const auto missing = analyzer.getNetworkConnections(firstPid);
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_EQ(missing.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 }
 
 TEST(NetworkDescriptorAccessTest, LockedFdFolderReturnsPermissionDenied) {
@@ -275,9 +403,7 @@ TEST(NetworkDescriptorAccessTest, NetworkFilterSkipsProcessWithLockedFdFolder) {
 
     mockProc.buildProcess(kMatchPid).withName("match").withParent(1)
         .withFd(kSocketFd, "socket:[12345]").create();
-    mockProc.createDirectoryAt("net");
-    mockProc.createFileAt(
-        "net/tcp",
+    mockProc.createSocketTable(kMatchPid, "tcp",
         "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
         "   0: 0100007F:1F90 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n");
 

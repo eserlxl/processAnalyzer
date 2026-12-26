@@ -38,7 +38,7 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getProcessResourceLimits(pid)`: Gets the `rlimit` resource limits (e.g., max open files, stack size).
 -   `getProcessCgroupInfo(pid)`: Retrieves cgroup membership information, critical for containerized environments.
 -   `getProcessOpenFileDetails(pid)`: Lists the open file descriptors of a process with the text of their links. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) is that of the open file itself, so a deleted file is still a `file`. Returns `analyzerPermissionDenied` or `analyzerProcessNotFound` when the descriptors cannot be read; a descriptor closed during the call is left out.
--   `getNetworkConnections(pid)`: Shows the TCP and UDP connections of a process over IPv4 and IPv6. Returns the same errors as `getProcessOpenFileDetails(pid)`. The network filters of `queryProcesses` and `streamQueryProcesses` skip processes whose connections cannot be read.
+-   `getNetworkConnections(pid)` matches the process's socket descriptors against the tables in its own network namespace under `/proc/<pid>/net`. It returns each socket once, in table order (TCP, TCP6, UDP, UDP6) and row order within each table. A process with no sockets returns an empty list without reading the tables. Missing IPv6 tables are skipped. Other table read errors are returned to the caller. Descriptor access errors are the same as for `getProcessOpenFileDetails(pid)`.
 
 ### Process Performance Metrics
 -   `getProcessCpuUsage(pid, duration)`: Snapshots `/proc/<pid>/stat` and `/proc/stat` before and after the given `std::chrono::milliseconds` sleep; returns `ProcessCpuUsage{pid, cpuPercentage}` — process ticks delta divided by system total ticks delta.
@@ -82,6 +82,8 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 `ProcessFilter::nameContains` matches a case-sensitive substring.
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID or an absent process yields an empty result.
+
+With `networkConnectionFilter`, both methods read the socket tables once per network namespace for that query. If the `/proc/<pid>/ns/net` link cannot be read, the tables are kept separately for that PID. Processes whose connections cannot be read are skipped.
 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 

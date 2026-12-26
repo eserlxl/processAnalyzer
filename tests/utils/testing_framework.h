@@ -43,6 +43,7 @@ public:
     void createStatus(int pid, const std::map<std::string, std::string>& data);
     void createEnviron(int pid, const std::map<std::string, std::string>& envVars);
     void createFdDir(int pid, const std::vector<std::pair<int, std::string>>& fds);
+    void createSocketTable(int pid, const std::string& protocol, const std::string& content);
 
 
     // Iteration 8

@@ -301,7 +301,16 @@ void MockProc::createFdDir(int pid, const std::vector<std::pair<int, std::string
     createDirectoryAt(fdRelPath);
     for (const auto& fdPair : fds) {
         createSymlinkAt(fdRelPath / std::to_string(fdPair.first), fdPair.second);
+        // IPv4 tables exist even when the process has no sockets of that protocol.
+        if (fdPair.second.starts_with("socket:[") && !fs::exists(root / std::to_string(pid) / "net")) {
+            createSocketTable(pid, "tcp", "");
+            createSocketTable(pid, "udp", "");
+        }
     }
+}
+
+void MockProc::createSocketTable(int pid, const std::string& protocol, const std::string& content) {
+    createProcFile(pid, "net/" + protocol, content);
 }
 
 void MockProc::createComm(int pid, const std::string& commName) {

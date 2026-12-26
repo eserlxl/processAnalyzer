@@ -9,6 +9,10 @@
 
 namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
+struct SocketTableCache;
+
+[[nodiscard]] bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, SocketTableCache& sockets);
+
 // Returns true if pInfo passes every ProcessFilter condition that does not
 // require a network-connection lookup (i.e. everything except networkConnectionFilter).
 [[nodiscard]] bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo);

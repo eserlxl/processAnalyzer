@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "analyzer/network_model.h"
 #include "utils/scoped_fd.h"
 #include "utils/types.h"
 #include <chrono>
@@ -37,6 +38,19 @@ struct ProcessRecordContext {
     std::unordered_map<uid_t, std::string> userNames;
 
     std::string userName(uid_t uid);
+};
+
+struct SocketTableCache {
+    struct Row {
+        size_t order;
+        NetworkConnection connection;
+    };
+    using Table = std::unordered_map<uint64_t, Row>;
+
+    const std::filesystem::path& procPath;
+    std::unordered_map<std::string, std::pair<size_t, Table>> tables{}; // NOLINT(readability-redundant-member-init) -- GCC asks for it beside a designated initializer
+
+    utils::Result<std::vector<NetworkConnection>> connections(pid_t pid);
 };
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/internal/filter_helpers.h"
+#include "analyzer/internal/helpers.h"
 #include <algorithm>
 #include <regex>
 #include <optional>
@@ -29,6 +30,13 @@ bool applyRangeFilter(const std::optional<T>& minVal,
 } // anonymous namespace
 
 namespace Internal {
+
+bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, SocketTableCache& sockets) {
+    if (!passesStaticFilters(filter, pInfo)) return false;
+    if (!filter.networkConnectionFilter) return true;
+    const auto connections = sockets.connections(pInfo.pid);
+    return connections && passesNetworkFilter(*filter.networkConnectionFilter, *connections);
+}
 
 bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) {
     if (filter.pidFilter && pInfo.pid != *filter.pidFilter) return false;

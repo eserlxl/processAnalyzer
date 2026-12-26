@@ -7,6 +7,7 @@
 #include "utils/file.h"
 #include "utils/string.h"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <chrono>
@@ -15,14 +16,12 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
-
-constexpr int decimalBase = 10;
 
 namespace {
     constexpr int hexBase = 16;
@@ -73,14 +72,10 @@ namespace {
         }
     }
 
-    std::vector<NetworkConnection> parseNetFile(const std::filesystem::path& filePath, std::string_view protocolName, const std::set<uint64_t>& interestingInodes) {
-        std::vector<NetworkConnection> connections;
-        auto content = utils::readTextFile(filePath);
-        if (!content) return connections;
-
-        std::stringstream ss(*content);
+    void parseNetFile(std::string content, std::string_view protocolName, Internal::SocketTableCache::Table& table) {
+        std::istringstream ss(std::move(content));
         std::string line;
-        if (!std::getline(ss, line)) return connections;
+        if (!std::getline(ss, line)) return;
 
         const bool isUdp = protocolName.starts_with("UDP");
         const bool isIpv6 = protocolName.ends_with('6');
@@ -92,7 +87,7 @@ namespace {
             if (fields.size() <= inodeField) continue;
 
             const auto inode = utils::parseInteger<uint64_t>(fields[inodeField]);
-            if (!inode || !interestingInodes.contains(*inode)) continue;
+            if (!inode) continue;
 
             auto local = parseIpPort(fields[1], isIpv6);
             auto remote = parseIpPort(fields[2], isIpv6);
@@ -110,55 +105,85 @@ namespace {
             conn.inode = *inode;
             conn.addressFamily = isIpv6 ? AddressFamily::iPv6 : AddressFamily::iPv4;
             conn.socketType = isUdp ? SocketType::udp : SocketType::tcp;
-            connections.push_back(std::move(conn));
+            table.try_emplace(*inode, table.size(), std::move(conn));
         }
-        return connections;
+    }
+
+    utils::Result<std::unordered_set<uint64_t>> socketInodes(const Internal::ProcessDirectory& directory,
+                                                            std::filesystem::directory_iterator it) {
+        constexpr std::string_view prefix = "socket:[";
+        std::unordered_set<uint64_t> inodes;
+        std::error_code ec;
+        for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
+            const auto name = it->path().filename().string();
+            if (!utils::parseInteger<int>(name)) continue;
+            const auto target = directory.readLink(("fd/" + name).c_str());
+            if (!target) {
+                // A descriptor may have closed since the directory was listed.
+                if (target.error() == std::errc::no_such_file_or_directory) continue;
+                ec = target.error();
+                break;
+            }
+            std::string_view link = *target;
+            if (!link.starts_with(prefix) || !link.ends_with(']')) continue;
+            link.remove_prefix(prefix.size());
+            link.remove_suffix(1);
+            if (auto inode = utils::parseInteger<uint64_t>(link)) inodes.insert(*inode);
+        }
+        if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+        return inodes;
     }
 }
 
-utils::Result<std::vector<NetworkConnection>> ProcessAnalyzer::getNetworkConnections(int pid) const {
-    auto fdsResult = getProcessOpenFileDetails(pid);
-    if (!fdsResult) {
-        return std::unexpected(fdsResult.error());
-    }
+utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connections(pid_t pid) {
+    const auto pidName = std::to_string(pid);
+    std::error_code ec;
+    std::filesystem::directory_iterator fds(procPath / pidName / "fd", ec);
+    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
 
-    std::set<uint64_t> socketInodes;
-    constexpr int socketInodePrefixLen = 8; // "socket:["
-    constexpr int socketInodeSuffixLen = 1; // "]"
+    const auto directory = ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+    const auto inodes = socketInodes(*directory, std::move(fds));
+    if (!inodes) return std::unexpected(inodes.error());
+    if (inodes->empty()) return std::vector<NetworkConnection>{};
 
-    for (const auto& fdInfo : *fdsResult) {
-        if (fdInfo.type == OpenFileType::socket) {
-            if (fdInfo.path.starts_with("socket:[") && fdInfo.path.back() == ']' &&
-                fdInfo.path.length() > (socketInodePrefixLen + socketInodeSuffixLen))
-            {
-                std::string_view inodeView(fdInfo.path.data() + socketInodePrefixLen, fdInfo.path.length() - socketInodePrefixLen - socketInodeSuffixLen);
-                if (auto parsedInode = utils::parseInteger<uint64_t>(inodeView, decimalBase)) {
-                    socketInodes.insert(*parsedInode);
-                }
+    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    const auto net = directory->readLink("ns/net");
+    if (!net && net.error() == std::errc::no_such_process) return std::unexpected(notFound);
+
+    constexpr auto files = std::to_array<std::pair<const char*, std::string_view>>({
+        {"net/tcp", "TCP"}, {"net/tcp6", "TCP6"}, {"net/udp", "UDP"}, {"net/udp6", "UDP6"},
+    });
+    // If a process exits mid-read, another PID in the namespace can supply the remaining tables.
+    auto& [nextFile, table] = tables[net ? *net : pidName];
+    for (; nextFile < files.size(); ++nextFile) {
+        const auto& [path, protocol] = files[nextFile];
+        auto content = directory->readFile(path);
+        if (!content) {
+            const bool missing = content.error() == std::errc::no_such_file_or_directory;
+            // The tables of a process that ended are missing too, and that must not pass for a system without IPv6.
+            if (content.error() == std::errc::no_such_process || (missing && net && !directory->readLink("ns/net"))) {
+                return std::unexpected(notFound);
             }
+            if (missing && protocol.ends_with('6')) continue;
+            return std::unexpected(content.error());
         }
+        parseNetFile(std::move(*content), protocol, table);
     }
 
-    if (socketInodes.empty()) {
-        return std::vector<NetworkConnection>{};
+    std::vector<const Row*> matches;
+    for (const auto inode : *inodes) {
+        if (const auto row = table.find(inode); row != table.end()) matches.push_back(&row->second);
     }
+    std::ranges::sort(matches, {}, &Row::order);
+    std::vector<NetworkConnection> result;
+    result.reserve(matches.size());
+    for (const auto* row : matches) result.push_back(row->connection);
+    return result;
+}
 
-    std::vector<NetworkConnection> connections;
-    std::filesystem::path netPath = procPath / "net";
-
-    auto processConnection = [&](const std::filesystem::path& path, std::string_view protoName) {
-        auto parsedConnections = parseNetFile(path, protoName, socketInodes);
-        for(const auto& conn : parsedConnections) {
-            connections.push_back(conn);
-        }
-    };
-
-    processConnection(netPath / "tcp", "TCP");
-    processConnection(netPath / "tcp6", "TCP6");
-    processConnection(netPath / "udp", "UDP");
-    processConnection(netPath / "udp6", "UDP6");
-
-    return connections;
+utils::Result<std::vector<NetworkConnection>> ProcessAnalyzer::getNetworkConnections(int pid) const {
+    return Internal::SocketTableCache{.procPath = procPath}.connections(pid);
 }
 
 utils::Result<std::vector<NetworkInterfaceStats>> ProcessAnalyzer::getNetworkInterfaceStats() const {

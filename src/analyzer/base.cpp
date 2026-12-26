@@ -194,22 +194,12 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     auto pids = getPids();
     if (!pids) co_return;
     auto context = makeProcessRecordContext();
+    Internal::SocketTableCache sockets{.procPath = procPath};
     for (int pid : *pids) {
         auto detailsResult = readProcessDetails(pid, context);
-        if (!detailsResult) continue;
-        const ProcessInfo& pInfo = detailsResult.value();
-
-        if (!Internal::passesStaticFilters(filter, pInfo)) continue;
-
-        if (filter.networkConnectionFilter) {
-            auto connectionsResult = getNetworkConnections(pid);
-            if (!connectionsResult ||
-                !Internal::passesNetworkFilter(*filter.networkConnectionFilter, *connectionsResult)) {
-                continue;
-            }
+        if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
+            co_yield *detailsResult;
         }
-
-        co_yield pInfo;
     }
 }
 

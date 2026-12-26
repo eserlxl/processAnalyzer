@@ -32,25 +32,15 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         return {std::unexpected(pidsResult.error())};
     }
     auto context = makeProcessRecordContext();
+    Internal::SocketTableCache sockets{.procPath = procPath};
 
     std::vector<ProcessInfo> filteredProcesses;
 
     for (int pid : pidsResult.value()) {
         auto detailsResult = readProcessDetails(pid, context);
-        if (!detailsResult) continue;
-        const ProcessInfo& pInfo = detailsResult.value();
-
-        if (!Internal::passesStaticFilters(filter, pInfo)) continue;
-
-        if (filter.networkConnectionFilter) {
-            auto connectionsResult = getNetworkConnections(pid);
-            if (!connectionsResult ||
-                !Internal::passesNetworkFilter(*filter.networkConnectionFilter, *connectionsResult)) {
-                continue;
-            }
+        if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
+            filteredProcesses.push_back(std::move(*detailsResult));
         }
-
-        filteredProcesses.push_back(std::move(*detailsResult));
     }
 
     // compareLess implements the strict ordering for the selected field. For

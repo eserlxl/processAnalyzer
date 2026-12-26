@@ -445,7 +445,7 @@ TEST_F(QueryExecPathFilterTest, FilterByExecPathNoMatchReturnsEmpty) {
 }
 
 // Exercises the networkConnectionFilter path in queryProcesses: only the
-// process whose socket inode appears in /proc/net/tcp with a matching port
+// process whose socket inode appears in its net/tcp with a matching port
 // should survive the filter.
 class QueryNetworkFilterTest : public ::testing::Test {
 protected:
@@ -470,12 +470,11 @@ protected:
             .withFd(kSocketFd, "socket:[12345]").create();
         mockProc->buildProcess(kSilentPid).withName("silent").withParent(1).create();
 
-        mockProc->createDirectoryAt("net");
         // net/tcp: one LISTEN entry on port 8080 owned by inode 12345
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createFileAt("net/tcp", tcpContent);
+        mockProc->createSocketTable(kNetPid, "tcp", tcpContent);
     }
 
     void TearDown() override {
@@ -968,13 +967,13 @@ protected:
         mockProc->buildProcess(kEstabPid).withName("connected").withParent(1)
             .withFd(kSocketFdRemote, "socket:[22002]").create();
 
-        mockProc->createDirectoryAt("net");
         // net/tcp: LISTEN (inode 22001) + ESTABLISHED to 10.2.3.4:443 (inode 22002).
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 22001 1 0000000000000000 100 0 0 10 0\n"
             "   1: 00000000:1F90 0403020A:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 22002 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createFileAt("net/tcp", tcpContent);
+        mockProc->createSocketTable(kListenPid, "tcp", tcpContent);
+        mockProc->createSocketTable(kEstabPid, "tcp", tcpContent);
     }
 
     void TearDown() override {

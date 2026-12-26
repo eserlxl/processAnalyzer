@@ -132,9 +132,8 @@ TEST_F(StreamQueryProcessesTest, FilterWithSortReturnsOnlyMatching) {
     EXPECT_EQ(names[1], "charlie_proc");
 }
 
-// Exercises the networkConnectionFilter branch inside streamQueryProcesses'
-// filter-only (no-sort) path in base.cpp:214-225. Uses a real TCP entry via
-// MockProc so that getNetworkConnections returns a match for one process only.
+// The network filter of streamQueryProcesses without a sort order. The socket
+// table has an entry for one of the two processes only.
 class StreamQueryNetworkFilterTest : public ::testing::Test {
 protected:
     ProcessAnalyzer analyzer;
@@ -152,7 +151,6 @@ protected:
         mockProc = std::make_unique<MockProc>("mock_proc_stream_net_filter_test");
         originalProcPath = analyzer.getProcPath();
         analyzer.setProcPath(mockProc->getPath());
-        mockProc->createDirectoryAt("net");
 
         // kNetPid owns a socket whose inode (77001) appears in net/tcp on port 8080.
         mockProc->buildProcess(kNetPid).withName("netproc").withParent(1)
@@ -163,7 +161,7 @@ protected:
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 77001 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createFileAt("net/tcp", tcpContent);
+        mockProc->createSocketTable(kNetPid, "tcp", tcpContent);
     }
 
     void TearDown() override {

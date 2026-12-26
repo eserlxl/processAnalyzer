@@ -31,9 +31,7 @@ utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath,
     } while (fd < 0 && errno == EINTR);
     if (fd < 0) {
         const std::error_code ec(errno, std::generic_category());
-        constexpr auto missing = utils::UtilsError::analyzerProcessNotFound;
-        if (ec == std::errc::no_such_process) return std::unexpected(utils::make_error_code(missing));
-        return std::unexpected(directoryError(ec, missing));
+        return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
     }
     return utils::Result<ProcessDirectory>{std::in_place, fd};
 }
@@ -64,7 +62,7 @@ std::string ProcessRecordContext::userName(uid_t uid) {
 }
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError) {
-    if (ec == std::errc::no_such_file_or_directory) {
+    if (ec == std::errc::no_such_file_or_directory || ec == std::errc::no_such_process) {
         return utils::make_error_code(missingError);
     }
     // A proc filesystem mounted with hidepid=1 answers EPERM.
