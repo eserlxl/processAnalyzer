@@ -183,6 +183,24 @@ TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
     EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
 }
 
+TEST_F(GetSystemDiskUsageTest, UnnamedTmpfsHidesOlderMountAndCarriageReturnStaysInPath) {
+    const auto root = mockProc->getPath();
+    mockProc->createDirectoryAt("disk\rname");
+    const auto path = root + "/disk\rname";
+    mockProc->createFileAt("mounts",
+        "/dev/sda1 " + root + " ext4 rw 0 0\n"
+        " " + root + " tmpfs rw 0 0\n"
+        " " + path + " fuse.my\\040type rw 0 0\n"
+        "cut " + path + " tmpfs");
+
+    const auto mounts = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(mounts.has_value());
+    ASSERT_EQ(mounts->size(), 1U);
+    EXPECT_TRUE(mounts->front().device.empty());
+    EXPECT_EQ(mounts->front().mountPoint, path);
+    EXPECT_EQ(mounts->front().filesystemType, "fuse.my type");
+}
+
 TEST_F(GetSystemDiskUsageTest, MissingMountsReturnsError) {
     auto result = analyzer.getSystemDiskUsage();
     EXPECT_FALSE(result.has_value());

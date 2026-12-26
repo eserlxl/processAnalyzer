@@ -27,6 +27,11 @@ ProcessAnalyzer analyzer;
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
 ### Core Process Information
+
+Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
+
+`ProcessInfo::cmdline` drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. Command line filters use this same text.
+
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
 -   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority. A thread ID that differs from the process ID gives `analyzerProcessNotFound`.
 -   `utils::Result<std::vector<ProcessInfo>> snapshot() const` collects the PID list, then reads each process in ascending PID order.
@@ -80,11 +85,13 @@ The three calls that change a process may require elevated privileges. They take
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
 -   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.
 -   `utils::Result<SystemLoadAverage> getSystemLoadAverage() const` reads the load averages over 1, 5 and 15 minutes.
--   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` returns usage statistics for mounted filesystems listed in `/proc/mounts`, decoding octal escape sequences (such as `\040`, `\011`, `\012`, and `\134`) in device names and mount points. When multiple entries share a mount point, only the last entry is kept (if that last entry has an excluded type, the path is omitted). It excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`) are included when `statvfs()` succeeds and reports nonzero capacity. Entries where `statvfs()` fails or reports zero total size are skipped. Note that an unresponsive or dead network mount can still block `statvfs()`, as `df` does.
+-   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` returns usage statistics for mounted filesystems listed in `/proc/mounts`. It accepts an empty device name and decodes octal escapes in the device name, mount point and filesystem type. When multiple entries share a mount point, only the last entry is kept (if that last entry has an excluded type, the path is omitted). It excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`) are included when `statvfs()` succeeds and reports nonzero capacity. Entries where `statvfs()` fails or reports zero total size are skipped. Note that an unresponsive or dead network mount can still block `statvfs()`, as `df` does.
 -   `utils::Result<std::vector<DiskIoDeviceStats>> getSystemDiskIoStats() const` reads `/proc/diskstats` for each block device. Read and write counts accumulate from device creation until reset. `ioInProgress` counts operations currently in progress.
 -   `utils::Result<std::vector<NetworkInterfaceStats>> getNetworkInterfaceStats() const` reads per-interface counters from `/proc/net/dev` and returns any file read error. The counters accumulate from interface creation until reset.
 -   `utils::Result<SystemActivityStats> getSystemActivityStats() const` reads interrupts, context switches and the number of processes and threads created since boot.
 -   `utils::Result<SystemCpuStats> getSystemCpuStats() const` reads aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) from the first `cpu` line in `/proc/stat`.
+
+Disk and network interface statistics use decimal counters regardless of the global locale. A malformed data row in `/proc/diskstats` or `/proc/net/dev` makes the corresponding call return `analyzerParsingError` for the whole table.
 
 ### System Performance Metrics
 Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out.

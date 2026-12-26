@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sstream>
@@ -22,6 +23,8 @@
 #include <sys/statvfs.h>
 #include <set>
 #include <utility>
+
+using Internal::parseField;
 
 // Anonymous namespace for helper functions
 namespace {
@@ -45,20 +48,6 @@ double computeCpuPercentage(const SystemCpuStats& before, const SystemCpuStats& 
     }
     constexpr double percentScale = 100.0;
     return static_cast<double>(busyDelta) / static_cast<double>(busyDelta + idleDelta) * percentScale;
-}
-
-// Stores the number that fills the whole field; anything else is refused.
-template <typename T>
-bool parseField(std::string_view field, T& out) {
-    const auto value = utils::parseInteger<T>(field);
-    if (value) out = *value;
-    return value.has_value();
-}
-
-bool parseField(std::string_view field, double& out) {
-    const auto value = utils::toDouble(field);
-    if (value) out = *value;
-    return value.has_value();
 }
 
 // Reads the times of a "cpu" or "cpuN" line. Old kernels do not have the two guest times.
@@ -311,21 +300,21 @@ utils::Result<std::vector<DiskIoDeviceStats>> ProcessAnalyzer::getSystemDiskIoSt
         return std::unexpected(content.error());
     }
     std::vector<DiskIoDeviceStats> result;
-    std::istringstream iss{*content};
-    std::string line;
-    while (std::getline(iss, line)) {
-        if (line.empty()) continue;
-        std::istringstream ls(line);
-        int major = 0;
-        int minor = 0;
-        DiskIoDeviceStats dev{};
-        if (!(ls >> major >> minor >> dev.deviceName
-                 >> dev.readsCompleted >> dev.readsMerged >> dev.sectorsRead >> dev.readTimeMs
-                 >> dev.writesCompleted >> dev.writesMerged >> dev.sectorsWritten >> dev.writeTimeMs
-                 >> dev.ioInProgress >> dev.ioProgressMs >> dev.ioWeightedTimeMs)) {
-            continue;
+    for (const auto line : *content | std::views::split('\n')) {
+        const auto fields = Internal::splitFields(std::string_view(line));
+        if (fields.empty()) continue;
+        auto& dev = result.emplace_back();
+        const std::array counters{
+            &dev.readsCompleted, &dev.readsMerged, &dev.sectorsRead, &dev.readTimeMs,
+            &dev.writesCompleted, &dev.writesMerged, &dev.sectorsWritten, &dev.writeTimeMs,
+            &dev.ioInProgress, &dev.ioProgressMs, &dev.ioWeightedTimeMs,
+        };
+        if (fields.size() < 3 || !utils::parseInteger<unsigned int>(fields[0]) ||
+            !utils::parseInteger<unsigned int>(fields[1]) ||
+            !Internal::parseCounters(std::span(fields).subspan(3), counters)) {
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
         }
-        result.push_back(std::move(dev));
+        dev.deviceName = fields[2];
     }
     return result;
 }
@@ -388,15 +377,13 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
     while (std::getline(iss, line)) {
         if (line.empty()) continue;
         std::istringstream ls(line);
-        MountPointInfo mp;
-        std::string opts;
-        std::string freq;
-        std::string passno;
-        if (!(ls >> mp.device >> mp.mountPoint >> mp.filesystemType >> opts >> freq >> passno)) {
-            continue;
-        }
+        MountPointInfo mp{};
+        // The source can be empty, and only a literal space separates fields.
+        if (!std::getline(ls, mp.device, ' ') || !std::getline(ls, mp.mountPoint, ' ') ||
+            !std::getline(ls, mp.filesystemType, ' ') || ls.eof()) continue;
         mp.device = decodeMountEscapes(mp.device);
         mp.mountPoint = decodeMountEscapes(mp.mountPoint);
+        mp.filesystemType = decodeMountEscapes(mp.filesystemType);
         // A later mount at the same path hides earlier ones, even if its type is filtered out.
         auto [it, inserted] = indexByMountPoint.try_emplace(mp.mountPoint, entries.size());
         if (inserted) {

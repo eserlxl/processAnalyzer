@@ -188,6 +188,22 @@ std::vector<std::string_view> splitFields(std::string_view line) {
     }
 }
 
+bool parseField(std::string_view field, double& out) {
+    const auto value = utils::toDouble(field);
+    if (value) out = *value;
+    return value.has_value();
+}
+
+bool parseCounters(std::span<const std::string_view> fields, std::span<uint64_t* const> counters) {
+    if (fields.size() < counters.size()) return false;
+    uint64_t ignored = 0;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        auto& counter = i < counters.size() && counters[i] ? *counters[i] : ignored;
+        if (!parseField(fields[i], counter)) return false;
+    }
+    return true;
+}
+
 uint64_t counterDelta(uint64_t before, uint64_t after) noexcept {
     return after > before ? after - before : 0;
 }

@@ -85,6 +85,17 @@ TEST_F(GetSystemDiskIoStatsTest, MissingDiskstatsReturnsError) {
     EXPECT_FALSE(result.has_value());
 }
 
+TEST_F(GetSystemDiskIoStatsTest, RejectsOneBrokenRowAmongDevices) {
+    const std::string rows = "8 0 sda 1 2 3 4 5 6 7 8 9 10 11\n"
+                             "8 1 sdb 1 2 3 4 5 6 7 8 9 10 ";
+    for (const auto* counter : {"", "-1", "11x", "18446744073709551616", "11 bad"}) {
+        SCOPED_TRACE(counter);
+        mockProc->createFileAt("diskstats", rows + counter + '\n');
+        EXPECT_EQ(analyzer.getSystemDiskIoStats(),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
+    }
+}
+
 TEST(SystemDiskIoRatesTest, ReturnsNonNegativeRates) {
     ProcessAnalyzer analyzer("/proc");
     auto result = analyzer.getSystemDiskIoRates(std::chrono::milliseconds(1));

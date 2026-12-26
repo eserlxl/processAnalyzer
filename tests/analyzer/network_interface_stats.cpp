@@ -85,6 +85,17 @@ TEST_F(GetNetworkInterfaceStatsTest, ReportsPermissionDeniedForLockedFile) {
     EXPECT_EQ(stats.error(), utils::UtilsError::permissionDenied);
 }
 
+TEST_F(GetNetworkInterfaceStatsTest, RejectsOneBrokenRowAmongInterfaces) {
+    const std::string rows = "header\nheader\nlo: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16\n"
+                             "eth0: 1 2 3 4 5 6 7 8 9 10 11 ";
+    for (const auto* counter : {"", "-1", "12x", "18446744073709551616", "12 13 14 15 bad", "12\nwlan0 1 2"}) {
+        SCOPED_TRACE(counter);
+        mockProc->createFileAt("net/dev", rows + counter + '\n');
+        EXPECT_EQ(analyzer.getNetworkInterfaceStats(),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
+    }
+}
+
 TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {
     mockProc->createFileAt("net/dev", "");
     auto statsResult = analyzer.getNetworkInterfaceStats();

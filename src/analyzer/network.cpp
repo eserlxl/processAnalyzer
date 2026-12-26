@@ -16,6 +16,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
@@ -194,41 +195,24 @@ utils::Result<std::vector<NetworkInterfaceStats>> ProcessAnalyzer::getNetworkInt
         return std::unexpected(contentOpt.error());
     }
 
-    std::stringstream ss(*contentOpt);
-    std::string line;
-    std::getline(ss, line); // header 1
-    std::getline(ss, line); // header 2
+    const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+    for (const auto line : *contentOpt | std::views::split('\n') | std::views::drop(2)) {
+        const std::string_view row(line);
+        if (row.find_first_not_of(" \t") == std::string_view::npos) continue;
+        const auto colon = row.find(':');
+        if (colon == std::string_view::npos) return parsingError;
 
-    while(std::getline(ss, line)) {
-        if (utils::trim(line).empty()) {
-            continue;
-        }
-        std::stringstream lineSs(line);
-        std::string interfaceName;
-        std::getline(lineSs, interfaceName, ':');
-        if (interfaceName.empty()) {
-            continue;
-        }
-        interfaceName = utils::trim(interfaceName);
-        
-        NetworkInterfaceStats stat;
-        stat.interfaceName = interfaceName;
-        
-        uint64_t dummy1;
-        uint64_t dummy2;
-        uint64_t dummy3;
-        uint64_t dummy4; // For skipping fifo, frame, compressed, multicast
-        if (!(lineSs >> stat.rxBytes >> stat.rxPackets >> stat.rxErrors >> stat.rxDropped
-                     >> dummy1 >> dummy2 >> dummy3 >> dummy4
-                     >> stat.txBytes >> stat.txPackets >> stat.txErrors >> stat.txDropped)) {
-            continue;
-        }
-               
-        stats.push_back(stat);
+        auto& stat = stats.emplace_back();
+        stat.interfaceName = utils::trim(row.substr(0, colon));
+        const auto counters = std::to_array<uint64_t*>({
+            &stat.rxBytes, &stat.rxPackets, &stat.rxErrors, &stat.rxDropped,
+            nullptr, nullptr, nullptr, nullptr, // fifo, frame, compressed, multicast
+            &stat.txBytes, &stat.txPackets, &stat.txErrors, &stat.txDropped,
+        });
+        const auto fields = Internal::splitFields(row.substr(colon + 1));
+        if (stat.interfaceName.empty() || !Internal::parseCounters(fields, counters)) return parsingError;
     }
-    if (stats.empty()) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-    }
+    if (stats.empty()) return parsingError;
     return stats;
 }
 

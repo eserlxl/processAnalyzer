@@ -377,8 +377,19 @@ TEST_F(DescriptorAccessTest, ClassifiesUnprefixedFifoAndRelativeFile) {
     EXPECT_EQ(typeByFd[kDanglingFd], OpenFileType::other);
 }
 
-// Regression test: getProcessThreads must read utime/stime (fields 14–15), not
-// priority/nice (fields 18–19). Previously threadStatSkipFields was 14 instead of 10.
+using RecordNumbersTest = MockProcTest;
+
+TEST_F(RecordNumbersTest, RejectsInvalidThreadTicks) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    const std::string prefix = "5001 (worker) S 1 0 0 -1 -1 0 0 0 0 0 ";
+    for (const auto* times : {"18446744073709551615 1", "1 -1", "1 100abc"}) {
+        SCOPED_TRACE(times);
+        mockProc->createProcFile(kPid, "task/5001/stat", prefix + times + '\n');
+        EXPECT_EQ(analyzer.getProcessThreads(kPid),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
+    }
+}
+
 TEST(GetProcessThreadsCpuTicks, ReadsUtimeAndStimeNotPriorityAndNice) {
     constexpr int kTestPid = 6000;
     constexpr int kTestTid = 6001;

@@ -6,11 +6,13 @@
 #include "analyzer/network_model.h"
 #include "analyzer/process_model.h"
 #include "utils/scoped_fd.h"
+#include "utils/string.h"
 #include "utils/types.h"
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -73,6 +75,18 @@ utils::Result<void> checkControlTarget(const std::filesystem::path& procPath, pi
 utils::Result<void> controlResult(long returned);
 // The parts of a line between blanks.
 std::vector<std::string_view> splitFields(std::string_view line);
+
+template <typename T>
+bool parseField(std::string_view field, T& out) {
+    const auto value = utils::parseInteger<T>(field);
+    if (value) out = *value;
+    return value.has_value();
+}
+
+bool parseField(std::string_view field, double& out);
+// Check every counter, including columns the record does not expose.
+bool parseCounters(std::span<const std::string_view> fields, std::span<uint64_t* const> counters);
+
 // Growth of a counter between two samples, 0 when it fell because it was restarted.
 uint64_t counterDelta(uint64_t before, uint64_t after) noexcept;
 // The same per second of the time that passed between the samples.

@@ -11,7 +11,11 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstdint>
 #include <filesystem>
+#include <limits>
+#include <ranges>
+#include <type_traits>
 #include <unistd.h>
 #include <algorithm>
 #include <utility>
@@ -20,115 +24,78 @@ namespace {
 
 constexpr int kilobyteSize = 1024;
 constexpr int parseIntegerBase = 10;
-// Fields to skip after state (field 3) to reach utime (field 14):
-// ppid, pgrp, session, tty_nr, tpgid, flags, minflt, cminflt, majflt, cmajflt
-constexpr int threadStatSkipFields = 10;
 
-// Helper to parse /proc/[pid]/stat
-// See man proc(5) for format details
-utils::Result<ProcessInfo> parseStatFile(pid_t pid, std::string_view statContent) {
-    ProcessInfo info;
-    info.pid = pid;
-
-    std::istringstream iss{std::string(statContent)};
-    
-    // Read pid
-    iss >> info.pid;
-    if (iss.fail() || info.pid != pid) { // Basic validation
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-    }
-
-    // Read comm (process name), which can contain spaces and is enclosed in parentheses
-    size_t startParen = statContent.find('(');
-    size_t endParen = statContent.rfind(')');
-    if (startParen == std::string::npos || endParen == std::string::npos || endParen < startParen) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-    }
-    info.name = statContent.substr(startParen + 1, endParen - startParen - 1);
-
-    // Skip to after the closing parenthesis
-    iss.seekg(static_cast<std::streamoff>(endParen + 1));
-
-    // Read remaining fields
-    char stateChar;
-    long pgrpL;
-    long sessionL;
-    long ttyNrL;
-    long tpgidL;
-    unsigned long flagsUl;
-    unsigned long minfltUl;
-    unsigned long cminfltUl;
-    unsigned long majfltUl;
-    unsigned long cmajfltUl;
-    unsigned long cutimeUl;
-    unsigned long cstimeUl;
-    long itrealvalueL;
-    unsigned long vsizeUl;
-    long rssL; // in pages
-
-    // Reading a number that does not fit its field fails.
-    if (!(iss >> stateChar >> info.ppid >> pgrpL >> sessionL >> ttyNrL >> tpgidL
-              >> flagsUl >> minfltUl >> cminfltUl >> majfltUl >> cmajfltUl
-              >> info.cpuUserTimeTicks >> info.cpuKernelTimeTicks >> cutimeUl >> cstimeUl
-              >> info.priority >> info.nice >> info.threadCount >> itrealvalueL
-              >> info.startTimeTicks >> vsizeUl >> rssL)) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-    }
-
-    info.state = std::string(1, stateChar);
-    info.virtualMemory = static_cast<long long>(vsizeUl) / kilobyteSize; // Convert bytes to KB
-    info.residentMemory = rssL * (sysconf(_SC_PAGESIZE) / kilobyteSize); // Convert pages to KB
-
-    return info;
+// Some record fields are signed even though the kernel only prints counts.
+bool parseCount(std::string_view field, auto& out) {
+    return !field.starts_with('-') && Internal::parseField(field, out);
 }
 
-// Helper to parse /proc/[pid]/status
-// Provides uid and some memory info more clearly
+template <typename Info>
+bool parseStatFile(pid_t pid, std::string_view statContent, Info& info) {
+    const auto startParen = statContent.find('(');
+    const auto endParen = statContent.rfind(')');
+    if (startParen == std::string_view::npos || endParen == std::string_view::npos || endParen < startParen) {
+        // A thread can still be listed by its directory ID when the name is missing.
+        info.name = "Unknown";
+        return std::is_same_v<Info, ThreadInfo>;
+    }
+    if (utils::parseInteger<pid_t>(utils::trim(statContent.substr(0, startParen))) != pid) return false;
+    info.name = statContent.substr(startParen + 1, endParen - startParen - 1);
+
+    // Offsets from state, field 3 of /proc/<pid>/stat.
+    constexpr size_t userTime = 11;
+    constexpr size_t kernelTime = 12;
+    const auto fields = Internal::splitFields(statContent.substr(endParen + 1));
+    if (fields.size() <= kernelTime || fields[0].size() != 1 ||
+        !parseCount(fields[userTime], info.cpuUserTimeTicks) ||
+        !parseCount(fields[kernelTime], info.cpuKernelTimeTicks)) return false;
+    info.state = fields[0];
+
+    if constexpr (std::is_same_v<Info, ProcessInfo>) {
+        constexpr size_t priority = 15;
+        constexpr size_t nice = 16;
+        constexpr size_t threads = 17;
+        constexpr size_t startTime = 19;
+        constexpr size_t vsize = 20;
+        constexpr size_t rss = 21;
+        uint64_t virtualBytes = 0;
+        long long residentPages = 0;
+        if (fields.size() <= rss || !parseCount(fields[1], info.ppid) ||
+            !Internal::parseField(fields[priority], info.priority) || !Internal::parseField(fields[nice], info.nice) ||
+            !parseCount(fields[threads], info.threadCount) || !parseCount(fields[startTime], info.startTimeTicks) ||
+            !Internal::parseField(fields[vsize], virtualBytes) || !parseCount(fields[rss], residentPages)) return false;
+
+        const auto pageKb = sysconf(_SC_PAGESIZE) / kilobyteSize;
+        if (pageKb <= 0 || residentPages > std::numeric_limits<long long>::max() / pageKb) return false;
+        info.virtualMemory = static_cast<long long>(virtualBytes / kilobyteSize);
+        info.residentMemory = residentPages * pageKb;
+    }
+    return true;
+}
+
 void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal::ProcessRecordContext& context) {
-    std::istringstream iss{std::string(statusContent)};
-    std::string line;
-    while (std::getline(iss, line)) {
-        if (line.starts_with("Uid:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            uid_t ruid;
-            uid_t euid;
-            uid_t suid;
-            uid_t fsuid;
-            lineStream >> label >> ruid >> euid >> suid >> fsuid;
-            if (!lineStream.fail()) {
-                info.uid = ruid;
+    for (const auto part : statusContent | std::views::split('\n')) {
+        const std::string_view line(part);
+        const auto label = line.substr(0, line.find_first_of(" \t"));
+        const auto values = line.substr(label.size());
+        if (label == "Uid:") {
+            constexpr size_t uidCount = 4;
+            const auto ids = Internal::splitFields(values);
+            const auto validUid = [](auto id) { return utils::parseInteger<uid_t>(id).has_value(); };
+            if (ids.size() == uidCount && std::ranges::all_of(ids | std::views::drop(1), validUid) &&
+                Internal::parseField(ids[0], info.uid)) {
                 info.uidKnown = true;
-                info.username = context.userName(ruid);
+                info.username = context.userName(info.uid);
             }
-        } else if (line.starts_with("VmSize:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            std::string unit;
-            long long value;
-            lineStream >> label >> value >> unit;
-            if (!lineStream.fail() && unit == "kB") {
-                info.virtualMemory = value;
+        } else if (label == "VmSize:" || label == "VmRSS:") {
+            const auto fields = Internal::splitFields(values);
+            if (fields.size() == 2 && fields[1] == "kB") {
+                parseCount(fields[0], label == "VmSize:" ? info.virtualMemory : info.residentMemory);
             }
-        } else if (line.starts_with("VmRSS:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            std::string unit;
-            long long value;
-            lineStream >> label >> value >> unit;
-            if (!lineStream.fail() && unit == "kB") {
-                info.residentMemory = value;
-            }
-        } else if (line.starts_with("Threads:")) {
-            std::istringstream lineStream(line);
-            std::string label;
-            long value;
-            lineStream >> label >> value;
-            if (!lineStream.fail()) {
-                info.threadCount = value;
-            }
+        } else if (label == "Threads:") {
+            const auto fields = Internal::splitFields(values);
+            if (fields.size() == 1) parseCount(fields[0], info.threadCount);
         }
-        // Add more parsing for other fields as needed, e.g., Cpus_allowed_list, Mems_allowed_list, etc.
     }
 }
 
@@ -159,12 +126,11 @@ OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& e
 void parseIoFile(ProcessInfo& info, std::string_view ioContent) {
     std::optional<long long> readBytes;
     std::optional<long long> writeBytes;
-    std::istringstream iss{std::string(ioContent)};
-    std::string label;
-    long long value = 0;
-    while (iss >> label >> value) {
-        if (label == "read_bytes:") readBytes = value;
-        if (label == "write_bytes:") writeBytes = value;
+    for (const auto line : ioContent | std::views::split('\n')) {
+        const auto fields = Internal::splitFields(std::string_view(line));
+        if (fields.size() != 2 || fields[1].starts_with('-')) continue;
+        if (fields[0] == "read_bytes:") readBytes = utils::parseInteger<long long>(fields[1]);
+        if (fields[0] == "write_bytes:") writeBytes = utils::parseInteger<long long>(fields[1]);
     }
     if (readBytes && writeBytes) {
         info.ioReadBytes = *readBytes;
@@ -182,7 +148,12 @@ utils::Result<ProcessInfo> Internal::ProcessDirectory::readStat(std::chrono::ste
         const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
         return std::unexpected(stat.error() == std::errc::no_such_process ? notFound : stat.error());
     }
-    return parseStatFile(pid, *stat);
+    ProcessInfo info;
+    info.pid = pid;
+    if (!parseStatFile(pid, *stat, info)) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+    }
+    return info;
 }
 
 utils::Result<void> Internal::ProcessDirectory::readIo(ProcessInfo& info) const {
@@ -216,7 +187,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
     }
 
     if (auto cmdline = directory->readFile("cmdline"); cmdline) {
-        if (!cmdline->empty() && cmdline->back() == '\0') cmdline->pop_back();
+        while (cmdline->ends_with('\0')) cmdline->pop_back();
         std::ranges::replace(*cmdline, '\0', ' ');
         info.cmdline = std::move(*cmdline);
     } else if (cmdline.error() == std::errc::no_such_process) {
@@ -264,47 +235,11 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
         if (!statContent && (statContent.error() == std::errc::no_such_process ||
                              statContent.error() == std::errc::no_such_file_or_directory)) continue;
 
-        ThreadInfo threadInfo;
-        threadInfo.tid = tid;
-        if (statContent) {
-            std::istringstream iss(*statContent);
-            std::string token;
-
-            // Skip pid
-            iss >> token;
-
-            // Read comm (thread name)
-            size_t startParen = statContent->find('(');
-            size_t endParen = statContent->rfind(')');
-            bool commWellFormed = startParen != std::string::npos &&
-                                  endParen != std::string::npos && endParen > startParen;
-            if (commWellFormed) {
-                threadInfo.name = statContent->substr(startParen + 1, endParen - startParen - 1);
-            } else {
-                threadInfo.name = "Unknown";
-            }
-
-            // Only parse the post-comm fields when the comm parens are well formed.
-            // Otherwise endParen is std::string::npos and seekg(endParen + 1) wraps to
-            // seekg(0), rewinding the stream so a pid digit is read as the thread state.
-            if (commWellFormed) {
-                iss.seekg(static_cast<std::streamoff>(endParen + 1));
-
-                char stateChar;
-                unsigned long utimeUl;
-                unsigned long stimeUl;
-                if (iss >> stateChar) {
-                    threadInfo.state = std::string(1, stateChar);
-                }
-                // Skip fields 4–13 (ppid through cmajflt) to reach utime (field 14).
-                for (int i = 0; i < threadStatSkipFields; ++i) iss >> token;
-                if (iss >> utimeUl >> stimeUl) {
-                    threadInfo.cpuUserTimeTicks = static_cast<long long>(utimeUl);
-                    threadInfo.cpuKernelTimeTicks = static_cast<long long>(stimeUl);
-                }
-            }
+        auto& thread = threads.emplace_back();
+        thread.tid = tid;
+        if (statContent && !parseStatFile(tid, *statContent, thread)) {
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
         }
-        threads.push_back(std::move(threadInfo));
     }
     if (threads.empty()) return std::unexpected(notFound);
     return threads;

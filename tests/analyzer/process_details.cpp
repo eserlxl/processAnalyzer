@@ -12,9 +12,11 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <locale>
 #include <memory>
 #include <pwd.h>
 #include <string>
@@ -368,6 +370,137 @@ protected:
             .create();
     }
 };
+
+using RecordNumbersTest = MockProcTest;
+
+TEST_F(RecordNumbersTest, IgnoresDigitGroupingInTheGlobalLocale) {
+    constexpr int pid = 4242;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(pid).withName("main")
+        .withStatusField("Uid", "4294967295 0 0 0")
+        .withStatusField("VmRSS", "2048 kB")
+        .withStatusField("Threads", "3")
+        .withIoStats({.readBytes = 1, .writeBytes = 2}).create();
+    MockProc::AddThreadOptions thread;
+    thread.name = "main";
+    thread.statData.utime = 3;
+    thread.statData.stime = 4;
+    mockProc->addThread(pid, pid, thread);
+    mockProc->createFileAt("diskstats", "8 0 sda 1000 2 3 4 5 6 7 8 9 10 11\n");
+    mockProc->createNetDev({{.interface = "eth0", .rx_bytes = 1, .tx_bytes = 2}});
+
+    struct GroupedDigits : std::numpunct<char> {
+        [[nodiscard]] char do_thousands_sep() const override { return ' '; }
+        [[nodiscard]] std::string do_grouping() const override { return "\3"; }
+    };
+    struct RestoreLocale {
+        std::locale previous = std::locale::global(std::locale(std::locale::classic(), new GroupedDigits));
+        ~RestoreLocale() { std::locale::global(previous); }
+    };
+    const RestoreLocale restore;
+
+    const auto record = analyzer.getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_TRUE(record->uidKnown);
+    EXPECT_EQ(record->uid, std::numeric_limits<uid_t>::max());
+    EXPECT_EQ(record->residentMemory, 2048);
+    EXPECT_EQ(record->threadCount, 3);
+    EXPECT_TRUE(record->ioAvailable);
+    EXPECT_EQ(record->ioReadBytes, 1);
+    EXPECT_EQ(record->ioWriteBytes, 2);
+
+    const auto threads = analyzer.getProcessThreads(pid);
+    ASSERT_TRUE(threads.has_value());
+    ASSERT_EQ(threads->size(), 1U);
+    EXPECT_EQ(threads->front().cpuUserTimeTicks, 3);
+    EXPECT_EQ(threads->front().cpuKernelTimeTicks, 4);
+
+    const auto disks = analyzer.getSystemDiskIoStats();
+    ASSERT_TRUE(disks.has_value());
+    ASSERT_EQ(disks->size(), 1U);
+    EXPECT_EQ(disks->front().readsCompleted, 1000U);
+
+    const auto interfaces = analyzer.getNetworkInterfaceStats();
+    ASSERT_TRUE(interfaces.has_value());
+    ASSERT_EQ(interfaces->size(), 1U);
+    EXPECT_EQ(interfaces->front().rxBytes, 1U);
+    EXPECT_EQ(interfaces->front().txBytes, 2U);
+}
+
+TEST_F(RecordNumbersTest, ConvertsUnsignedVirtualBytesBeforeStoringKilobytes) {
+    constexpr int pid = 4242;
+    mockProc->createProcFile(pid, "stat",
+        "4242 (worker) S 1 0 0 -1 -1 0 0 0 0 0 1 2 0 0 -3 -2 1 0 0 18446744073709551615 0\n");
+
+    const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->virtualMemory, std::numeric_limits<uint64_t>::max() / 1024);
+    EXPECT_EQ(record->priority, -3);
+    EXPECT_EQ(record->nice, -2);
+}
+
+TEST_F(RecordNumbersTest, RejectsBrokenStatNumbers) {
+    constexpr int pid = 4242;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    const std::string prefix = "4242 (worker) S 1 0 0 -1 -1 0 0 0 0 0 1 2 0 0 20 0 ";
+    for (const auto* tail : {
+             "-1 0 0 0 0", "1 0 -1 0 0", "1 0 0 -1 0", "1 0 0 0 -1",
+             "1 0 0 0 100abc", "1 0 0 0 9223372036854775807",
+         }) {
+        SCOPED_TRACE(tail);
+        mockProc->createProcFile(pid, "stat", prefix + tail + '\n');
+        EXPECT_EQ(analyzer.getProcessDetails(pid),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
+    }
+    mockProc->createProcFile(pid, "stat", "1" + prefix + "1 0 0 0 0\n"); // the record of another process
+    EXPECT_EQ(analyzer.getProcessDetails(pid),
+              std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
+}
+
+TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
+    constexpr int pid = 4242;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    constexpr unsigned long virtualBytes = 2048;
+    mockProc->buildProcess(pid).withStat({.comm = "worker", .num_threads = 3, .vsize = virtualBytes}).create();
+    for (const std::string value : {"-1", "100abc", "18446744073709551616"}) {
+        SCOPED_TRACE(value);
+        mockProc->createStatus(pid, {
+            {"Uid", "1 2 3 " + value}, {"VmSize", value + " kB"}, {"VmRSS", value + " kB"}, {"Threads", value},
+        });
+        mockProc->createProcFile(pid, "io", "read_bytes: 1\nwrite_bytes: " + value + '\n');
+        const auto record = analyzer.getProcessDetails(pid);
+        ASSERT_TRUE(record.has_value());
+        EXPECT_FALSE(record->uidKnown);
+        EXPECT_EQ(record->virtualMemory, 2);
+        EXPECT_EQ(record->residentMemory, 0);
+        EXPECT_EQ(record->threadCount, 3);
+        EXPECT_FALSE(record->ioAvailable);
+    }
+}
+
+TEST_F(RecordNumbersTest, ReadsIoAfterAnUnrelatedWideCounter) {
+    constexpr int pid = 4242;
+    mockProc->buildProcess(pid).create();
+    mockProc->createProcFile(pid, "io", "rchar: 18446744073709551615\nread_bytes: 1\nwrite_bytes: 2\n");
+    const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_TRUE(record->ioAvailable);
+    EXPECT_EQ(record->ioReadBytes, 1);
+    EXPECT_EQ(record->ioWriteBytes, 2);
+}
+
+using CommandLineTest = ProcessRecordTest;
+
+TEST_F(CommandLineTest, RemovesOnlyTrailingNulPaddingBeforeMatching) {
+    constexpr size_t padding = 40;
+    mockProc->buildProcess(pid).withCmdline({"server ", "", "ready" + std::string(padding - 1, '\0')}).create();
+    ProcessFilter filter;
+    filter.cmdlineRegex.emplace("ready$");
+    const auto matches = ProcessAnalyzer(mockRootPath).queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().cmdline, "server   ready");
+}
 
 class NiceAndUnknownTest : public MockProcTest {
 protected:
