@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <sys/types.h>
 #include <unordered_map>
 #include <utility>
@@ -42,6 +43,8 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkPidPathExistsAndPermissions(const std::filesystem::path& procPath, pid_t pid);
+// The parts of a line between blanks.
+std::vector<std::string_view> splitFields(std::string_view line);
 // Growth of a counter between two samples, 0 when it fell because it was restarted.
 uint64_t counterDelta(uint64_t before, uint64_t after) noexcept;
 // The same per second of the time that passed between the samples.

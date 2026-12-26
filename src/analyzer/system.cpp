@@ -8,16 +8,20 @@
 #include "utils/file.h"
 #include "utils/string.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
 #include <unistd.h>
 #include <sys/statvfs.h>
-#include <cctype>
 #include <set>
+#include <utility>
 
 // Anonymous namespace for helper functions
 namespace {
@@ -43,24 +47,48 @@ double computeCpuPercentage(const SystemCpuStats& before, const SystemCpuStats& 
     return static_cast<double>(busyDelta) / static_cast<double>(busyDelta + idleDelta) * percentScale;
 }
 
+// Stores the number that fills the whole field; anything else is refused.
+template <typename T>
+bool parseField(std::string_view field, T& out) {
+    const auto value = utils::parseInteger<T>(field);
+    if (value) out = *value;
+    return value.has_value();
+}
+
+bool parseField(std::string_view field, double& out) {
+    const auto value = utils::toDouble(field);
+    if (value) out = *value;
+    return value.has_value();
+}
+
+// Reads the times of a "cpu" or "cpuN" line. Old kernels do not have the two guest times.
+bool parseCpuTimes(const std::vector<std::string_view>& fields, SystemCpuStats& stats) {
+    constexpr std::array times{
+        &SystemCpuStats::user, &SystemCpuStats::nice, &SystemCpuStats::system, &SystemCpuStats::idle,
+        &SystemCpuStats::iowait, &SystemCpuStats::irq, &SystemCpuStats::softirq, &SystemCpuStats::steal,
+        &SystemCpuStats::guest, &SystemCpuStats::guestNice,
+    };
+    constexpr std::size_t guestTimes = 2;
+    if (fields.size() <= times.size() - guestTimes) return false;
+    for (std::size_t i = 0; i < std::min(times.size(), fields.size() - 1); ++i) {
+        if (!parseField(fields[i + 1], stats.*times[i])) return false;
+    }
+    return true;
+}
+
 // Parse all per-CPU lines (cpu0, cpu1, ...) from /proc/stat content.
-// Lines starting with "cpu " (aggregate) or non-digit suffix are skipped.
+// The aggregate "cpu" line and lines with a broken label or time are skipped.
 std::vector<RawCpuLine> parsePerCpuLines(const std::string& content) {
     std::vector<RawCpuLine> result;
     std::istringstream iss{content};
     std::string line;
     while (std::getline(iss, line)) {
-        if (!line.starts_with("cpu") || line.size() < 4) continue;
-        if (!std::isdigit(static_cast<unsigned char>(line[3]))) continue;
-        std::istringstream ls(line);
-        std::string label;
+        if (!line.starts_with("cpu")) continue;
+        const auto fields = Internal::splitFields(line);
         RawCpuLine raw;
-        if (!(ls >> label >> raw.stats.user >> raw.stats.nice >> raw.stats.system >> raw.stats.idle
-                        >> raw.stats.iowait >> raw.stats.irq >> raw.stats.softirq >> raw.stats.steal)) {
-            continue;
+        if (parseField(fields[0].substr(3), raw.cpuId) && raw.cpuId >= 0 && parseCpuTimes(fields, raw.stats)) {
+            result.push_back(raw);
         }
-        raw.cpuId = std::stoi(label.substr(3));
-        result.push_back(raw);
     }
     return result;
 }
@@ -93,15 +121,11 @@ utils::Result<long long> parseSystemBootTime(std::string_view statContent) {
     std::istringstream iss{std::string(statContent)};
     std::string line;
     while (std::getline(iss, line)) {
-        if (line.starts_with("btime ")) {
-            std::istringstream lineStream(line);
-            std::string label; // "btime"
-            long long bootTimeUnix;
-            if (!(lineStream >> label >> bootTimeUnix)) {
-                return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-            }
-            return bootTimeUnix;
-        }
+        const auto fields = Internal::splitFields(line);
+        if (fields.empty() || fields[0] != "btime") continue;
+        long long bootTimeUnix = 0;
+        if (fields.size() != 2 || !parseField(fields[1], bootTimeUnix) || bootTimeUnix < 0) break;
+        return bootTimeUnix;
     }
     return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 }
@@ -146,34 +170,26 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
     }
 
     SystemMemoryInfo info;
-    // Each /proc/meminfo line is "<Label>: <value> kB"; pull out the value.
-    auto readKb = [](const std::string& line, unsigned long& out) {
-        std::istringstream ls(line);
-        std::string label;
-        unsigned long value = 0;
-        std::string unit;
-        if (ls >> label >> value >> unit) {
-            out = value;
-        }
-    };
+    const auto targets = std::to_array<std::pair<std::string_view, unsigned long*>>({
+        {"MemTotal:", &info.memTotal},
+        {"MemFree:", &info.memFree},
+        {"MemAvailable:", &info.memAvailable},
+        {"Buffers:", &info.buffers},
+        {"Cached:", &info.cached}, // not "SwapCached:"
+        {"SwapTotal:", &info.swapTotal},
+        {"SwapFree:", &info.swapFree},
+    });
 
     std::istringstream iss{*content};
     std::string line;
     while (std::getline(iss, line)) {
-        if (line.starts_with("MemTotal:")) {
-            readKb(line, info.memTotal);
-        } else if (line.starts_with("MemFree:")) {
-            readKb(line, info.memFree);
-        } else if (line.starts_with("MemAvailable:")) {
-            readKb(line, info.memAvailable);
-        } else if (line.starts_with("Buffers:")) {
-            readKb(line, info.buffers);
-        } else if (line.starts_with("Cached:")) { // not "SwapCached:"
-            readKb(line, info.cached);
-        } else if (line.starts_with("SwapTotal:")) {
-            readKb(line, info.swapTotal);
-        } else if (line.starts_with("SwapFree:")) {
-            readKb(line, info.swapFree);
+        for (const auto& [label, value] : targets) {
+            if (!line.starts_with(label)) continue;
+            // Each line is "<Label>: <value> kB".
+            const auto fields = Internal::splitFields(line);
+            if (fields.size() != 3 || fields[2] != "kB" || !parseField(fields[1], *value)) {
+                return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+            }
         }
     }
     return info;
@@ -186,8 +202,9 @@ utils::Result<SystemLoadAverage> ProcessAnalyzer::getSystemLoadAverage() const {
         return std::unexpected(content.error());
     }
     SystemLoadAverage avg;
-    std::istringstream iss{*content};
-    if (!(iss >> avg.oneMin >> avg.fiveMin >> avg.fifteenMin)) {
+    const auto fields = Internal::splitFields(*content);
+    if (fields.size() < 3 || !parseField(fields[0], avg.oneMin)
+        || !parseField(fields[1], avg.fiveMin) || !parseField(fields[2], avg.fifteenMin)) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
     }
     return avg;
@@ -203,22 +220,21 @@ utils::Result<SystemActivityStats> ProcessAnalyzer::getSystemActivityStats() con
     std::istringstream iss{*content};
     std::string line;
     while (std::getline(iss, line)) {
-        if (line.starts_with("intr ")) {
-            std::istringstream ls(line);
-            std::string label;
-            ls >> label >> stats.interruptsTotal;
-            uint64_t count = 0;
-            while (ls >> count) {
-                stats.interruptsByNumber.push_back(count);
+        const auto fields = Internal::splitFields(line);
+        if (fields.size() < 2) continue;
+        bool valid = true;
+        if (fields[0] == "intr") {
+            valid = parseField(fields[1], stats.interruptsTotal);
+            for (const auto count : fields | std::views::drop(2)) {
+                valid = parseField(count, stats.interruptsByNumber.emplace_back()) && valid;
             }
-        } else if (line.starts_with("ctxt ")) {
-            std::istringstream ls(line);
-            std::string label;
-            ls >> label >> stats.contextSwitches;
-        } else if (line.starts_with("processes ")) {
-            std::istringstream ls(line);
-            std::string label;
-            ls >> label >> stats.processesForked;
+        } else if (fields[0] == "ctxt") {
+            valid = parseField(fields[1], stats.contextSwitches);
+        } else if (fields[0] == "processes") {
+            valid = parseField(fields[1], stats.processesForked);
+        }
+        if (!valid) {
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
         }
     }
     return stats;
@@ -259,13 +275,9 @@ utils::Result<SystemCpuStats> ProcessAnalyzer::getSystemCpuStats() const {
             continue;
         }
         SystemCpuStats stats;
-        std::string label;
-        std::istringstream ls(line);
-        if (!(ls >> label >> stats.user >> stats.nice >> stats.system >> stats.idle
-                          >> stats.iowait >> stats.irq >> stats.softirq >> stats.steal)) {
+        if (!parseCpuTimes(Internal::splitFields(line), stats)) {
             return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
         }
-        ls >> stats.guest >> stats.guestNice; // optional fields; ignore failures
         return stats;
     }
 
@@ -417,14 +429,14 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
 
     SystemInfo info;
 
-    // Parse uptime: first double is seconds
-    {
-        std::istringstream ls(*uptimeContent);
-        double uptimeSecs = 0.0;
-        if (ls >> uptimeSecs) {
-            info.uptime = std::chrono::seconds(static_cast<long long>(uptimeSecs));
-        }
+    // Parse uptime: the first field is seconds, and they must fit into the integer below.
+    constexpr double uptimeLimit = 0x1p63;
+    const auto uptimeFields = Internal::splitFields(*uptimeContent);
+    double uptimeSecs = 0.0;
+    if (uptimeFields.empty() || !parseField(uptimeFields[0], uptimeSecs) || uptimeSecs < 0 || uptimeSecs >= uptimeLimit) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
     }
+    info.uptime = std::chrono::seconds(static_cast<long long>(uptimeSecs));
 
     // Kernel version: entire first line of /proc/version
     {
@@ -439,10 +451,10 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
         info.hostname = utils::trim(*hostnameContent);
     }
 
-    // Try the canonical path first; fall back to procPath/etc/os-release for test mocks.
-    auto osReleaseContent = utils::readTextFile("/etc/os-release");
+    // Another proc tree can bring its own os-release; the real one has none.
+    auto osReleaseContent = utils::readTextFile((procPath / "etc" / "os-release").string());
     if (!osReleaseContent) {
-        osReleaseContent = utils::readTextFile((procPath / "etc" / "os-release").string());
+        osReleaseContent = utils::readTextFile("/etc/os-release");
     }
     if (osReleaseContent) {
         std::istringstream ls(*osReleaseContent);
@@ -451,12 +463,9 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
             constexpr std::size_t namePrefixLen = 5; // "NAME="
             if (oLine.starts_with("NAME=")) {
                 info.osName = oLine.substr(namePrefixLen);
-                // Strip surrounding quotes
-                if (!info.osName.empty() && info.osName.front() == '"') {
-                    info.osName = info.osName.substr(1);
-                }
-                if (!info.osName.empty() && info.osName.back() == '"') {
-                    info.osName.pop_back();
+                const char quote = info.osName.empty() ? '\0' : info.osName.front();
+                if ((quote == '"' || quote == '\'') && info.osName.size() > 1 && info.osName.back() == quote) {
+                    info.osName = info.osName.substr(1, info.osName.size() - 2);
                 }
                 break;
             }

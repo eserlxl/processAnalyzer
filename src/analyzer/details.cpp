@@ -382,18 +382,23 @@ utils::Result<ResourceLimitInfo> ProcessAnalyzer::getProcessResourceLimits(int p
     constexpr std::size_t nameWidth = 25;
     constexpr std::size_t fieldWidth = 20;
 
+    const auto isLimit = [](std::string_view value) {
+        return value == "unlimited" || utils::parseInteger<uint64_t>(value, parseIntegerBase);
+    };
+    const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+
     ResourceLimitInfo info;
     std::istringstream iss{*content};
     std::string line;
     std::getline(iss, line); // skip header
     while (std::getline(iss, line)) {
-        if (line.size() < softOffset) continue;
+        if (line.size() <= hardOffset) return parsingError;
         ResourceLimit rl;
         rl.resource = utils::trim(line.substr(0, nameWidth));
-        rl.softLimit = utils::trim(line.size() > softOffset ? line.substr(softOffset, fieldWidth) : "");
-        rl.hardLimit = utils::trim(line.size() > hardOffset ? line.substr(hardOffset, fieldWidth) : "");
+        rl.softLimit = utils::trim(line.substr(softOffset, fieldWidth));
+        rl.hardLimit = utils::trim(line.substr(hardOffset, fieldWidth));
         rl.units = utils::trim(line.size() > unitsOffset ? line.substr(unitsOffset) : "");
-        if (rl.resource.empty()) continue;
+        if (rl.resource.empty() || !isLimit(rl.softLimit) || !isLimit(rl.hardLimit)) return parsingError;
         info.limits.push_back(std::move(rl));
     }
     return info;
@@ -440,6 +445,7 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
 
     constexpr int hexBase = 16;
     constexpr int decBase = 10;
+    const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
     std::vector<MemoryMapInfo> maps;
     std::istringstream iss{*content};
@@ -453,35 +459,32 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
         std::string dev;
         std::string inodeStr;
         if (!(ls >> addressRange >> perms >> offsetStr >> dev >> inodeStr)) {
-            continue; // malformed line
+            return parsingError;
         }
 
         auto dashPos = addressRange.find('-');
         if (dashPos == std::string::npos) {
-            continue;
+            return parsingError;
         }
         auto startVal = utils::parseInteger<uint64_t>(addressRange.substr(0, dashPos), hexBase);
         auto endVal = utils::parseInteger<uint64_t>(addressRange.substr(dashPos + 1), hexBase);
-        if (!startVal || !endVal) {
-            continue;
+        auto offset = utils::parseInteger<uint64_t>(offsetStr, hexBase);
+        auto inode = utils::parseInteger<uint64_t>(inodeStr, decBase);
+        if (!startVal || !endVal || *startVal > *endVal || !offset || !inode) {
+            return parsingError;
         }
 
         MemoryMapInfo info;
         info.startAddress = *startVal;
         info.endAddress = *endVal;
         info.permissions = perms;
-        if (auto off = utils::parseInteger<uint64_t>(offsetStr, hexBase)) {
-            info.offset = *off;
-        }
+        info.offset = *offset;
         info.device = dev;
-        if (auto ino = utils::parseInteger<uint64_t>(inodeStr, decBase)) {
-            info.inode = *ino;
-        }
+        info.inode = *inode;
 
         // The remainder of the line is the (optional) pathname or pseudo-path.
-        std::string rest;
-        std::getline(ls, rest);
-        info.pathname = utils::trim(rest);
+        // A file name may end with a blank.
+        std::getline(ls >> std::ws, info.pathname);
 
         maps.push_back(info);
     }

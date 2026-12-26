@@ -110,3 +110,16 @@ TEST_F(GetProcessMemoryMapsTest, EscapedNewlineInMappedPathStaysSingleEntry) {
     EXPECT_EQ(result.value()[0].pathname,
               "/tmp/real\\0127f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake");
 }
+
+TEST_F(GetProcessMemoryMapsTest, PreservesTrailingSpacesInPathname) {
+    constexpr int trailingSpacePid = 7003;
+    mockProc->buildProcess(trailingSpacePid).withName("spacemap").withParent(1).create();
+    mockProc->createFileAt(
+        std::to_string(trailingSpacePid) + "/maps",
+        "7f0000000000-7f0000010000 r-xp 00001000 08:01 1234   /tmp/report \n");
+
+    auto result = analyzer.getProcessMemoryMaps(trailingSpacePid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 1U);
+    EXPECT_EQ((*result)[0].pathname, "/tmp/report ");
+}

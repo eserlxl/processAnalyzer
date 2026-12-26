@@ -108,6 +108,19 @@ utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, p
     return {};
 }
 
+std::vector<std::string_view> splitFields(std::string_view line) {
+    constexpr std::string_view blanks = " \t\n";
+    std::vector<std::string_view> fields;
+    while (true) {
+        line.remove_prefix(std::min(line.find_first_not_of(blanks), line.size()));
+        if (line.empty()) {
+            return fields;
+        }
+        fields.push_back(line.substr(0, line.find_first_of(blanks)));
+        line.remove_prefix(fields.back().size());
+    }
+}
+
 uint64_t counterDelta(uint64_t before, uint64_t after) noexcept {
     return after > before ? after - before : 0;
 }

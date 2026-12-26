@@ -16,22 +16,19 @@
 
 namespace {
 
-// Parse a CPU range-list token (e.g., "0-3" or "2") into individual core IDs.
-void expandCpuToken(std::string_view token, std::vector<int>& out) {
+// Adds the CPUs of a range-list token such as "0-3" or "2"; false when it is broken.
+bool expandCpuToken(std::string_view token, std::vector<int>& out) {
+    constexpr int cpuLimit = CPU_SETSIZE * 8; // the most CPUs that a kernel can be built for
     const auto dashPos = token.find('-');
-    if (dashPos == std::string_view::npos) {
-        if (auto v = utils::parseInteger<int>(token)) {
-            out.push_back(*v);
-        }
-        return;
+    const auto first = utils::parseInteger<int>(token.substr(0, dashPos));
+    const auto last = dashPos == std::string_view::npos ? first : utils::parseInteger<int>(token.substr(dashPos + 1));
+    if (!first || !last || *first < 0 || *first > *last || *last >= cpuLimit) {
+        return false;
     }
-    auto lo = utils::parseInteger<int>(token.substr(0, dashPos));
-    auto hi = utils::parseInteger<int>(token.substr(dashPos + 1));
-    if (lo && hi) {
-        for (int cpu = *lo; cpu <= *hi; ++cpu) {
-            out.push_back(cpu);
-        }
+    for (int cpu = *first; cpu <= *last; ++cpu) {
+        out.push_back(cpu);
     }
+    return true;
 }
 
 } // namespace
@@ -58,9 +55,13 @@ utils::Result<CpuSet> ProcessAnalyzer::getProcessCpuAffinity(int pid) const {
         const auto valueStr = utils::trim(line.substr(kPrefix.size()));
         CpuSet result;
         for (const auto& token : utils::split(valueStr, ',')) {
-            expandCpuToken(utils::trim(token), result.cpus);
+            if (!expandCpuToken(utils::trim(token), result.cpus)) {
+                return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+            }
         }
         std::ranges::sort(result.cpus);
+        const auto repeated = std::ranges::unique(result.cpus);
+        result.cpus.erase(repeated.begin(), repeated.end());
         return result;
     }
 

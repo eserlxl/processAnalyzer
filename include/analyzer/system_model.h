@@ -128,7 +128,7 @@ struct MountPointInfo {
 
 // New for Iteration 9: System Uptime and Kernel Information
 struct SystemInfo {
-    std::chrono::seconds uptime;      // System uptime
+    std::chrono::seconds uptime{0};   // System uptime
     std::string kernelVersion;        // e.g., "Linux version 5.15.0-76-generic"
     std::string osName;               // e.g., "Ubuntu" (derived from /etc/os-release or similar)
     std::string hostname;             // System hostname

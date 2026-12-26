@@ -116,6 +116,19 @@ TEST(GetProcessCpuAffinityTest, ParsesMixedRangeAndCommaList) {
     EXPECT_EQ(result.value().cpus, (std::vector<int>{0, 1, 2, 4, 6, 7}));
 }
 
+TEST(GetProcessCpuAffinityTest, RemovesDuplicatesAndSorts) {
+    constexpr int kPid = 5504;
+
+    MockProc mockProc("mock_proc_affinity_dup_test");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    mockProc.buildProcess(kPid).withName("dupproc").withParent(1)
+        .withStatusField("Cpus_allowed_list", "2,0,2,0-2").create();
+
+    auto result = analyzer.getProcessCpuAffinity(kPid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().cpus, (std::vector<int>{0, 1, 2}));
+}
+
 // ── setProcessCpuAffinity ────────────────────────────────────────────────────
 
 TEST(SetProcessCpuAffinityTest, SetsSelfAffinityToAllCpus) {
