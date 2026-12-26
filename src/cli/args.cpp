@@ -23,7 +23,7 @@ namespace {
 
     constexpr auto optionScopes = std::to_array<std::pair<std::string_view, std::string_view>>({
         {"--pid", " list name user show top "}, {"-p", " list name user show top "},
-        {"--name", filterCommands}, {"--user", filterCommands}, {"-u", filterCommands},
+        {"--name", " list user top "}, {"--user", " list name top "}, {"-u", " list name top "},
         {"--state", filterCommands}, {"-s", filterCommands}, {"--ppid", filterCommands},
         {"--uid", filterCommands}, {"--min-rss", filterCommands}, {"--max-rss", filterCommands},
         {"--min-threads", filterCommands}, {"--max-threads", filterCommands},
@@ -296,8 +296,8 @@ void printUsage() {
               << "  --affinity               Show CPU affinity mask\n"
               << "  --perf [ms]              Show sampled CPU and disk I/O usage (default 200 ms)\n"
               << "\nProcess filters for list, name, user and top:\n"
-              << "  --name <name>            Match part of a process name, ignoring ASCII case\n"
-              << "  -u, --user <username>    Filter processes by username\n"
+              << "  --name <name>            Match part of a process name, ignoring ASCII case (list, user, top)\n"
+              << "  -u, --user <username>    Filter processes by username (list, name, top)\n"
               << "  -s, --state <char>       Filter processes by state (e.g., 'R', 'S', 'Z')\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"

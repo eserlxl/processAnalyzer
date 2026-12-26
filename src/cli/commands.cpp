@@ -187,13 +187,12 @@ struct SectionCheck {
 
 int printSystemJson(const ProcessAnalyzer& analyzer) {
     const auto sampleDuration = std::chrono::milliseconds(kCpuSampleMs);
-    // The five rate samples are independent /proc reads; run them
-    // concurrently so the command waits one window, not five.
-    auto fCpu       = std::async(std::launch::async, [&]{ return analyzer.getSystemCpuUsage(sampleDuration); });
-    auto fPerCpu    = std::async(std::launch::async, [&]{ return analyzer.getPerCpuUsage(sampleDuration); });
-    auto fNetRates  = std::async(std::launch::async, [&]{ return analyzer.getNetworkInterfaceRates(sampleDuration); });
-    auto fDiskRates = std::async(std::launch::async, [&]{ return analyzer.getSystemDiskIoRates(sampleDuration); });
-    auto fActRates  = std::async(std::launch::async, [&]{ return analyzer.getSystemActivityRates(sampleDuration); });
+    // The default policy lets independent samples overlap when threads are available.
+    auto fCpu       = std::async([&]{ return analyzer.getSystemCpuUsage(sampleDuration); });
+    auto fPerCpu    = std::async([&]{ return analyzer.getPerCpuUsage(sampleDuration); });
+    auto fNetRates  = std::async([&]{ return analyzer.getNetworkInterfaceRates(sampleDuration); });
+    auto fDiskRates = std::async([&]{ return analyzer.getSystemDiskIoRates(sampleDuration); });
+    auto fActRates  = std::async([&]{ return analyzer.getSystemActivityRates(sampleDuration); });
     std::vector<std::string> members;
     auto quote = [](std::string_view s) { return "\"" + jsonEscape(s) + "\""; };
     SectionCheck check;
@@ -330,14 +329,12 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
 
 int printSystemReport(const ProcessAnalyzer& analyzer) {
     const StreamFormatGuard formatGuard(std::cout);
-    // Launch the five independent rate samples concurrently so the report
-    // waits a single 200 ms window instead of five sequential ones.
     const auto rateSample = std::chrono::milliseconds(kCpuSampleMs);
-    auto fCpuUsage   = std::async(std::launch::async, [&]{ return analyzer.getSystemCpuUsage(rateSample); });
-    auto fPerCpu     = std::async(std::launch::async, [&]{ return analyzer.getPerCpuUsage(rateSample); });
-    auto fNetRates   = std::async(std::launch::async, [&]{ return analyzer.getNetworkInterfaceRates(rateSample); });
-    auto fDiskRates  = std::async(std::launch::async, [&]{ return analyzer.getSystemDiskIoRates(rateSample); });
-    auto fActRates   = std::async(std::launch::async, [&]{ return analyzer.getSystemActivityRates(rateSample); });
+    auto fCpuUsage   = std::async([&]{ return analyzer.getSystemCpuUsage(rateSample); });
+    auto fPerCpu     = std::async([&]{ return analyzer.getPerCpuUsage(rateSample); });
+    auto fNetRates   = std::async([&]{ return analyzer.getNetworkInterfaceRates(rateSample); });
+    auto fDiskRates  = std::async([&]{ return analyzer.getSystemDiskIoRates(rateSample); });
+    auto fActRates   = std::async([&]{ return analyzer.getSystemActivityRates(rateSample); });
     SectionCheck check;
     // System info
     auto infoResult = analyzer.getSystemInfo();
@@ -1024,6 +1021,10 @@ int runUnknownCommand(const ParsedArguments& args) {
 }
 
 int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
+    if (args.showHelp) {
+        printUsage();
+        return 0;
+    }
     if (args.command == "signal") {
         return runSignal(args, analyzer);
     }

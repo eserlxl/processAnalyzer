@@ -154,6 +154,7 @@ protected:
 
         mockProc.createUptime(uptimeSeconds, idleSeconds);
         mockProc.createVersion("Linux version 6.0.0-test");
+        mockProc.createFileAt("etc/os-release", "NAME=Test\n");
         mockProc.createFileAt("sys/kernel/hostname", "test-host\n");
         mockProc.createFileAt("loadavg", "17.42 0.04 1.25 1/2 200\n");
         const MockProc::SystemStatData cpuStat{
@@ -271,6 +272,18 @@ TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {
 
     EXPECT_EQ(result, 1);
     EXPECT_EQ(err.str(), "Error: cannot write the output: " + std::generic_category().message(ENOSPC) + '\n');
+}
+
+using HelpOutputTest = CliCommandsTest;
+
+TEST_F(HelpOutputTest, ReportsWriteFailure) {
+    args.showHelp = true;
+    StopOnSecondMarkerBuf buffer("\n");
+    const ScopedCoutBuf redirect(&buffer);
+
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_TRUE(buffer.str().starts_with("Usage: processAnalyzer"));
+    EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
 }
 
 class MachineOutputTest : public CliCommandsTest {};
@@ -873,6 +886,26 @@ TEST_F(CliCommandsTest, SystemJson) {
 
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+using SystemWithoutThreadsTest = CliCommandsTest;
+
+TEST_F(SystemWithoutThreadsTest, PrintsReport) {
+    if (::geteuid() == 0) GTEST_SKIP() << "RLIMIT_NPROC does not apply to root";
+
+    populateSystemTree();
+    args.command = "system";
+    constexpr rlimit noProcesses{.rlim_cur = 0, .rlim_max = 0};
+    for (const bool json : {false, true}) {
+        const auto section = json ? "\"system_activity_rates\"" : "=== System Activity Rates (200 ms sample) ===";
+        SCOPED_TRACE(section);
+        EXPECT_EXIT({
+            if (::setrlimit(RLIMIT_NPROC, &noProcesses) != 0) ::_exit(2);
+            if (json) args.outputFormat = "json";
+            // A measurement that fails leaves its message behind.
+            ::_exit(runCommand(args, analyzer) == 0 && out.str().contains(section) && err.str().empty() ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
 }
 
 TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {

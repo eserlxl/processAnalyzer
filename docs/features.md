@@ -14,6 +14,7 @@
 ## Filters and sort keys
 
 `list`, `name`, `user`, and `top` accept these [process filters](usage.md#filtering-options).
+`name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
 
 | Match | Options |
 | :--- | :--- |

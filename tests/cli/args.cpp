@@ -614,6 +614,15 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     }
 }
 
+TEST_F(OptionScopeTest, RejectsFiltersThatReplaceOperands) {
+    for (const auto& [command, option] : std::to_array<std::pair<std::string, std::string>>({
+             {"name", "--name"}, {"user", "--user"}, {"user", "-u"},
+         })) {
+        expectParse({command, "worker", option, "other"},
+                    {option, "cannot be used with the '" + command + "' command."});
+    }
+}
+
 TEST_F(OptionScopeTest, ChecksConflictingOptions) {
     struct Case {
         std::vector<std::string> args;

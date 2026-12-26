@@ -14,7 +14,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [`top`](#top-command)
   - [`summary`](#summary-command)
   - [Process Management](#process-management-commands)
-- [Options Reference](#-options-reference)
+- [Options Reference](#%EF%B8%8F-options-reference)
   - [Filtering Options](#filtering-options)
   - [Sorting Options](#sorting-options)
   - [Output Control](#output-control)
@@ -247,9 +247,10 @@ Use that form when a text filter value matches an option name, as in
 
 ### Filtering Options
 
-Use these filters with `list`, `name`, and `user`. All three modes of `top` also
-accept them except for the six connection filters from `--network <port>`
-through `--net-state`.
+`list` accepts all these filters. The arguments to `name` and `user` already
+set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-u`.
+All three modes of `top` accept every filter except the six connection filters
+from `--network <port>` through `--net-state`.
 
 Regular expression filters are case-sensitive.
 
