@@ -6,9 +6,12 @@
 #include "analyzer/network_model.h"
 #include "utils/testing_framework.h" // For MockProc
 
+#include <array>
+#include <bit>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 
@@ -129,6 +132,93 @@ TEST(GetNetworkConnectionsTcp6, ParsesTcp6Connection) {
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().protocol, "TCP6");
     EXPECT_EQ(result.value().front().localPort, kTcp6LocalPort);
+}
+
+class SocketTableTest : public ::testing::Test {
+protected:
+    static constexpr int pid = 100;
+    static constexpr int socketFd = 10;
+    static constexpr std::string_view header =
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+
+    MockProc mockProc{"mock_proc_socket_table"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
+
+    void SetUp() override {
+        mockProc.createDirectoryAt("net");
+        mockProc.buildProcess(pid).withName("netproc").withParent(1)
+            .withFd(socketFd, "socket:[1000]").create();
+    }
+};
+
+TEST_F(SocketTableTest, IgnoresInodeMatchInUidField) {
+    mockProc.createFileAt("net/tcp", std::string(header) +
+        "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345\n");
+
+    const auto result = analyzer.getNetworkConnections(pid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+}
+
+TEST_F(SocketTableTest, DropsBrokenRowsAndKeepsValidRow) {
+    constexpr std::array brokenRows{
+        "   0: 00000000:10000 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1000\n",
+        "   0: 00000000:50 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1000\n",
+        "   0: 00000000:1F90 0000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1000\n",
+        "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000\n",
+        "   0: 00000000:1F90 00000000:0000 X1 00000000:00000000 00:00000000 00000000 500 0 1000\n",
+        "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1000x 1000\n",
+    };
+    constexpr std::string_view validRow =
+        "   1: 00000000:01BB 00000000:0000 FF 00000000:00000000 00:00000000 00000000\t500 0 01000\n";
+
+    for (const auto* brokenRow : brokenRows) {
+        SCOPED_TRACE(brokenRow);
+        mockProc.createFileAt("net/tcp", (std::string(header) + brokenRow).append(validRow));
+
+        const auto result = analyzer.getNetworkConnections(pid);
+        ASSERT_TRUE(result.has_value());
+        EXPECT_EQ(result->size(), 1U);
+        ASSERT_FALSE(result->empty());
+        EXPECT_EQ(result->back().localPort, 443U);
+        EXPECT_EQ(result->back().inode, 1000U);
+        EXPECT_EQ(result->back().state, "UNKNOWN");
+    }
+}
+
+TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
+    constexpr bool littleEndian = std::endian::native == std::endian::little;
+    constexpr const char* localEndpoint = littleEndian ? "B80D012078563412EFCDAB9004030201:01BB"
+                                                      : "20010DB81234567890ABCDEF01020304:01BB";
+    constexpr const char* remoteEndpoint = littleEndian ? "0000000000000000FFFF0000010200C0:0050"
+                                                       : "00000000000000000000FFFFC0000201:0050";
+    mockProc.createFileAt("net/tcp6", std::string(header) +
+        "   0: " + localEndpoint + " " + remoteEndpoint +
+        " 01 00000000:00000000 00:00000000 00000000 500 0 1000\n");
+
+    const auto result = analyzer.getNetworkConnections(pid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 1U);
+    EXPECT_EQ(result->front().localAddress, "2001:db8:1234:5678:90ab:cdef:102:304");
+    EXPECT_EQ(result->front().remoteAddress, "::ffff:192.0.2.1");
+    EXPECT_EQ(result->front().addressFamily, AddressFamily::iPv6);
+}
+
+TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
+    constexpr const char* peer = std::endian::native == std::endian::little ? "010200C0:0050"
+                                                                         : "C0000201:0050";
+    mockProc.createFileAt("net/udp", std::string(header) +
+        "   0: 00000000:14E9 " + peer + " 01 00000000:00000000 00:00000000 00000000 500 0 1000\n"
+        "   1: 00000000:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 500 0 1000\n");
+
+    const auto result = analyzer.getNetworkConnections(pid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 2U);
+    EXPECT_EQ(result->front().state, "ESTABLISHED");
+    EXPECT_EQ(result->front().remoteAddress, "192.0.2.1");
+    EXPECT_EQ(result->back().state, "UNCONN");
+    EXPECT_EQ(result->back().remoteAddress, "*");
+    EXPECT_EQ(result->back().remotePort, 0U);
 }
 
 TEST(NetworkDescriptorAccessTest, LockedFdFolderReturnsPermissionDenied) {

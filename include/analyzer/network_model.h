@@ -30,7 +30,7 @@ struct NetworkConnection {
     std::string remoteAddress; // Remote IP address, e.g., "192.168.1.100" or "*"
     uint16_t localPort = 0;        // Local port number
     uint16_t remotePort = 0;       // Remote port number (0 if not connected/LISTEN)
-    std::string state;       // Connection state, e.g., "ESTABLISHED", "LISTEN", "TIME_WAIT"
+    std::string state;       // e.g., "ESTABLISHED", "LISTEN", "TIME_WAIT"; UDP: "ESTABLISHED" or "UNCONN"
     uint64_t inode = 0;               // Socket inode number
     uint64_t timeout = 0;             // Connection timeout
     AddressFamily addressFamily = AddressFamily::unknown; // IPv4 or IPv6

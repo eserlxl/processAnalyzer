@@ -264,6 +264,8 @@ Regular expression filters are case-sensitive.
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
+A UDP socket with a fixed peer is `ESTABLISHED`, any other one is `UNCONN`, as in `ss`.
+
 ### Sorting Options
 
 Apply these options with `list`, `name`, or `user` to order the results.

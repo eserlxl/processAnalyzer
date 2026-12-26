@@ -3,126 +3,74 @@
 
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
+#include "analyzer/network_model.h"
 #include "utils/file.h"
 #include "utils/string.h"
-#include "analyzer/network_model.h"
 
+#include <arpa/inet.h>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
-
-#include <format>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
-#include <set>
-
-#include <cstring>
 
 constexpr int decimalBase = 10;
 
 namespace {
-    constexpr std::string_view anyIpV4AddrPort = "00000000:0000";
-    constexpr std::string_view anyIpV6AddrPort = "00000000000000000000000000000000:0000";
     constexpr int hexBase = 16;
-    constexpr size_t ipv4HexLen = 8;
-    constexpr size_t ipv6HexLen = 32;
-    constexpr size_t ipv6ChunkLen = 8;
-    constexpr size_t ipv6ChunkCount = 4;
-    constexpr std::string_view ipv4MappedPrefix = "0000000000000000FFFF0000";
-    constexpr size_t ipv4HexLenInIpv6 = 8;
 
-    // Holds the result of parsing a procfs network address entry.
     struct IpPortInfo {
         std::string ip;
-        uint16_t port = 0;
-        AddressFamily family = AddressFamily::unknown;
-        bool success = false;
+        uint16_t port;
     };
 
+    // Reads "0100007F:1F90". The kernel prints the 32-bit words of an address as numbers in the byte order
+    // of this machine, so the parsed words hold the bytes of the address again.
+    std::optional<IpPortInfo> parseIpPort(std::string_view endpoint, bool isIpv6) {
+        constexpr size_t wordDigits = 8;
+        constexpr size_t portDigits = 4;
+        const size_t addressDigits = isIpv6 ? 4 * wordDigits : wordDigits;
+        if (endpoint.size() != addressDigits + 1 + portDigits || endpoint[addressDigits] != ':') return std::nullopt;
 
-    IpPortInfo parseIpPort(const std::string& addrStr) {
-        IpPortInfo result;
-        size_t colonPos = addrStr.find(':');
-        if (colonPos == std::string::npos) return result;
+        const auto port = utils::parseInteger<uint16_t>(endpoint.substr(addressDigits + 1), hexBase);
+        if (!port) return std::nullopt;
 
-        std::string ipHex = addrStr.substr(0, colonPos);
-        std::string portHex = addrStr.substr(colonPos + 1);
-
-        if (auto parsedPort = utils::parseInteger<long>(portHex, hexBase)) {
-            result.port = static_cast<uint16_t>(*parsedPort);
-        } else {
-            return result; // Invalid port
+        std::vector<uint32_t> words;
+        for (size_t start = 0; start < addressDigits; start += wordDigits) {
+            const auto word = utils::parseInteger<uint32_t>(endpoint.substr(start, wordDigits), hexBase);
+            if (!word) return std::nullopt;
+            words.push_back(*word);
         }
 
-        auto formatIpv4 = [](uint32_t ipValue) {
-            const unsigned octet1 = ipValue & 0xFFU;
-            const unsigned octet2 = (ipValue >> 8U) & 0xFFU;
-            const unsigned octet3 = (ipValue >> 16U) & 0xFFU;
-            const unsigned octet4 = (ipValue >> 24U) & 0xFFU;
-            return std::format("{}.{}.{}.{}", octet1, octet2, octet3, octet4);
-        };
-
-        if (ipHex.length() == ipv4HexLen) { // IPv4
-            auto ipValue = utils::parseInteger<uint32_t>(ipHex, hexBase);
-            if (!ipValue) return result;
-
-            result.ip = formatIpv4(*ipValue);
-            result.family = AddressFamily::iPv4;
-            result.success = true;
-        } else if (ipHex.length() == ipv6HexLen) { // IPv6
-            if (ipHex.starts_with(ipv4MappedPrefix)) {
-                auto ipValue = utils::parseInteger<uint32_t>(ipHex.substr(ipv4MappedPrefix.length(), ipv4HexLenInIpv6), hexBase);
-                if (!ipValue) return result;
-
-                result.ip = std::format("::ffff:{}", formatIpv4(*ipValue));
-                result.family = AddressFamily::iPv6;
-                result.success = true;
-                return result;
-            }
-            
-            struct in6_addr in6{};
-            for(size_t i = 0; i < ipv6ChunkCount; ++i) {
-                std::string chunkHex = ipHex.substr(i * ipv6ChunkLen, ipv6ChunkLen);
-                for(size_t j = 0; j < 4; ++j) {
-                    auto byteVal = utils::parseInteger<unsigned int>(chunkHex.substr((3 - j) * 2, 2), hexBase);
-                    if (!byteVal) return result;
-                    in6.s6_addr[(i * 4) + j] = static_cast<uint8_t>(*byteVal);
-                }
-            }
-
-            std::array<char, INET6_ADDRSTRLEN> buf{};
-            if (inet_ntop(AF_INET6, &in6, buf.data(), buf.size())) {
-                result.ip = std::string(buf.data());
-                result.family = AddressFamily::iPv6;
-                result.success = true;
-            }
-        }
-        return result;
+        std::array<char, INET6_ADDRSTRLEN> text{};
+        if (::inet_ntop(isIpv6 ? AF_INET6 : AF_INET, words.data(), text.data(), text.size()) == nullptr) return std::nullopt;
+        return IpPortInfo{.ip = text.data(), .port = *port};
     }
 
-    std::string getTcpState(const std::string& stateHex) {
-        if (auto stateInt = utils::parseInteger<int>(stateHex, hexBase)) {
-            switch (*stateInt) {
-                case TCP_ESTABLISHED: return "ESTABLISHED";
-                case TCP_SYN_SENT: return "SYN_SENT";
-                case TCP_SYN_RECV: return "SYN_RECV";
-                case TCP_FIN_WAIT1: return "FIN_WAIT1";
-                case TCP_FIN_WAIT2: return "FIN_WAIT2";
-                case TCP_TIME_WAIT: return "TIME_WAIT";
-                case TCP_CLOSE: return "CLOSE";
-                case TCP_CLOSE_WAIT: return "CLOSE_WAIT";
-                case TCP_LAST_ACK: return "LAST_ACK";
-                case TCP_LISTEN: return "LISTEN";
-                case TCP_CLOSING: return "CLOSING";
-                default: return "UNKNOWN";
-            }
+    std::string_view getSocketState(uint8_t state, bool isUdp) {
+        if (state == TCP_ESTABLISHED) return "ESTABLISHED";
+        if (isUdp) return state == TCP_CLOSE ? "UNCONN" : "UNKNOWN";
+        switch (state) {
+            case TCP_SYN_SENT: return "SYN_SENT";
+            case TCP_SYN_RECV: return "SYN_RECV";
+            case TCP_FIN_WAIT1: return "FIN_WAIT1";
+            case TCP_FIN_WAIT2: return "FIN_WAIT2";
+            case TCP_TIME_WAIT: return "TIME_WAIT";
+            case TCP_CLOSE: return "CLOSE";
+            case TCP_CLOSE_WAIT: return "CLOSE_WAIT";
+            case TCP_LAST_ACK: return "LAST_ACK";
+            case TCP_LISTEN: return "LISTEN";
+            case TCP_CLOSING: return "CLOSING";
+            default: return "UNKNOWN";
         }
-        return "UNKNOWN";
     }
 
     std::vector<NetworkConnection> parseNetFile(const std::filesystem::path& filePath, std::string_view protocolName, const std::set<uint64_t>& interestingInodes) {
@@ -135,54 +83,34 @@ namespace {
         if (!std::getline(ss, line)) return connections;
 
         const bool isUdp = protocolName.starts_with("UDP");
+        const bool isIpv6 = protocolName.ends_with('6');
 
         while (std::getline(ss, line)) {
-            std::stringstream lineSs(line);
-            std::vector<std::string> tokens;
-            std::string token;
-            while(lineSs >> token) tokens.push_back(token);
+            // sl, local, remote, state, queues, timer, retransmits, uid, timeout, inode
+            constexpr size_t inodeField = 9;
+            const auto fields = Internal::splitFields(line);
+            if (fields.size() <= inodeField) continue;
 
-            if (tokens.size() < 4) continue;
+            const auto inode = utils::parseInteger<uint64_t>(fields[inodeField]);
+            if (!inode || !interestingInodes.contains(*inode)) continue;
 
-            // Search for an inode from the set of interesting inodes among all tokens after index 3.
-            uint64_t foundInode = 0;
-            for (size_t i = 4; i < tokens.size(); ++i) {
-                if (auto val = utils::parseInteger<uint64_t>(tokens[i], decimalBase)) {
-                    if (interestingInodes.contains(*val)) {
-                        foundInode = *val;
-                        break;
-                    }
-                }
-            }
+            auto local = parseIpPort(fields[1], isIpv6);
+            auto remote = parseIpPort(fields[2], isIpv6);
+            const auto state = utils::parseInteger<uint8_t>(fields[3], hexBase);
+            if (!local || !remote || !state) continue;
 
-            if (foundInode == 0) continue;
-
-            const auto& localAddrStr = tokens[1];
-            const auto& remoteAddrStr = tokens[2];
-            
-            auto localInfo = parseIpPort(localAddrStr);
-            if (!localInfo.success) continue;
-
-            auto remoteInfo = parseIpPort(remoteAddrStr);
-
+            const bool noPeer = fields[2].find_first_not_of("0:") == std::string_view::npos;
             NetworkConnection conn;
-            conn.protocol = std::string(protocolName);
-            conn.addressFamily = localInfo.family;
+            conn.protocol = protocolName;
+            conn.localAddress = std::move(local->ip);
+            conn.remoteAddress = noPeer ? "*" : std::move(remote->ip);
+            conn.localPort = local->port;
+            conn.remotePort = remote->port;
+            conn.state = getSocketState(*state, isUdp);
+            conn.inode = *inode;
+            conn.addressFamily = isIpv6 ? AddressFamily::iPv6 : AddressFamily::iPv4;
             conn.socketType = isUdp ? SocketType::udp : SocketType::tcp;
-            conn.localAddress = localInfo.ip;
-            conn.localPort = localInfo.port;
-
-            if (!remoteInfo.success || remoteAddrStr == anyIpV4AddrPort || remoteAddrStr == anyIpV6AddrPort) {
-                conn.remoteAddress = "*";
-                conn.remotePort = 0;
-            } else {
-                conn.remoteAddress = remoteInfo.ip;
-                conn.remotePort = remoteInfo.port;
-            }
-            
-            conn.state = isUdp ? "UNKNOWN" : getTcpState(tokens[3]);
-            conn.inode = foundInode;
-            connections.push_back(conn);
+            connections.push_back(std::move(conn));
         }
         return connections;
     }
