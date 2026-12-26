@@ -5,6 +5,8 @@
 
 #include "utils/scoped_fd.h"
 #include "utils/types.h"
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -40,5 +42,9 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkPidPathExistsAndPermissions(const std::filesystem::path& procPath, pid_t pid);
+// Growth of a counter between two samples, 0 when it fell because it was restarted.
+uint64_t counterDelta(uint64_t before, uint64_t after) noexcept;
+// The same per second of the time that passed between the samples.
+double counterRate(uint64_t before, uint64_t after, std::chrono::steady_clock::duration elapsed) noexcept;
 
 } // namespace Internal

@@ -108,4 +108,13 @@ utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, p
     return {};
 }
 
+uint64_t counterDelta(uint64_t before, uint64_t after) noexcept {
+    return after > before ? after - before : 0;
+}
+
+double counterRate(uint64_t before, uint64_t after, std::chrono::steady_clock::duration elapsed) noexcept {
+    const double seconds = std::chrono::duration<double>(elapsed).count();
+    return seconds > 0.0 ? static_cast<double>(counterDelta(before, after)) / seconds : 0.0;
+}
+
 } // namespace Internal

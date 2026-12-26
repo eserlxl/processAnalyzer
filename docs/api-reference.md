@@ -66,6 +66,8 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getSystemCpuStats()`: Returns raw aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) from the first `cpu` line in `/proc/stat`.
 
 ### System Performance Metrics
+Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out.
+
 -   `getSystemCpuUsage(duration)`: Samples `/proc/stat` before and after the given `std::chrono::milliseconds` sleep, returns `SystemCpuUsage.cpuPercentage` in `[0, 100]`.
 -   `getPerCpuUsage(duration)`: Samples `/proc/stat` per-CPU lines before and after the given `std::chrono::milliseconds` sleep; returns `PerCpuUsage.cpuUsages` — one `SingleCpuUsage{cpuId, cpuPercentage}` per core, each in `[0, 100]`.
 -   `getNetworkInterfaceRates(duration)`: Samples `/proc/net/dev` counters before and after `duration`, returns one `NetworkInterfaceRates{interfaceName, rxBytesPerSec, txBytesPerSec, rxPacketsPerSec, txPacketsPerSec}` per interface.

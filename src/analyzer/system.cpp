@@ -8,7 +8,8 @@
 #include "utils/file.h"
 #include "utils/string.h"
 
-#include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <string>
 #include <sstream>
 #include <thread>
@@ -23,15 +24,24 @@ namespace {
 
 struct RawCpuLine {
     int cpuId = -1;
-    unsigned long long user = 0;
-    unsigned long long nice = 0;
-    unsigned long long system = 0;
-    unsigned long long idle = 0;
-    unsigned long long iowait = 0;
-    unsigned long long irq = 0;
-    unsigned long long softirq = 0;
-    unsigned long long steal = 0;
+    SystemCpuStats stats;
 };
+
+double computeCpuPercentage(const SystemCpuStats& before, const SystemCpuStats& after) noexcept {
+    const uint64_t busyDelta = Internal::counterDelta(before.user, after.user)
+                             + Internal::counterDelta(before.nice, after.nice)
+                             + Internal::counterDelta(before.system, after.system)
+                             + Internal::counterDelta(before.irq, after.irq)
+                             + Internal::counterDelta(before.softirq, after.softirq)
+                             + Internal::counterDelta(before.steal, after.steal);
+    const uint64_t idleDelta = Internal::counterDelta(before.idle, after.idle)
+                             + Internal::counterDelta(before.iowait, after.iowait);
+    if (busyDelta + idleDelta == 0) {
+        return 0.0;
+    }
+    constexpr double percentScale = 100.0;
+    return static_cast<double>(busyDelta) / static_cast<double>(busyDelta + idleDelta) * percentScale;
+}
 
 // Parse all per-CPU lines (cpu0, cpu1, ...) from /proc/stat content.
 // Lines starting with "cpu " (aggregate) or non-digit suffix are skipped.
@@ -45,8 +55,8 @@ std::vector<RawCpuLine> parsePerCpuLines(const std::string& content) {
         std::istringstream ls(line);
         std::string label;
         RawCpuLine raw;
-        if (!(ls >> label >> raw.user >> raw.nice >> raw.system >> raw.idle
-                        >> raw.iowait >> raw.irq >> raw.softirq >> raw.steal)) {
+        if (!(ls >> label >> raw.stats.user >> raw.stats.nice >> raw.stats.system >> raw.stats.idle
+                        >> raw.stats.iowait >> raw.stats.irq >> raw.stats.softirq >> raw.stats.steal)) {
             continue;
         }
         raw.cpuId = std::stoi(label.substr(3));
@@ -219,17 +229,19 @@ utils::Result<SystemActivityRates> ProcessAnalyzer::getSystemActivityRates(
     std::chrono::milliseconds duration) const {
     auto snap1 = getSystemActivityStats();
     if (!snap1) return std::unexpected(snap1.error());
+    const auto t1 = std::chrono::steady_clock::now();
 
     std::this_thread::sleep_for(duration);
 
     auto snap2 = getSystemActivityStats();
     if (!snap2) return std::unexpected(snap2.error());
+    const auto t2 = std::chrono::steady_clock::now();
 
-    const double secs = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
+    const auto elapsed = t2 - t1;
     return SystemActivityRates{
-        .contextSwitchesPerSec = static_cast<double>(snap2->contextSwitches - snap1->contextSwitches) / secs,
-        .interruptsPerSec      = static_cast<double>(snap2->interruptsTotal  - snap1->interruptsTotal)  / secs,
-        .processForkRate       = static_cast<double>(snap2->processesForked  - snap1->processesForked)  / secs,
+        .contextSwitchesPerSec = Internal::counterRate(snap1->contextSwitches, snap2->contextSwitches, elapsed),
+        .interruptsPerSec      = Internal::counterRate(snap1->interruptsTotal, snap2->interruptsTotal, elapsed),
+        .processForkRate       = Internal::counterRate(snap1->processesForked, snap2->processesForked, elapsed),
     };
 }
 
@@ -274,20 +286,7 @@ utils::Result<SystemCpuUsage> ProcessAnalyzer::getSystemCpuUsage(std::chrono::mi
         return std::unexpected(stats2.error());
     }
 
-    const auto active1 = stats1->user + stats1->nice + stats1->system
-                         + stats1->irq + stats1->softirq + stats1->steal;
-    const auto active2 = stats2->user + stats2->nice + stats2->system
-                         + stats2->irq + stats2->softirq + stats2->steal;
-    const auto total1  = active1 + stats1->idle + stats1->iowait;
-    const auto total2  = active2 + stats2->idle + stats2->iowait;
-
-    const auto totalDelta = total2 - total1;
-    if (totalDelta == 0ULL) {
-        return SystemCpuUsage{0.0};
-    }
-
-    const auto activeDelta = static_cast<double>(active2 - active1);
-    return SystemCpuUsage{activeDelta / static_cast<double>(totalDelta) * 100.0};
+    return SystemCpuUsage{computeCpuPercentage(*stats1, *stats2)};
 }
 
 // Implementation of ProcessAnalyzer::getSystemDiskIoStats
@@ -321,13 +320,15 @@ utils::Result<std::vector<DiskIoDeviceRates>> ProcessAnalyzer::getSystemDiskIoRa
     std::chrono::milliseconds duration) const {
     auto snap1 = getSystemDiskIoStats();
     if (!snap1) return std::unexpected(snap1.error());
+    const auto t1 = std::chrono::steady_clock::now();
 
     std::this_thread::sleep_for(duration);
 
     auto snap2 = getSystemDiskIoStats();
     if (!snap2) return std::unexpected(snap2.error());
+    const auto t2 = std::chrono::steady_clock::now();
 
-    const double secs = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
+    const auto elapsed = t2 - t1;
 
     std::unordered_map<std::string, const DiskIoDeviceStats*> map1;
     map1.reserve(snap1->size());
@@ -342,11 +343,11 @@ utils::Result<std::vector<DiskIoDeviceRates>> ProcessAnalyzer::getSystemDiskIoRa
         if (it == map1.end()) continue;
         const auto& s1 = *it->second;
         DiskIoDeviceRates r;
-        r.deviceName          = s2.deviceName;
-        r.readsPerSec         = static_cast<double>(s2.readsCompleted  - s1.readsCompleted)  / secs;
-        r.writesPerSec        = static_cast<double>(s2.writesCompleted - s1.writesCompleted) / secs;
-        r.sectorsReadPerSec   = static_cast<double>(s2.sectorsRead     - s1.sectorsRead)     / secs;
-        r.sectorsWrittenPerSec= static_cast<double>(s2.sectorsWritten  - s1.sectorsWritten)  / secs;
+        r.deviceName           = s2.deviceName;
+        r.readsPerSec          = Internal::counterRate(s1.readsCompleted, s2.readsCompleted, elapsed);
+        r.writesPerSec         = Internal::counterRate(s1.writesCompleted, s2.writesCompleted, elapsed);
+        r.sectorsReadPerSec    = Internal::counterRate(s1.sectorsRead, s2.sectorsRead, elapsed);
+        r.sectorsWrittenPerSec = Internal::counterRate(s1.sectorsWritten, s2.sectorsWritten, elapsed);
         rates.push_back(std::move(r));
     }
     return rates;
@@ -485,21 +486,21 @@ utils::Result<PerCpuUsage> ProcessAnalyzer::getPerCpuUsage(std::chrono::millisec
     const auto snap1 = parsePerCpuLines(*content1);
     const auto snap2 = parsePerCpuLines(*content2);
 
+    std::unordered_map<int, const RawCpuLine*> map1;
+    map1.reserve(snap1.size());
+    for (const auto& s : snap1) {
+        map1.emplace(s.cpuId, &s);
+    }
+
     PerCpuUsage result;
-    const auto count = std::min(snap1.size(), snap2.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto& s1 = snap1[i];
-        const auto& s2 = snap2[i];
-        const auto active1 = s1.user + s1.nice + s1.system + s1.irq + s1.softirq + s1.steal;
-        const auto active2 = s2.user + s2.nice + s2.system + s2.irq + s2.softirq + s2.steal;
-        const auto total1  = active1 + s1.idle + s1.iowait;
-        const auto total2  = active2 + s2.idle + s2.iowait;
-        const auto totalDelta = total2 - total1;
-        double pct = 0.0;
-        if (totalDelta > 0ULL) {
-            pct = static_cast<double>(active2 - active1) / static_cast<double>(totalDelta) * 100.0;
-        }
-        result.cpuUsages.push_back(SingleCpuUsage{.cpuId = s2.cpuId, .cpuPercentage = pct});
+    result.cpuUsages.reserve(snap2.size());
+    for (const auto& s2 : snap2) {
+        auto it = map1.find(s2.cpuId);
+        if (it == map1.end()) continue;
+        result.cpuUsages.push_back(SingleCpuUsage{
+            .cpuId = s2.cpuId,
+            .cpuPercentage = computeCpuPercentage(it->second->stats, s2.stats),
+        });
     }
     return result;
 }

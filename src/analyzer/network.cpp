@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "analyzer/internal/helpers.h"
 #include "utils/file.h"
 #include "utils/string.h"
 #include "analyzer/network_model.h"
 
-#include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <sstream>
 #include <thread>
@@ -281,13 +283,15 @@ utils::Result<std::vector<NetworkInterfaceRates>> ProcessAnalyzer::getNetworkInt
     std::chrono::milliseconds duration) const {
     auto snap1 = getNetworkInterfaceStats();
     if (!snap1) return std::unexpected(snap1.error());
+    const auto t1 = std::chrono::steady_clock::now();
 
     std::this_thread::sleep_for(duration);
 
     auto snap2 = getNetworkInterfaceStats();
     if (!snap2) return std::unexpected(snap2.error());
+    const auto t2 = std::chrono::steady_clock::now();
 
-    const double secs = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
+    const auto elapsed = t2 - t1;
 
     std::unordered_map<std::string, const NetworkInterfaceStats*> map1;
     map1.reserve(snap1->size());
@@ -302,11 +306,11 @@ utils::Result<std::vector<NetworkInterfaceRates>> ProcessAnalyzer::getNetworkInt
         if (it == map1.end()) continue;
         const auto& s1 = *it->second;
         NetworkInterfaceRates r;
-        r.interfaceName    = s2.interfaceName;
-        r.rxBytesPerSec    = static_cast<double>(s2.rxBytes   - s1.rxBytes)   / secs;
-        r.txBytesPerSec    = static_cast<double>(s2.txBytes   - s1.txBytes)   / secs;
-        r.rxPacketsPerSec  = static_cast<double>(s2.rxPackets - s1.rxPackets) / secs;
-        r.txPacketsPerSec  = static_cast<double>(s2.txPackets - s1.txPackets) / secs;
+        r.interfaceName   = s2.interfaceName;
+        r.rxBytesPerSec   = Internal::counterRate(s1.rxBytes, s2.rxBytes, elapsed);
+        r.txBytesPerSec   = Internal::counterRate(s1.txBytes, s2.txBytes, elapsed);
+        r.rxPacketsPerSec = Internal::counterRate(s1.rxPackets, s2.rxPackets, elapsed);
+        r.txPacketsPerSec = Internal::counterRate(s1.txPackets, s2.txPackets, elapsed);
         rates.push_back(std::move(r));
     }
     return rates;
