@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <regex>
 #include <sched.h>
 #include <sstream>
 #include <streambuf>
@@ -392,6 +393,77 @@ TEST_F(CliCommandsTest, ListFiltersByPid) {
     EXPECT_EQ(out.str(), "[\n  {\n    \"pid\": 200,\n    \"name\": \"worker\"\n  }\n]\n");
 }
 
+auto parseCommand(std::vector<std::string> words) {
+    std::vector<char*> argv(words.size());
+    std::ranges::transform(words, argv.begin(), [](std::string& word) { return word.data(); });
+    return parseCommandLine(static_cast<int>(argv.size()), argv);
+}
+
+std::string commandOutput(const fs::path& procPath, const ParsedArguments& args) {
+    ProcessAnalyzer analyzer(procPath);
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    return out.str();
+}
+
+class CommandLineFilterTest : public MockProcTest {
+protected:
+    void expectPid(const char* option, const char* value, int expectedPid) {
+        SCOPED_TRACE(option);
+        const auto args = parseCommand({"processAnalyzer", "list", option, value, "--field", "pid"});
+        ASSERT_TRUE(args);
+        EXPECT_EQ(commandOutput(mockRootPath, *args), std::to_string(expectedPid) + "\n");
+    }
+};
+
+TEST_F(CommandLineFilterTest, ConnectionFiltersReachTheLibrary) {
+    mockProc->buildProcess(parentPid).withName("server").withFd(3, "socket:[10001]").create();
+    mockProc->buildProcess(workerPid).withName("client").withFd(3, "socket:[10002]").create();
+    const std::string tcp =
+        "header\n"
+        "0: 0100007F:1F90 0100007F:C000 01 00000000:00000000 00:00000000 00000000 1000 0 10001\n"
+        "1: 0100007F:C000 0100007F:1F90 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n";
+    mockProc->createSocketTable(parentPid, "tcp", tcp);
+    mockProc->createSocketTable(workerPid, "tcp", tcp);
+
+    expectPid("--network", "8080", parentPid);
+    expectPid("--remote-port", "8080", workerPid);
+}
+
+TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
+    mockProc->buildProcess(parentPid).withName("parent").withStat({.comm = "parent", .state = 'S'})
+        .withExe("/opt/bin/manager").withStatusField("Uid", "3999999999\t3999999999\t3999999999\t3999999999")
+        .withStatusField("VmRSS", "120 kB").withStatusField("VmSize", "3000 kB").create();
+    mockProc->buildProcess(workerPid).withName("worker").withParent(parentPid)
+        .withCmdline({"worker", "--batch"}).withStatusField("Uid", "42\t42\t42\t42")
+        .withStatusField("VmRSS", "300 kB").withStatusField("VmSize", "1200 kB")
+        .withStatusField("Threads", "4").create();
+
+    struct FilterCase {
+        const char* option;
+        const char* value;
+        int pid;
+    };
+    constexpr auto cases = std::to_array<FilterCase>({
+        {.option = "--uid", .value = "42", .pid = workerPid},
+        {.option = "--ppid", .value = "100", .pid = workerPid},
+        {.option = "--state", .value = "S", .pid = parentPid},
+        {.option = "--user", .value = "3999999999", .pid = parentPid},
+        {.option = "--cmdline", .value = "batch", .pid = workerPid},
+        {.option = "--exec-path", .value = "manager", .pid = parentPid},
+        {.option = "--min-rss", .value = "300", .pid = workerPid},
+        {.option = "--max-rss", .value = "120", .pid = parentPid},
+        {.option = "--min-vm", .value = "3000", .pid = parentPid},
+        {.option = "--max-vm", .value = "1200", .pid = workerPid},
+        {.option = "--min-threads", .value = "4", .pid = workerPid},
+        {.option = "--max-threads", .value = "1", .pid = parentPid},
+    });
+    for (const auto& [option, value, pid] : cases) {
+        expectPid(option, value, pid);
+    }
+}
+
 TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
     MockProc::ProcStatData stat;
     stat.pid = parentPid;
@@ -403,12 +475,7 @@ TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
     stat.state = 't';
     mockProc.createStat(workerPid, stat);
 
-    std::string program = "processAnalyzer";
-    std::string command = "list";
-    std::string filter = "--state";
-    std::string state = "t";
-    const std::array argv{program.data(), command.data(), filter.data(), state.data()};
-    const auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
+    const auto parsed = parseCommand({"processAnalyzer", "list", "--state", "t"});
     ASSERT_TRUE(parsed);
     args = *parsed;
     args.singleField = "pid";
@@ -792,6 +859,61 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
     EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
 }
 
+// The first scan cannot finish reading the FIFO until the next counters are in place.
+std::jthread serveFirstSample(const fs::path& file, std::string first) {
+    const auto next = file.string() + ".next";
+    fs::rename(file, next);
+    EXPECT_EQ(::mkfifo(file.c_str(), 0600), 0);
+    return std::jthread([file, next, first = std::move(first)] {
+        std::ofstream fifo(file);
+        fs::rename(next, file);
+        fifo << first;
+    });
+}
+
+TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
+    const auto args = parseCommand({"processAnalyzer", "top", "--count", "1", "--output", "json"});
+    ASSERT_TRUE(args);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
+    MockProc::ProcStatData worker{.pid = workerPid, .comm = "busy"};
+    const auto first = worker.toString();
+    constexpr unsigned long busyTicks = 100;
+    worker.utime = busyTicks;
+    mockProc->createStat(workerPid, worker);
+    const auto change = serveFirstSample(mockRootPath / std::to_string(workerPid) / "stat", first);
+
+    const auto output = commandOutput(mockRootPath, *args);
+    constexpr std::string_view prefix = R"([{"pid": 200, "cpu_percent": )";
+    ASSERT_TRUE(output.starts_with(prefix)) << output;
+    EXPECT_GT(std::stod(output.substr(prefix.size())), 0.0);
+    EXPECT_EQ(std::ranges::count(output, '{'), 1) << output;
+}
+
+TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
+    constexpr unsigned long few = 4096;
+    constexpr unsigned long many = 1024 * few;
+    const auto zero = MockProc::ProcIoStats{}.toString();
+    for (const bool json : {false, true}) {
+        SCOPED_TRACE(json ? "json" : "table");
+        // Writes decide the first ranking and reads the second.
+        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = json ? many : few}).create();
+        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = json ? few : many}).create();
+        const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
+                               : parseCommand({"processAnalyzer", "top", "--io"});
+        ASSERT_TRUE(args);
+        const auto reader = serveFirstSample(mockRootPath / std::to_string(parentPid) / "io", zero);
+        const auto writer = serveFirstSample(mockRootPath / std::to_string(workerPid) / "io", zero);
+        const auto output = commandOutput(mockRootPath, *args);
+
+        const auto rows = json
+            ? R"(\{"pid": 100, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": 0, "name": "reader"\}, )"
+              R"(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": [1-9][0-9]*, "name": "writer"\})"
+            : R"(\n200 +0 +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n)";
+        EXPECT_TRUE(std::regex_search(output, std::regex(rows))) << output;
+    }
+}
+
 TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr int limit = 5;
@@ -993,6 +1115,16 @@ TEST_F(CliCommandsTest, SystemJson) {
 
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, SystemJsonDistinguishesFreeAndAvailableMemory) {
+    populateSystemTree();
+    args.command = "system";
+    args.outputFormat = "json";
+
+    expectSuccess();
+
+    EXPECT_TRUE(out.str().contains(R"("free": 524288, "available": 786432,)")) << out.str();
 }
 
 TEST_F(CliCommandsTest, InterfaceCountersAndRatesAlignForFullLengthNames) {

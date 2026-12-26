@@ -1563,8 +1563,11 @@ TEST(HasStaticProcessFilterTest, TrueForCmdlineRegexPattern) {
 }
 
 TEST(HasStaticProcessFilterTest, TrueForEachStaticCriterion) {
+    { ParsedArguments a; a.pid = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.name = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.nameRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.cmdlineFilter = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.cmdlineRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.executablePathFilter = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.executablePathRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.user = "root"; EXPECT_TRUE(hasStaticProcessFilter(a)); }

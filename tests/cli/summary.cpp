@@ -89,7 +89,7 @@ TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {
 // The human report carries the labelled sections a reader scans for.
 TEST(SummaryTest, HumanOutputContainsKeyLabels) {
     const std::vector<ProcessInfo> procs = {
-        makeProc("S", 2, 100, 1000),
+        makeProc("S", 2, 2048, 8192),
     };
     testing::internal::CaptureStdout();
     printProcessSummary(summarizeProcesses(procs), /*asJson=*/false);
@@ -100,4 +100,6 @@ TEST(SummaryTest, HumanOutputContainsKeyLabels) {
     EXPECT_NE(out.find("By state:"), std::string::npos);
     EXPECT_NE(out.find("Zombies:"), std::string::npos);
     EXPECT_NE(out.find("Total threads:"), std::string::npos);
+    EXPECT_TRUE(out.contains("Total RSS:        2048 KB (2 MiB)\n")) << out;
+    EXPECT_TRUE(out.contains("Total VM:         8192 KB (8 MiB)\n")) << out;
 }

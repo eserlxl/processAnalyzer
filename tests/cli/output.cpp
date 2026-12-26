@@ -104,6 +104,14 @@ TEST(OutputTest, TablePrintsUppercasedHeader) {
     EXPECT_NE(out.find("bash"), std::string::npos);
 }
 
+TEST(OutputTest, TableShowsResidentAndVirtualMemory) {
+    testing::internal::CaptureStdout();
+    printProcessTable({makeProcess()}, {"rss", "vm"}, false);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_TRUE(out.contains("\n2048       4096 ")) << out;
+}
+
 TEST(OutputTest, CsvQuotesValuesContainingNewline) {
     ProcessInfo info = makeProcess();
     info.cmdline = "a\nb";
