@@ -45,6 +45,19 @@ constexpr long long oneSecond = 1LL;
 constexpr long long negativeTestValue = -100LL;
 
 // Test suite for time utility functions
+TEST(TimeUtilsTest, CurrentTimeIsBetweenClockReadings) {
+    const auto checkTime = []<typename Clock>(Clock, auto getTime) {
+        const auto before = Clock::now();
+        const auto result = getTime();
+        const auto after = Clock::now();
+        ASSERT_TRUE(result.has_value());
+        EXPECT_GE(result.value(), before);
+        EXPECT_LE(result.value(), after);
+    };
+    checkTime(std::chrono::system_clock{}, utils::getCurrentSystemTime);
+    checkTime(std::chrono::steady_clock{}, utils::getCurrentSteadyTime);
+}
+
 TEST(TimeUtilsTest, FormatElapsedTime) {
     // Test zero seconds
     auto resultZero = utils::formatElapsedTime(0);

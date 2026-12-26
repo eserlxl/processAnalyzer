@@ -16,6 +16,7 @@ TEST(StringSplitTest, SplitCharBasic) {
 TEST(StringSplitTest, SplitCharMultipleDelimiters) {
     std::vector<std::string> expected = {"one", "two", "three"};
     EXPECT_EQ(utils::split("one,,two,,,three", ',', true), expected);
+    EXPECT_EQ(utils::split(",one,,two,", ','), (std::vector<std::string>{"", "one", "", "two", ""}));
 }
 
 TEST(StringSplitTest, SplitCharLeadingDelimiter) {
@@ -57,6 +58,7 @@ TEST(StringSplitTest, SplitStringViewBasic) {
 TEST(StringSplitTest, SplitStringViewMultipleDelimiters) {
     std::vector<std::string> expected = {"one", "two", "three"};
     EXPECT_EQ(utils::split("one<-><->two<-><-><->three", "<->", true), expected);
+    EXPECT_EQ(utils::split("<->one<-><->two<->", "<->"), (std::vector<std::string>{"", "one", "", "two", ""}));
 }
 
 TEST(StringSplitTest, SplitStringViewLeadingDelimiter) {

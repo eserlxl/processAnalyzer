@@ -165,6 +165,7 @@ TEST(StringManipulationTest, ReplaceFirstEmptyString) {
 
 // --- replaceN ---
 TEST(StringManipulationTest, ReplaceNOneOccurrence) {
+    EXPECT_EQ(utils::replaceN("one one one", "one", "X", 0), "one one one");
     EXPECT_EQ(utils::replaceN("one one one", "one", "X", 1), "X one one");
 }
 

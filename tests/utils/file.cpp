@@ -3,7 +3,9 @@
 
 #include "gtest/gtest.h"
 #include "utils/core.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -249,4 +251,28 @@ TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
     ASSERT_EQ(binRes.value().size(), payload.size());
     const std::string_view binView(reinterpret_cast<const char*>(binRes.value().data()), binRes.value().size());
     EXPECT_EQ(binView, payload);
+
+    ASSERT_TRUE(utils::appendToFile(filePath, payload).has_value());
+    EXPECT_EQ(utils::readTextFile(filePath), payload + payload);
+
+    for (const auto* replacement : {"short", ""}) {
+        ASSERT_TRUE(utils::writeTextFile(filePath, replacement).has_value());
+        EXPECT_EQ(utils::readTextFile(filePath), replacement);
+    }
+}
+
+TEST_F(FileResultTest, ScopedFdCloseLeavesReusedDescriptorOpen) {
+    const int number = ::dup(STDERR_FILENO);
+    ASSERT_GE(number, 0);
+    {
+        utils::ScopedFd fd(number);
+        ASSERT_EQ(fd.close(), 0);
+        EXPECT_EQ(fd.get(), -1);
+        EXPECT_EQ(::fcntl(number, F_GETFD), -1);
+
+        ASSERT_EQ(::dup2(STDERR_FILENO, number), number);
+        EXPECT_EQ(fd.close(), 0);
+        EXPECT_NE(::fcntl(number, F_GETFD), -1);
+    }
+    EXPECT_EQ(::close(number), 0);
 }

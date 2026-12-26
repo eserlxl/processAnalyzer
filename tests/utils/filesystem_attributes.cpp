@@ -16,10 +16,20 @@
 #ifdef __linux__
 #include <grp.h>
 #include <pwd.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #endif
 
 namespace fs = std::filesystem;
+
+namespace {
+bool mountAllowsExecution(const fs::path& path) {
+    struct statvfs stats {};
+    EXPECT_EQ(::statvfs(path.c_str(), &stats), 0);
+    return (stats.f_flag & ST_NOEXEC) == 0;
+}
+}
 
 class FilesystemAttributesTest : public TempDirTest {
 protected:
@@ -116,15 +126,17 @@ TEST_F(FilesystemAttributesTest, ReadWriteExecutableChecks) {
     #ifndef _WIN32
     EXPECT_FALSE(utils::isExecutable(testFile).value());
     ASSERT_TRUE(utils::addPermissions(testFile, fs::perms::owner_exec).has_value());
-    EXPECT_TRUE(utils::isExecutable(testFile).value());
+    EXPECT_EQ(utils::isExecutable(testFile).value(), mountAllowsExecution(testFile));
     #endif
 }
 
 #ifdef __linux__
 TEST_F(FilesystemAttributesTest, Chown) {
-    auto result = utils::chown(testFile, "nonexistentuser_12345", "nonexistentgroup_12345");
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    for (const auto* owner : {"nonexistentuser_12345", ""}) {
+        auto result = utils::chown(testFile, owner, "nonexistentgroup_12345");
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
 
     if (getuid() != 0) {
         auto nonRootResult = utils::chown(testFile, "root", "");
@@ -158,6 +170,31 @@ TEST_F(FilesystemAttributesTest, ChownCurrentOwnerAndGroupSucceeds) {
 
     auto result = utils::chown(testFile, pw->pw_name, gr->gr_name);
     EXPECT_TRUE(result.has_value());
+}
+
+TEST_F(FilesystemAttributesTest, ChownChangesGroup) {
+    const int count = ::getgroups(0, nullptr);
+    ASSERT_GE(count, 0);
+    std::vector<gid_t> groups(static_cast<size_t>(count));
+    ASSERT_EQ(::getgroups(count, groups.data()), count);
+    groups.push_back(::getegid());
+
+    struct stat info {};
+    ASSERT_EQ(::stat(testFile.c_str(), &info), 0);
+    for (const auto gid : groups) {
+        if (gid == info.st_gid) continue;
+        const auto* group = ::getgrgid(gid);
+        if (group == nullptr) continue;
+
+        const auto result = utils::chown(testFile, "", group->gr_name);
+        // A user namespace can list groups that the kernel won't let us assign.
+        if (!result && ::chown(testFile.c_str(), -1, gid) != 0) continue;
+        ASSERT_TRUE(result.has_value()) << result.error().message();
+        ASSERT_EQ(::stat(testFile.c_str(), &info), 0);
+        EXPECT_EQ(info.st_gid, gid);
+        return;
+    }
+    GTEST_SKIP() << "No other named group can be assigned to the test file";
 }
 #endif
 
@@ -264,7 +301,7 @@ TEST_F(AccessCheckTest, ModeBitsOfOthersDoNotCount) {
     ASSERT_TRUE(utils::setPermissions(file, fs::perms::group_all | fs::perms::others_all).has_value());
     EXPECT_EQ(access(file), (Access{false, false, false}));
     ASSERT_TRUE(utils::setPermissions(file, fs::perms::owner_read | fs::perms::owner_exec).has_value());
-    EXPECT_EQ(access(file), (Access{true, false, true}));
+    EXPECT_EQ(access(file), (Access{true, false, mountAllowsExecution(file)}));
 }
 
 TEST_F(AccessCheckTest, FolderAccess) {

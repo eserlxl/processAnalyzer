@@ -6,6 +6,7 @@
 #include "utils/file.h" // For readTextFile
 #include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
+#include <algorithm>
 #include <array>
 #include <csignal>
 #include <cstdio>
@@ -21,7 +22,6 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
-#include <algorithm> // For std::ranges::find / std::ranges::any_of
 
 namespace fs = std::filesystem;
 
@@ -967,29 +967,28 @@ TEST_F(FilesystemOperationsTest, TraverseDirectorySkipDir) {
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectoryMaxDepth) {
-    auto root = testDir / "traverse_maxdepth";
-    ASSERT_TRUE(utils::createDirectories(root / "dir1" / "subdir1"));
-    std::ofstream(root / "dir1" / "d1_file.txt") << "d1";
-    std::ofstream(root / "dir1" / "subdir1" / "sd1_file.txt") << "sd1";
+    const auto root = testDir / "traverse_maxdepth";
+    const auto dir = root / "dir1";
+    const auto subdir = dir / "subdir1";
+    ASSERT_TRUE(utils::createDirectories(subdir));
+    std::ofstream(root / "root_file.txt") << "r";
+    std::ofstream(dir / "d1_file.txt") << "d1";
+    std::ofstream(subdir / "sd1_file.txt") << "sd1";
 
-    std::vector<fs::path> visited;
-    utils::TraversalOptions opts;
-    opts.recursive = true;
-    opts.maxDepth = 1; // recurse one level below root, no deeper
+    for (const auto& [depth, expected] : {
+             std::pair{0, std::vector{dir, root / "root_file.txt"}},
+             std::pair{1, std::vector{dir, dir / "d1_file.txt", subdir, root / "root_file.txt"}},
+         }) {
+        std::vector<fs::path> visited;
+        const utils::TraversalOptions opts{.maxDepth = depth};
+        EXPECT_TRUE(utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
+            visited.push_back(entry.path());
+            return utils::TraversalControl::Continue;
+        }, opts).has_value());
 
-    EXPECT_TRUE(utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
-        visited.push_back(entry.path());
-        return utils::TraversalControl::Continue;
-    }, opts).has_value());
-
-    auto seen = [&](const std::string& name) {
-        return std::ranges::any_of(visited,
-            [&](const fs::path& p) { return p.filename() == name; });
-    };
-    EXPECT_TRUE(seen("dir1"));
-    EXPECT_TRUE(seen("subdir1"));
-    EXPECT_TRUE(seen("d1_file.txt"));
-    EXPECT_FALSE(seen("sd1_file.txt")); // depth-2 content excluded by maxDepth=1
+        std::ranges::sort(visited);
+        EXPECT_EQ(visited, expected) << "maxDepth = " << depth;
+    }
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectoryDoesNotFollowSymlinkedDirByDefault) {
@@ -1059,6 +1058,7 @@ TEST_F(FilesystemOperationsTest, TraverseDirectoryFilesOnlyNonRecursiveExcludesD
     auto root = testDir / "traverse_filesonly_shallow";
     ASSERT_TRUE(utils::createDirectories(root / "subdir"));
     std::ofstream(root / "afile.txt") << "a";
+    std::ofstream(root / "subdir" / "nested.txt") << "nested";
 
     std::vector<fs::path> visited;
     utils::TraversalOptions opts;
@@ -1071,14 +1071,7 @@ TEST_F(FilesystemOperationsTest, TraverseDirectoryFilesOnlyNonRecursiveExcludesD
         return utils::TraversalControl::Continue;
     }, opts).has_value());
 
-    for (const auto& p : visited) {
-        EXPECT_FALSE(fs::is_directory(p)) << "directory leaked into files-only traversal: " << p;
-    }
-    bool sawFile = false;
-    for (const auto& p : visited) {
-        if (p.filename() == "afile.txt") sawFile = true;
-    }
-    EXPECT_TRUE(sawFile); // the regular file is still visited
+    EXPECT_EQ(visited, std::vector{root / "afile.txt"});
 }
 
 TEST_F(FilesystemOperationsTest, SymlinkManagement) {

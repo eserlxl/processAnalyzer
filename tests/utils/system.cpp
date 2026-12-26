@@ -89,10 +89,10 @@ TEST(SystemUtilsTest, GetEnvReturnsValueForExistingVar) {
 // ── setEnv / unsetEnv ────────────────────────────────────────────────────────
 
 TEST(SystemUtilsTest, SetEnvAndGetEnvRoundTrip) {
+    const ScopedEnvVar guard(kRoundTripVarName, "old value");
     auto setResult = utils::setEnv(kRoundTripVarName, kRoundTripValue);
     ASSERT_TRUE(setResult.has_value());
     auto getResult = utils::getEnv(kRoundTripVarName);
-    ::unsetenv(kRoundTripVarName);
     ASSERT_TRUE(getResult.has_value());
     EXPECT_EQ(getResult.value(), kRoundTripValue);
 }
@@ -143,20 +143,19 @@ TEST_F(EmbeddedNulTest, RejectsChangingWorkingDirectory) {
 }
 
 TEST(SystemUtilsTest, SetCurrentWorkingDirectoryChangesDir) {
-    auto originalCwd = utils::getCurrentWorkingDirectory();
-    ASSERT_TRUE(originalCwd.has_value());
+    const auto originalCwd = fs::current_path();
+    EXPECT_EQ(utils::getCurrentWorkingDirectory(), originalCwd);
 
-    const std::filesystem::path tempDir = std::filesystem::temp_directory_path();
+    const auto tempDir = fs::canonical(fs::temp_directory_path());
     auto setResult = utils::setCurrentWorkingDirectory(tempDir);
     ASSERT_TRUE(setResult.has_value());
 
-    auto newCwd = utils::getCurrentWorkingDirectory();
-    ASSERT_TRUE(newCwd.has_value());
-    // The real path may differ from temp_directory_path() due to symlinks.
-    EXPECT_TRUE(std::filesystem::equivalent(newCwd.value(), tempDir));
+    const auto newCwd = fs::current_path();
+    EXPECT_EQ(newCwd, tempDir);
+    EXPECT_EQ(utils::getCurrentWorkingDirectory(), newCwd);
 
     // Restore original CWD.
-    auto restoreResult = utils::setCurrentWorkingDirectory(originalCwd.value());
+    auto restoreResult = utils::setCurrentWorkingDirectory(originalCwd);
     EXPECT_TRUE(restoreResult.has_value());
 }
 

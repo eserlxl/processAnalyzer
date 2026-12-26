@@ -95,6 +95,8 @@ TEST(ParseIntegerNoThrowTest, InvalidBases) {
 
 TEST(UtilsErrorConditionTest, StandardConditions) {
     const auto missing = utils::make_error_code(utils::UtilsError::fileNotFound);
+    EXPECT_STREQ(missing.category().name(), "UtilsError");
+    EXPECT_EQ(missing.message(), "File or directory not found");
     EXPECT_EQ(missing.default_error_condition(), std::errc::no_such_file_or_directory);
     EXPECT_EQ(missing, std::errc::no_such_file_or_directory);
 
@@ -107,11 +109,15 @@ TEST(UtilsErrorConditionTest, StandardConditions) {
     EXPECT_EQ(range, std::errc::result_out_of_range);
 
     for (const auto& [error, condition] : {
+             std::pair{utils::UtilsError::diskFull, std::errc::no_space_on_device},
+             std::pair{utils::UtilsError::noSpaceOnDevice, std::errc::no_space_on_device},
              std::pair{utils::UtilsError::fileTooLarge, std::errc::file_too_large},
              std::pair{utils::UtilsError::traversalStopped, std::errc::operation_canceled},
              std::pair{utils::UtilsError::commandNotFound, std::errc::no_such_file_or_directory},
          }) {
-        EXPECT_EQ(utils::make_error_code(error), condition);
+        const auto code = utils::make_error_code(error);
+        EXPECT_EQ(code.default_error_condition(), condition);
+        EXPECT_EQ(code, condition);
     }
 }
 

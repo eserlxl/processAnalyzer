@@ -219,10 +219,9 @@ TEST_F(UtilsTest, IsFile) {
 // --- System Tests ---
 
 TEST_F(UtilsTest, ExecuteCommandFailure) {
-    // Run a command that definitely fails
-    auto resultFail = utils::executeCommand("ls /non/existent/path/definitely");
+    auto resultFail = utils::executeCommand("echo failed >&2; exit 7");
     ASSERT_TRUE(resultFail.has_value());
-    EXPECT_NE(resultFail.value().exitCode, 0);
+    EXPECT_EQ(resultFail.value().exitCode, 7);
     // Stderr should contain error message
     EXPECT_FALSE(resultFail.value().stderrStr.empty());
 }
