@@ -113,9 +113,9 @@ File I/O functions reject paths containing embedded NUL bytes with `UtilsError::
 - `Result<bool> exists(const std::filesystem::path& path)`: Checks if a file or directory exists. Returns an error if status cannot be determined.
 - `Result<bool> isFile(const std::filesystem::path& path)`: Checks if a path points to a regular file. Returns `false` if the path does not exist, or an error for other failures.
 - `Result<bool> isDirectory(const std::filesystem::path& path)`: Checks if a path points to a directory. Returns `false` if the path does not exist, or an error for other failures.
-- `Result<bool> isReadable(const std::filesystem::path& path)`: Checks if a file or directory is readable by the current user. Returns `Result<true>` if readable, `Result<false>` if not, or an `std::error_code` on failure (e.g., file not found, permission issues during status check).
-- `Result<bool> isWritable(const std::filesystem::path& path)`: Checks if a file or directory is writable by the current user. Returns `Result<true>` if writable, `Result<false>` if not, or an `std::error_code` on failure.
-- `Result<bool> isExecutable(const std::filesystem::path& path)`: Checks if a file is executable by the current user. Returns `Result<true>` if executable, `Result<false>` if not, or an `std::error_code` on failure.
+- `Result<bool> isReadable(const std::filesystem::path& path)`: Checks if the calling user may read the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
+- `Result<bool> isWritable(const std::filesystem::path& path)`: Checks if the calling user may write to the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
+- `Result<bool> isExecutable(const std::filesystem::path& path)`: Checks if the calling user may run the file or enter the folder. Returns an error when the path cannot be checked, for example because it does not exist.
 
 ### Permissions
 
@@ -124,7 +124,7 @@ File I/O functions reject paths containing embedded NUL bytes with `UtilsError::
 - `Result<void> addPermissions(const std::filesystem::path& path, std::filesystem::perms prms)`: Adds specified permissions to a file or directory.
 - `Result<void> removePermissions(const std::filesystem::path& path, std::filesystem::perms prms)`: Removes specified permissions from a file or directory.
 - `Result<void> chown(const std::filesystem::path& path, const std::string& owner, const std::string& group)`: Changes the owner and group of a file or directory.
-  - **Linux**: This function is fully supported. It resolves `owner` and `group` names to UIDs/GIDs and applies the change. Returns `UtilsError::invalidArgument` if an owner or group name is not found, or an `std::error_code` if the underlying `chown` system call fails (e.g., due to insufficient permissions).
+  - **Linux**: Resolves the names `owner` and `group` and changes both; an empty name leaves that part as it is. Returns `UtilsError::invalidArgument` for an unknown name or an embedded NUL byte, or the error of the operating system.
   - **Other Platforms**: On non-Linux systems, this function is **unsupported** and will return `UtilsError::unsupportedOperation`.
 
 ### Directory Traversal
@@ -231,7 +231,7 @@ Numeric conversions and checks reject multiple leading signs. Integer bases must
 ## System Interaction
 
 - `struct CommandOutput { std::string stdoutStr; std::string stderrStr; int exitCode; }`: Holds command standard output, standard error, and exit code.
-- `Result<CommandOutput> executeCommand(std::string_view command)`: Executes a shell command and captures `stdout` and `stderr` separately. Returns `UtilsError::invalidArgument` for empty commands or commands containing embedded NUL bytes.
+- `Result<CommandOutput> executeCommand(std::string_view command)`: Runs the text with `/bin/sh -c` and captures `stdout` and `stderr` separately. `exitCode` is the exit status of the command, or 128 plus the signal number when a signal ended it. Returns `UtilsError::invalidArgument` for an empty text or an embedded NUL byte, and the error of the operating system when the command cannot be started. The caller must escape text from outside, or it can run any command.
 - `Result<std::string> getEnv(std::string_view name)`: Retrieves the value of an environment variable. Returns `UtilsError::envVarNotFound` when the variable does not exist, and `UtilsError::invalidArgument` for invalid names.
 - `Result<void> setEnv(std::string_view name, std::string_view value)`: Sets an environment variable. Returns `UtilsError::invalidArgument` for invalid names/values.
 - `Result<void> unsetEnv(std::string_view name)`: Unsets an environment variable. Returns `UtilsError::invalidArgument` for invalid names.

@@ -17,6 +17,8 @@ struct CommandOutput {
     std::string stderrStr;
     int exitCode;
 };
+// Runs the text through /bin/sh -c, so text from outside must be escaped by the
+// caller or it can run any command. The exit code is 128 + N after signal N.
 Result<CommandOutput> executeCommand(std::string_view command);
 
 

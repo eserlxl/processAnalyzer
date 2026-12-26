@@ -2,14 +2,18 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/filesystem_attributes.h"
+#include "utils/path.h"
 
+#include <cerrno>
+#include <fcntl.h>
 #include <system_error>
+#include <unistd.h>
+#include <vector>
 
 #ifdef __linux__
-#include <unistd.h>
-#include <sys/types.h>
-#include <pwd.h>
 #include <grp.h>
+#include <pwd.h>
+#include <sys/types.h>
 #endif
 
 namespace utils {
@@ -113,24 +117,50 @@ Result<void> removePermissions(const std::filesystem::path& path, std::filesyste
 }
 
 #ifdef __linux__
+namespace {
+// Finds the number of a user or group name with getpwnam_r or getgrnam_r.
+template <typename Entry, typename Id>
+Result<Id> lookupId(int (*lookup)(const char*, Entry*, char*, size_t, Entry**), Id Entry::*id, const std::string& name) {
+    constexpr size_t initialBufferSize = 1024;
+    std::vector<char> buffer(initialBufferSize);
+    Entry entry{};
+    Entry* found = nullptr;
+    int err = 0;
+    while ((err = lookup(name.c_str(), &entry, buffer.data(), buffer.size(), &found)) == ERANGE) {
+        buffer.resize(buffer.size() * 2);
+    }
+    if (err != 0) {
+        return std::unexpected(std::error_code(err, std::generic_category()));
+    }
+    if (found == nullptr) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+    return entry.*id;
+}
+} // namespace
+
 Result<void> chown(const std::filesystem::path& path, const std::string& owner, const std::string& group) {
+    if (hasEmbeddedNul(path) || owner.contains('\0') || group.contains('\0')) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+
     uid_t uid = -1;
     gid_t gid = -1;
 
     if (!owner.empty()) {
-        struct passwd *pwd = getpwnam(owner.c_str());
-        if (pwd == nullptr) {
-            return std::unexpected(make_error_code(UtilsError::invalidArgument)); // "Owner not found"
+        auto result = lookupId(::getpwnam_r, &passwd::pw_uid, owner);
+        if (!result) {
+            return std::unexpected(result.error());
         }
-        uid = pwd->pw_uid;
+        uid = *result;
     }
 
     if (!group.empty()) {
-        struct group *grp = getgrnam(group.c_str());
-        if (grp == nullptr) {
-            return std::unexpected(make_error_code(UtilsError::invalidArgument)); // "Group not found"
+        auto result = lookupId(::getgrnam_r, &::group::gr_gid, group);
+        if (!result) {
+            return std::unexpected(result.error());
         }
-        gid = grp->gr_gid;
+        gid = *result;
     }
 
     if (::chown(path.c_str(), uid, gid) != 0) {
@@ -151,32 +181,34 @@ Result<void> chown(const std::filesystem::path& path, const std::string& owner, 
 }
 #endif
 
+namespace {
+// Asks the kernel, which also knows groups, access lists and read-only filesystems.
+Result<bool> mayAccess(const std::filesystem::path& path, int mode) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+    if (::faccessat(AT_FDCWD, path.c_str(), mode, AT_EACCESS) == 0) {
+        return true;
+    }
+    // Writing: EPERM for an immutable file, EROFS for a read-only filesystem, ETXTBSY for a running program.
+    const int err = errno;
+    if (err == EACCES || err == EPERM || err == EROFS || err == ETXTBSY) {
+        return false;
+    }
+    return std::unexpected(std::error_code(err, std::generic_category()));
+}
+} // namespace
 
 Result<bool> isReadable(const std::filesystem::path& path) {
-    auto permsResult = getPermissions(path);
-    if (!permsResult) {
-        return std::unexpected(permsResult.error());
-    }
-    auto p = permsResult.value();
-    return (p & (std::filesystem::perms::owner_read | std::filesystem::perms::group_read | std::filesystem::perms::others_read)) != std::filesystem::perms::none;
+    return mayAccess(path, R_OK);
 }
 
 Result<bool> isWritable(const std::filesystem::path& path) {
-    auto permsResult = getPermissions(path);
-    if (!permsResult) {
-        return std::unexpected(permsResult.error());
-    }
-    auto p = permsResult.value();
-    return (p & (std::filesystem::perms::owner_write | std::filesystem::perms::group_write | std::filesystem::perms::others_write)) != std::filesystem::perms::none;
+    return mayAccess(path, W_OK);
 }
 
 Result<bool> isExecutable(const std::filesystem::path& path) {
-    auto permsResult = getPermissions(path);
-    if (!permsResult) {
-        return std::unexpected(permsResult.error());
-    }
-    auto p = permsResult.value();
-    return (p & (std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
+    return mayAccess(path, X_OK);
 }
 
 } // namespace utils

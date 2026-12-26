@@ -2,26 +2,47 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/system.h"
+#include "utils/scoped_fd.h"
 
 // C system headers
-#include <cstdio>
-#include <cstdlib>
 #include <cerrno>
-#include <sys/wait.h> // for WEXITSTATUS
-#include <unistd.h>   // for unlink, close
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 // C++ standard library headers
 #include <array>
-#include <string>
 #include <filesystem>
 #include <mutex>
+#include <string>
 
 namespace utils {
 
 namespace {
-    constexpr int bufferSize = 4096;
+    constexpr size_t bufferSize = 4096;
     constexpr int signalExitCodeBase = 128;
     std::mutex envMutex;
+
+    // Starts /bin/sh -c with its standard output and error on the given descriptors; returns 0 or an errno value.
+    int spawnShell(std::string command, int stdoutFd, int stderrFd, pid_t& child) {
+        posix_spawn_file_actions_t actions;
+        if (const int err = ::posix_spawn_file_actions_init(&actions); err != 0) return err;
+        int err = ::posix_spawn_file_actions_adddup2(&actions, stdoutFd, STDOUT_FILENO);
+        if (err == 0) err = ::posix_spawn_file_actions_adddup2(&actions, stderrFd, STDERR_FILENO);
+        if (err == 0) {
+            std::string shell = "/bin/sh";
+            std::string flag = "-c";
+            const std::array<char*, 4> argv{shell.data(), flag.data(), command.data(), nullptr};
+            // setEnv() and unsetEnv() must not change the environment while it is copied.
+            const std::scoped_lock lock(envMutex);
+            err = ::posix_spawn(&child, shell.c_str(), &actions, nullptr, argv.data(), environ);
+        }
+        ::posix_spawn_file_actions_destroy(&actions);
+        return err;
+    }
 } // namespace
 
 Result<::std::string> getEnv(::std::string_view name) {
@@ -41,85 +62,65 @@ Result<::std::string> getEnv(::std::string_view name) {
 }
 
 Result<CommandOutput> executeCommand(::std::string_view command) {
-    if (command.empty() || command.find('\0') != ::std::string_view::npos) {
+    if (command.empty() || command.contains('\0')) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
+    const auto failure = [](int err) { return std::unexpected(std::error_code(err, std::generic_category())); };
 
-    // Create a temporary file for stderr using a safer method
-    ::std::filesystem::path tempDir = std::filesystem::temp_directory_path();
-    std::string stderrPathStr = tempDir / "process-analyzer-stderr-XXXXXX";
-    int stderrFd = mkstemp(stderrPathStr.data());
-    if (stderrFd == -1) {
-        return ::std::unexpected(make_error_code(UtilsError::commandExecutionError));
+    std::array<int, 2> ends{};
+    if (::pipe2(ends.data(), O_CLOEXEC) != 0) return failure(errno);
+    ScopedFd stdoutRead(ends[0]);
+    ScopedFd stdoutWrite(ends[1]);
+    if (::pipe2(ends.data(), O_CLOEXEC) != 0) return failure(errno);
+    ScopedFd stderrRead(ends[0]);
+    ScopedFd stderrWrite(ends[1]);
+
+    pid_t child = -1;
+    if (const int err = spawnShell(std::string(command), stdoutWrite.get(), stderrWrite.get(), child); err != 0) {
+        return failure(err);
     }
-    close(stderrFd); // We only needed the unique name, not to keep it open.
+    // A pipe ends when nobody can write to it any more, so our copies go first.
+    stdoutWrite.close();
+    stderrWrite.close();
 
-    // Construct the command to redirect stderr. We use grouping to ensure
-    // that stderr from the entire command is captured, even with pipes.
-    // SECURITY WARNING: This function executes the command string using popen (shell).
-    // It is vulnerable to command injection if the input is not sanitized.
-    // Callers MUST ensure that the 'command' argument is safe or properly escaped.
-    ::std::string fullCommand = "{ " + std::string(command) + "; } 2> " + stderrPathStr;
-
-    FILE* pipe = popen(fullCommand.c_str(), "r");
-    if (!pipe) {
-        // Attempt to unlink the temporary file, but check for errors.
-        if (unlink(stderrPathStr.c_str()) != 0) {
-            // Log or handle the error if the temp file cannot be unlinked.
-            // For now, we proceed with returning the command execution error.
+    CommandOutput output{};
+    const std::array<std::string*, 2> texts{&output.stdoutStr, &output.stderrStr};
+    std::array<pollfd, 2> pipes{
+        pollfd{.fd = stdoutRead.get(), .events = POLLIN, .revents = 0},
+        pollfd{.fd = stderrRead.get(), .events = POLLIN, .revents = 0},
+    };
+    std::array<char, bufferSize> buffer{};
+    int readError = 0;
+    // Both pipes are read together, or a full one would stop the command. A pipe
+    // that has ended gets the descriptor -1, which poll() skips.
+    while (readError == 0 && (pipes[0].fd >= 0 || pipes[1].fd >= 0)) {
+        if (::poll(pipes.data(), pipes.size(), -1) < 0) {
+            if (errno != EINTR) readError = errno;
+            continue;
         }
-        return ::std::unexpected(make_error_code(UtilsError::commandExecutionError));
-    }
-
-    ::std::string stdoutStr;
-    std::array<char, bufferSize> buffer;
-    while (!feof(pipe) && !ferror(pipe)) {
-        size_t bytesRead = fread(buffer.data(), 1, buffer.size(), pipe);
-        if (bytesRead > 0) {
-            stdoutStr.append(buffer.data(), bytesRead);
-        }
-        if (bytesRead < buffer.size()) {
-            break;
-        }
-    }
-
-    int pcloseResult = pclose(pipe);
-    int exitCode = -1;
-    if (pcloseResult == -1) {
-        // pclose failed. Check errno to differentiate between command failure and pclose system errors.
-        // Use a specific negative exit code to indicate pclose system error.
-        // We use a sentinel value like -2 to clearly indicate a pclose failure, distinct from command exit codes.
-        // A more robust solution might involve changing the return type to include specific error information.
-        exitCode = -2; // Indicate pclose system error.
-    } else {
-        if (WIFEXITED(pcloseResult)) {
-            exitCode = WEXITSTATUS(pcloseResult);
-        } else if (WIFSIGNALED(pcloseResult)) {
-            // If terminated by a signal, return 128 + signal number, a common convention.
-            exitCode = signalExitCodeBase + WTERMSIG(pcloseResult);
-        }
-    }
-
-    // Read stderr from the temporary file
-    ::std::string stderrStr;
-    FILE* stderrFile = fopen(stderrPathStr.c_str(), "r");
-    if (stderrFile) {
-        while (!feof(stderrFile) && !ferror(stderrFile)) {
-            size_t bytesRead = fread(buffer.data(), 1, buffer.size(), stderrFile);
-            if (bytesRead > 0) {
-                stderrStr.append(buffer.data(), bytesRead);
-            }
-            if (bytesRead < buffer.size()) {
-                break;
+        for (size_t i = 0; i < pipes.size(); ++i) {
+            if (pipes[i].revents == 0) continue;
+            const ssize_t size = ::read(pipes[i].fd, buffer.data(), buffer.size());
+            if (size > 0) {
+                texts[i]->append(buffer.data(), static_cast<size_t>(size));
+            } else if (size == 0) {
+                pipes[i].fd = -1;
+            } else if (errno != EINTR) {
+                readError = errno;
             }
         }
-        fclose(stderrFile);
     }
+    // After a failed read the command must not wait for a reader that never comes.
+    stdoutRead.close();
+    stderrRead.close();
 
-    // Clean up the temporary file
-    unlink(stderrPathStr.c_str());
-
-    return CommandOutput{.stdoutStr = stdoutStr, .stderrStr = stderrStr, .exitCode = exitCode};
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) return failure(errno);
+    }
+    if (readError != 0) return failure(readError);
+    output.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : signalExitCodeBase + WTERMSIG(status);
+    return output;
 }
 
 

@@ -4,16 +4,19 @@
 #include "gtest/gtest.h"
 #include "utils/filesystem_attributes.h"
 #include "utils/testing_framework.h"
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
-#ifdef __linux__
 #include <unistd.h>
-#include <sys/types.h>
-#include <pwd.h>
+
+#ifdef __linux__
 #include <grp.h>
+#include <pwd.h>
+#include <sys/types.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -77,7 +80,9 @@ TEST_F(FilesystemAttributesTest, ReadWriteExecutableChecks) {
 
     ASSERT_TRUE(utils::setPermissions(testFile, fs::perms::owner_read).has_value());
     EXPECT_TRUE(utils::isReadable(testFile).value());
-    EXPECT_FALSE(utils::isWritable(testFile).value());
+    if (::geteuid() != 0) {
+        EXPECT_FALSE(utils::isWritable(testFile).value());
+    }
 
     #ifndef _WIN32
     EXPECT_FALSE(utils::isExecutable(testFile).value());
@@ -90,11 +95,40 @@ TEST_F(FilesystemAttributesTest, ReadWriteExecutableChecks) {
 TEST_F(FilesystemAttributesTest, Chown) {
     auto result = utils::chown(testFile, "nonexistentuser_12345", "nonexistentgroup_12345");
     ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
 
     if (getuid() != 0) {
         auto nonRootResult = utils::chown(testFile, "root", "");
         EXPECT_FALSE(nonRootResult.has_value());
     }
+}
+
+TEST_F(FilesystemAttributesTest, ChownRejectsEmbeddedNul) {
+    const fs::path nulPath(std::string("bad\0path", 8));
+    auto pathRes = utils::chown(nulPath, "", "");
+    ASSERT_FALSE(pathRes.has_value());
+    EXPECT_EQ(pathRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    const std::string nulOwner("root\0extra", 10);
+    auto ownerRes = utils::chown(testFile, nulOwner, "");
+    ASSERT_FALSE(ownerRes.has_value());
+    EXPECT_EQ(ownerRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    const std::string nulGroup("root\0extra", 10);
+    auto groupRes = utils::chown(testFile, "", nulGroup);
+    ASSERT_FALSE(groupRes.has_value());
+    EXPECT_EQ(groupRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+}
+
+TEST_F(FilesystemAttributesTest, ChownCurrentOwnerAndGroupSucceeds) {
+    const struct passwd* pw = ::getpwuid(::geteuid());
+    const struct group* gr = ::getgrgid(::getegid());
+    if (pw == nullptr || gr == nullptr) {
+        GTEST_SKIP() << "Current UID or GID has no name database entry.";
+    }
+
+    auto result = utils::chown(testFile, pw->pw_name, gr->gr_name);
+    EXPECT_TRUE(result.has_value());
 }
 #endif
 
@@ -173,4 +207,47 @@ TEST_F(FilesystemAttributesTest, IsSymlink) {
     auto isNotSymlinkResult = utils::isSymlink(targetPath);
     ASSERT_TRUE(isNotSymlinkResult.has_value());
     EXPECT_FALSE(isNotSymlinkResult.value());
+}
+
+// What the calling user may do is asked for all three functions at once: read, write, execute.
+class AccessCheckTest : public TempDirTest {
+protected:
+    using Access = std::array<utils::Result<bool>, 3>;
+
+    static Access access(const fs::path& path) {
+        return {utils::isReadable(path), utils::isWritable(path), utils::isExecutable(path)};
+    }
+
+    static Access allFail(std::error_code ec) {
+        return {std::unexpected(ec), std::unexpected(ec), std::unexpected(ec)};
+    }
+};
+
+TEST_F(AccessCheckTest, ModeBitsOfOthersDoNotCount) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root may do everything";
+    const fs::path file = testDir / "file";
+    std::ofstream(file) << "data";
+
+    ASSERT_TRUE(utils::setPermissions(file, fs::perms::none).has_value());
+    EXPECT_EQ(access(file), (Access{false, false, false}));
+    ASSERT_TRUE(utils::setPermissions(file, fs::perms::group_all | fs::perms::others_all).has_value());
+    EXPECT_EQ(access(file), (Access{false, false, false}));
+    ASSERT_TRUE(utils::setPermissions(file, fs::perms::owner_read | fs::perms::owner_exec).has_value());
+    EXPECT_EQ(access(file), (Access{true, false, true}));
+}
+
+TEST_F(AccessCheckTest, FolderAccess) {
+    const fs::path folder = testDir / "folder";
+    ASSERT_TRUE(fs::create_directory(folder));
+    EXPECT_EQ(access(folder), (Access{true, true, true}));
+
+    if (::geteuid() == 0) GTEST_SKIP() << "Root may do everything";
+    ASSERT_TRUE(utils::setPermissions(folder, fs::perms::owner_read).has_value());
+    EXPECT_EQ(access(folder), (Access{true, false, false}));
+}
+
+TEST_F(AccessCheckTest, PathThatCannotBeCheckedIsAnError) {
+    EXPECT_EQ(access(testDir / "missing"), allFail(std::make_error_code(std::errc::no_such_file_or_directory)));
+    EXPECT_EQ(access(fs::path(std::string("bad\0path", 8))),
+              allFail(utils::make_error_code(utils::UtilsError::invalidArgument)));
 }
