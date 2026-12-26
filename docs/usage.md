@@ -285,8 +285,9 @@ Regular expression filters are case-sensitive.
 
 Connection filters look for a socket that matches all the criteria in the
 process's own network namespace. They skip processes whose connections cannot
-be read. A UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets
-are `UNCONN`, as in `ss`.
+be read. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
+sockets that are only bound, so neither can match a process. A UDP socket with
+a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 
 ### Sorting Options
 

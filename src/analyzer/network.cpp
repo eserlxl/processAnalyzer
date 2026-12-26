@@ -73,7 +73,8 @@ namespace {
         }
     }
 
-    void parseNetFile(std::string content, std::string_view protocolName, Internal::SocketTableCache::Table& table) {
+    void parseNetFile(std::string content, std::string_view protocolName, Internal::SocketTableCache::Table& table,
+                      const std::unordered_set<uint64_t>* inodes) {
         std::istringstream ss(std::move(content));
         std::string line;
         if (!std::getline(ss, line)) return;
@@ -88,7 +89,7 @@ namespace {
             if (fields.size() <= inodeField) continue;
 
             const auto inode = utils::parseInteger<uint64_t>(fields[inodeField]);
-            if (!inode) continue;
+            if (!inode || (inodes && !inodes->contains(*inode))) continue;
 
             auto local = parseIpPort(fields[1], isIpv6);
             auto remote = parseIpPort(fields[2], isIpv6);
@@ -137,9 +138,8 @@ namespace {
 }
 
 utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connections(pid_t pid) {
-    const auto pidName = std::to_string(pid);
     std::error_code ec;
-    std::filesystem::directory_iterator fds(procPath / pidName / "fd", ec);
+    std::filesystem::directory_iterator fds(procPath / std::to_string(pid) / "fd", ec);
     if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
 
     const auto directory = ProcessDirectory::open(procPath, pid);
@@ -155,8 +155,10 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
     constexpr auto files = std::to_array<std::pair<const char*, std::string_view>>({
         {"net/tcp", "TCP"}, {"net/tcp6", "TCP6"}, {"net/udp", "UDP"}, {"net/udp6", "UDP6"},
     });
+    NamespaceTable local;
+    const bool shared = tables && net;
     // If a process exits mid-read, another PID in the namespace can supply the remaining tables.
-    auto& [nextFile, table] = tables[net ? *net : pidName];
+    auto& [nextFile, table] = shared ? (*tables)[*net] : local;
     for (; nextFile < files.size(); ++nextFile) {
         const auto& [path, protocol] = files[nextFile];
         auto content = directory->readFile(path);
@@ -169,7 +171,7 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
             if (missing && protocol.ends_with('6')) continue;
             return std::unexpected(content.error());
         }
-        parseNetFile(std::move(*content), protocol, table);
+        parseNetFile(std::move(*content), protocol, table, shared ? nullptr : &*inodes);
     }
 
     std::vector<const Row*> matches;
@@ -184,7 +186,7 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
 }
 
 utils::Result<std::vector<NetworkConnection>> ProcessAnalyzer::getNetworkConnections(int pid) const {
-    return Internal::SocketTableCache{.procPath = procPath}.connections(pid);
+    return Internal::SocketTableCache{.procPath = procPath, .tables = std::nullopt}.connections(pid);
 }
 
 utils::Result<std::vector<NetworkInterfaceStats>> ProcessAnalyzer::getNetworkInterfaceStats() const {

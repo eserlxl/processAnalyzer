@@ -54,9 +54,10 @@ struct SocketTableCache {
         NetworkConnection connection;
     };
     using Table = std::unordered_map<uint64_t, Row>;
+    using NamespaceTable = std::pair<size_t, Table>;
 
     const std::filesystem::path& procPath;
-    std::unordered_map<std::string, std::pair<size_t, Table>> tables{}; // NOLINT(readability-redundant-member-init) -- GCC asks for it beside a designated initializer
+    std::optional<std::unordered_map<std::string, NamespaceTable>> tables{std::in_place};
 
     utils::Result<std::vector<NetworkConnection>> connections(pid_t pid);
 };

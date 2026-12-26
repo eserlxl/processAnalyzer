@@ -8,11 +8,14 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <thread>
 #include <tuple>
 #include <unistd.h>
@@ -492,6 +495,78 @@ TEST_F(QueryExecPathFilterTest, FilterByExecPathNoMatchReturnsEmpty) {
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result.value().empty());
+}
+
+using SocketOwnerTest = MockProcTest;
+
+TEST_F(SocketOwnerTest, RejectsSocketsOfAReplacementProcess) {
+    constexpr int pid = 42;
+    constexpr int socketFd = 3;
+    constexpr uint16_t port = 80;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    const auto dir = mockRootPath / std::to_string(pid);
+    mockProc->createStat(pid, {.pid = pid, .comm = "first"});
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+
+    // Hold the last read of the first record open until the new process owns the port.
+    const std::jthread replace([&] {
+        const std::ofstream io(dir / "io");
+        fs::rename(dir, mockRootPath / "old");
+        mockProc->createStat(pid, {.pid = pid, .comm = "second", .starttime = 1});
+        mockProc->createFdDir(pid, {{socketFd, "socket:[12345]"}});
+        mockProc->createSocketTable(pid, "tcp",
+            "header\n0: 00000000:0050 00000000:0000 0A 0 0 0 0 0 12345\n");
+    });
+    ProcessFilter filter;
+    filter.networkConnectionFilter.emplace().localPort = port;
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches);
+    EXPECT_TRUE(matches->empty());
+}
+
+TEST_F(SocketOwnerTest, UnsharedLookupsFitInMemoryWithManyUnrelatedSockets) {
+    constexpr int firstPid = 100;
+    constexpr int secondPid = 200;
+    constexpr int socketFd = 3;
+    constexpr int rows = 100'000;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(firstPid).withFd(socketFd, "socket:[100000]").create();
+    mockProc->createSymlinkAt("200/net", "../100/net");
+    mockProc->buildProcess(secondPid).withFd(socketFd, "socket:[99999]").create();
+    {
+        std::ofstream tcp(mockRootPath / "100/net/tcp");
+        tcp << "header\n";
+        for (int inode = 1; inode <= rows; ++inode) {
+            tcp << "0: 00000000:0050 00000000:0000 0A 0 0 0 0 0 " << inode << '\n';
+        }
+        ASSERT_TRUE(tcp);
+    }
+
+    const auto lookup = [&] {
+        // Leave room to read the table text without keeping 100,000 decoded connections.
+        rlim_t pages = 0;
+        ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
+        constexpr rlim_t allowance = 20UL * 1024 * 1024;
+        const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + allowance;
+        const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
+        ASSERT_EQ(::setrlimit(RLIMIT_AS, &memory), 0);
+
+        ProcessFilter filter;
+        filter.networkConnectionFilter.emplace();
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches);
+        EXPECT_EQ(matches->size(), 2U);
+
+        mockProc->createSymlinkAt("100/ns/net", "net:[4026531840]");
+        const auto sockets = analyzer.getNetworkConnections(firstPid);
+        ASSERT_TRUE(sockets);
+        ASSERT_EQ(sockets->size(), 1U);
+        EXPECT_EQ(sockets->front().inode, rows);
+    };
+    EXPECT_EXIT({
+        lookup();
+        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 // Exercises the networkConnectionFilter path in queryProcesses: only the

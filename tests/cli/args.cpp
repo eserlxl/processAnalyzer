@@ -585,7 +585,6 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"show", "--pid", "1", "--network", "8080"}, .refusedOption = "--network"},
         {.args = {"pid", "1", "--ppid", "2"}, .refusedOption = "--ppid"},
         {.args = {"pid", "1", "-p", "2"}, .refusedOption = "-p"},
-        {.args = {"list", "--network"}, .refusedOption = "--network"},
         {.args = {"list", "--watch"}, .refusedOption = "--watch"},
         {.args = {"name", "worker", "--io"}, .refusedOption = "--io"},
         {.args = {"user", "root", "--threads"}, .refusedOption = "--threads"},
@@ -1924,6 +1923,38 @@ TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
     expectRejection({"list", "--brief=yes"}, {"--brief does not take a value"});
     expectRejection({"list", "--help=yes"}, {"--help does not take a value"});
     expectRejection({"list", "-u=root"}, {"Unknown option '-u=root'"});
+}
+
+using NetworkOptionTest = OptionValueTest;
+
+TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
+    for (const auto& args : std::to_array<std::vector<std::string>>({
+             {"--network"}, {"list", "--network"}, {"name", "worker", "--network"},
+             {"user", "sam", "--network", "--brief"},
+         })) {
+        expectRejection(args, {"--network requires a port"});
+    }
+    const auto parsed = parse({"pid", "42", "--network", "--threads"});
+    ASSERT_TRUE(parsed);
+    EXPECT_TRUE(parsed->showNetworkConnections);
+    EXPECT_TRUE(parsed->showThreads);
+}
+
+TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
+    for (const auto* port : {"65536", "-1", "abc"}) {
+        expectRejection({"list", "--network", port}, {"Invalid port", port, "--network", "1-65535"});
+    }
+    expectRejection({"system", "--watch", "0"}, {"--watch", "'0'", "positive integer"});
+    expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", "positive integer"});
+    expectRejection({"top", "--watch", "99999999999999999999"}, {"--watch", "positive integer"});
+}
+
+TEST_F(NetworkOptionTest, LeavesOptionsAndWordsAfterOptionalNumbers) {
+    const auto parsed = parse({"top", "--watch", "--state=Z"});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->watchIntervalSeconds, ParsedArguments::kDefaultWatchIntervalSeconds);
+    EXPECT_EQ(parsed->stateFilter, 'Z');
+    expectRejection({"pid", "42", "--perf", "fast"}, {"Unexpected argument 'fast'"});
 }
 
 TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {

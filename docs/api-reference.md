@@ -67,7 +67,7 @@ The two reads must agree on PID and start ticks. If a process exits or its PID i
 
 Each process has its own elapsed time, measured with a monotonic clock just after each read of `/proc/<pid>/stat`. CPU usage is the increase in user and kernel ticks divided by elapsed seconds, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
 
-Read and write rates use the byte increases over the same elapsed seconds. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
+Read and write rates use the byte increases over the same elapsed seconds. When a parent collects an exited child's status, the kernel adds the child's I/O to the parent's counters, so the parent's rates can jump. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
 The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.
@@ -121,7 +121,7 @@ In both sort orders, unknown owners come last for `uid` and `user`, and unknown 
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
-With `networkConnectionFilter`, both methods read the socket tables once per network namespace for that query. If the `/proc/<pid>/ns/net` link cannot be read, the tables are kept separately for that PID. Processes whose connections cannot be read are skipped.
+With `networkConnectionFilter`, both methods share socket tables within a query for processes with the same `/proc/<pid>/ns/net` link target. If the link is unreadable, only that process's sockets are kept for the lookup. Both methods skip processes whose connections cannot be read and accept a match only if the PID's start time still agrees with the process record.
 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 

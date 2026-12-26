@@ -112,6 +112,13 @@ namespace {
         return std::nullopt;
     }
 
+    // An optional number still belongs to its option when it overflows the parser.
+    bool isIntegerArgument(std::string_view value) {
+        const auto trimmed = utils::trim(value);
+        const size_t start = trimmed.starts_with('+') || trimmed.starts_with('-') ? 1 : 0;
+        return start < trimmed.size() && trimmed.find_first_not_of("0123456789", start) == std::string::npos;
+    }
+
     std::optional<int> parseIntWithinRange(std::string_view value) {
         constexpr int base10 = 10;
         const auto parsed = utils::toLong(value, base10);
@@ -465,12 +472,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         args.command = "list";
     }
 
-    // Parse remaining arguments
+    // Match a whole command name in the space-delimited scope lists.
+    const std::string command = " " + args.command + " ";
     std::vector<std::string_view> options;
     for (size_t i = 0; i < cliArgs.size(); ++i) {
         const std::string_view word = cliArgs[i];
         const auto equals = optionEquals(word);
         const auto arg = word.substr(0, equals);
+        const bool needsPort = arg == "--network" && listingCommands.contains(command);
         std::optional<std::string_view> attachedValue;
         if (equals != std::string_view::npos) {
             attachedValue = word.substr(equals + 1);
@@ -482,7 +491,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (attachedValue) {
                 return std::exchange(attachedValue, std::nullopt);
             }
-            if (i + 1 >= cliArgs.size()) {
+            if (i + 1 >= cliArgs.size() || (needsPort && isKnownOption(cliArgs[i + 1]))) {
                 if (!requirement.empty()) {
                     std::cerr << "Error: " << valueOption << " requires " << requirement << ".\n";
                 }
@@ -494,10 +503,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                           << "'. Use " << valueOption << "=VALUE.\n";
                 return std::nullopt;
             }
-            // An optional separate value is consumed only if the caller accepts it.
-            if (!requirement.empty()) {
-                ++i;
-            }
+            if (requirement.empty() && !isIntegerArgument(next)) return std::nullopt;
+            ++i;
             return next;
         };
 
@@ -630,19 +637,16 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--network") {
-            const auto value = readValue(arg, {});
-            const auto port = value ? parsePort(*value) : std::nullopt;
-            if (port) {
+            const auto value = readValue(arg, needsPort ? "a port in 1-65535" : "");
+            if (!value) {
+                if (needsPort) return std::nullopt;
+                args.showNetworkConnections = true;
+            } else if (const auto port = parsePort(*value)) {
                 option = "--network <port>";
                 args.networkPortFilter = port;
-                if (equals == std::string_view::npos) {
-                    ++i;
-                }
-            } else if (equals != std::string_view::npos) {
+            } else {
                 std::cerr << "Error: Invalid port '" << *value << "' for --network. Use 1-65535.\n";
                 return std::nullopt;
-            } else {
-                args.showNetworkConnections = true;
             }
         } else if (arg == "--env" || arg == "--environment") {
             args.showEnv = true;
@@ -656,17 +660,11 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.showAffinity = true;
         } else if (arg == "--perf" || arg == "--watch") {
             const auto value = readValue(arg, {});
-            auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
-            if (interval && *interval > 0) {
-                if (equals == std::string_view::npos) {
-                    ++i;
-                }
-            } else if (equals != std::string_view::npos) {
+            const auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
+            if (value && (!interval || *interval <= 0)) {
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value
                           << "'. Use a positive integer.\n";
                 return std::nullopt;
-            } else {
-                interval.reset();
             }
             if (arg == "--perf") {
                 args.showPerf = true;
@@ -878,8 +876,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         options.push_back(option);
     }
 
-    // Match a whole command name in the space-delimited scope lists.
-    const std::string command = " " + args.command + " ";
     std::string_view inspectionOption;
     for (const auto option : options) {
         const bool isOutput = option == "--output" || option == "-o";

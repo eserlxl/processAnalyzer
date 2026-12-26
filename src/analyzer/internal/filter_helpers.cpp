@@ -35,7 +35,12 @@ bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, Socket
     if (!passesStaticFilters(filter, pInfo)) return false;
     if (!filter.networkConnectionFilter) return true;
     const auto connections = sockets.connections(pInfo.pid);
-    return connections && passesNetworkFilter(*filter.networkConnectionFilter, *connections);
+    if (!connections || !passesNetworkFilter(*filter.networkConnectionFilter, *connections)) return false;
+
+    // The PID may have changed hands since the process record was read.
+    const auto current = ProcessDirectory::open(sockets.procPath, pInfo.pid)
+        .and_then([](const auto& directory) { return directory.readStat(); });
+    return current && current->startTimeTicks == pInfo.startTimeTicks;
 }
 
 bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) {
