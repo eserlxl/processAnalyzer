@@ -5,13 +5,105 @@
 #include "utils/filesystem_operations.h"
 #include "utils/file.h" // For readTextFile
 #include "utils/testing_framework.h"
+#include <array>
+#include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 #include <algorithm> // For std::ranges::find / std::ranges::any_of
 
 namespace fs = std::filesystem;
+
+namespace {
+
+constexpr size_t crossFsPayloadSize = 16384;
+constexpr size_t crossFsByteModulus = 256;
+constexpr mode_t customFileMode = 0750;
+constexpr mode_t modeMask = 07777;
+constexpr time_t fixedMtimeSec = 1700000000;
+constexpr size_t fsizeLimitBytes = 4096;
+constexpr size_t truncatedMovePayloadSize = 8192;
+
+fs::path tryCreateDirOnDifferentDevice(const fs::path& baseDir, dev_t excludedDev) {
+    struct stat baseStat {};
+    if (::stat(baseDir.c_str(), &baseStat) != 0 || baseStat.st_dev == excludedDev) {
+        return {};
+    }
+    std::string tmpl = (baseDir / "pa_cross_fs_XXXXXX").string();
+    char* created = ::mkdtemp(tmpl.data());
+    if (created == nullptr) {
+        return {};
+    }
+    fs::path createdPath(created);
+    struct stat createdStat {};
+    if (::stat(createdPath.c_str(), &createdStat) != 0 || createdStat.st_dev == excludedDev) {
+        std::error_code ec;
+        fs::remove_all(createdPath, ec);
+        return {};
+    }
+    return createdPath;
+}
+
+class ScopedFileSizeLimit {
+public:
+    explicit ScopedFileSizeLimit(rlim_t softLimitBytes) {
+        if (::getrlimit(RLIMIT_FSIZE, &previousLimit) != 0) {
+            return;
+        }
+        if (previousLimit.rlim_cur != RLIM_INFINITY && previousLimit.rlim_cur <= softLimitBytes) {
+            return;
+        }
+        struct sigaction ignoreAct {};
+        ignoreAct.sa_handler = SIG_IGN;
+        ::sigemptyset(&ignoreAct.sa_mask);
+        if (::sigaction(SIGXFSZ, &ignoreAct, &previousAction) != 0) {
+            return;
+        }
+        rlimit newLimit = previousLimit;
+        newLimit.rlim_cur = softLimitBytes;
+        if (::setrlimit(RLIMIT_FSIZE, &newLimit) != 0) {
+            ::sigaction(SIGXFSZ, &previousAction, nullptr);
+            return;
+        }
+        active = true;
+    }
+
+    ~ScopedFileSizeLimit() {
+        if (active) {
+            ::setrlimit(RLIMIT_FSIZE, &previousLimit);
+            ::sigaction(SIGXFSZ, &previousAction, nullptr);
+        }
+    }
+
+    ScopedFileSizeLimit(const ScopedFileSizeLimit&) = delete;
+    ScopedFileSizeLimit& operator=(const ScopedFileSizeLimit&) = delete;
+    ScopedFileSizeLimit(ScopedFileSizeLimit&&) = delete;
+    ScopedFileSizeLimit& operator=(ScopedFileSizeLimit&&) = delete;
+
+    [[nodiscard]] bool isActive() const noexcept { return active; }
+
+private:
+    rlimit previousLimit{};
+    struct sigaction previousAction {};
+    bool active = false;
+};
+
+size_t countDirectoryEntries(const fs::path& dir) {
+    size_t count = 0;
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        (void)entry;
+        ++count;
+    }
+    return count;
+}
+
+} // namespace
 
 class FilesystemOperationsTest : public TempDirTest {};
 
@@ -215,18 +307,345 @@ TEST_F(FilesystemOperationsTest, MoveFile) {
     EXPECT_TRUE(fs::exists(dest));
 }
 
-TEST_F(FilesystemOperationsTest, MoveFileCrossFilesystemFallback) {
-    fs::path source = testDir / "source_mv_fs.txt";
-    fs::path dest = testDir / "sub_mv_fs" / "dest_mv_fs.txt";
-    {
-        std::ofstream ofs(source);
-        ofs << "test";
+TEST_F(FilesystemOperationsTest, MoveAndRemoveRejectEmbeddedNulPaths) {
+    const fs::path prefixFile = testDir / "report";
+    const std::string originalContent = "keep intact";
+    ASSERT_TRUE(utils::writeTextFile(prefixFile, originalContent).has_value());
+
+    const fs::path otherFile = testDir / "other.txt";
+    ASSERT_TRUE(utils::writeTextFile(otherFile, "other").has_value());
+
+    std::string rawWithNul = prefixFile.native();
+    rawWithNul.push_back('\0');
+    rawWithNul.append(".old");
+    const fs::path badPath(rawWithNul);
+
+    auto removeRes = utils::remove(badPath, false);
+    ASSERT_FALSE(removeRes.has_value());
+    EXPECT_EQ(removeRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto moveSrcRes = utils::moveFile(badPath, testDir / "dest_from_bad.txt");
+    ASSERT_FALSE(moveSrcRes.has_value());
+    EXPECT_EQ(moveSrcRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto moveDstRes = utils::moveFile(otherFile, badPath);
+    ASSERT_FALSE(moveDstRes.has_value());
+    EXPECT_EQ(moveDstRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto prefixRead = utils::readTextFile(prefixFile);
+    ASSERT_TRUE(prefixRead.has_value());
+    EXPECT_EQ(prefixRead.value(), originalContent);
+    EXPECT_TRUE(fs::exists(otherFile));
+}
+
+class CrossFilesystemMoveTest : public TempDirTest {
+protected:
+    fs::path otherFsDir;
+
+    void SetUp() override {
+        TempDirTest::SetUp();
+
+        struct stat testDirStat {};
+        ASSERT_EQ(::stat(testDir.c_str(), &testDirStat), 0);
+
+        std::error_code cwdEc;
+        const fs::path cwd = fs::current_path(cwdEc);
+        if (!cwdEc) {
+            otherFsDir = tryCreateDirOnDifferentDevice(cwd, testDirStat.st_dev);
+        }
+        if (otherFsDir.empty()) {
+            otherFsDir = tryCreateDirOnDifferentDevice(fs::path("/dev/shm"), testDirStat.st_dev);
+        }
+        if (otherFsDir.empty()) {
+            GTEST_SKIP() << "Two folders on different filesystems (distinct st_dev) are unavailable.";
+        }
     }
-    
+
+    void TearDown() override {
+        if (!otherFsDir.empty()) {
+            std::error_code ec;
+            fs::remove_all(otherFsDir, ec);
+            otherFsDir.clear();
+        }
+        TempDirTest::TearDown();
+    }
+};
+
+TEST_F(CrossFilesystemMoveTest, MovesRegularFileWithContentPermissionsAndMtime) {
+    const fs::path source = testDir / "source_payload.bin";
+    const fs::path dest = otherFsDir / "nested" / "dest_payload.bin";
+
+    std::string payload;
+    payload.reserve(crossFsPayloadSize);
+    for (size_t i = 0; i < crossFsPayloadSize; ++i) {
+        payload.push_back(static_cast<char>(i % crossFsByteModulus));
+    }
+    ASSERT_TRUE(utils::writeTextFile(source, payload).has_value());
+    ASSERT_EQ(::chmod(source.c_str(), customFileMode | S_ISUID), 0);
+
+    const std::array<timespec, 2> sourceTimes = {
+        timespec{.tv_sec = fixedMtimeSec, .tv_nsec = 0},
+        timespec{.tv_sec = fixedMtimeSec, .tv_nsec = 0},
+    };
+    ASSERT_EQ(::utimensat(AT_FDCWD, source.c_str(), sourceTimes.data(), 0), 0);
+
     auto result = utils::moveFile(source, dest);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE(fs::exists(source));
-    EXPECT_TRUE(fs::exists(dest));
+    ASSERT_TRUE(result.has_value()) << result.error().message();
+
+    EXPECT_EQ(fs::symlink_status(source).type(), fs::file_type::not_found);
+    EXPECT_EQ(fs::symlink_status(dest).type(), fs::file_type::regular);
+
+    auto readRes = utils::readTextFile(dest);
+    ASSERT_TRUE(readRes.has_value());
+    EXPECT_EQ(readRes.value(), payload);
+
+    struct stat destStat {};
+    ASSERT_EQ(::lstat(dest.c_str(), &destStat), 0);
+    EXPECT_EQ(destStat.st_mode & modeMask, customFileMode);
+    EXPECT_EQ(destStat.st_mtim.tv_sec, fixedMtimeSec);
+    EXPECT_EQ(countDirectoryEntries(dest.parent_path()), 1U);
+}
+
+TEST_F(CrossFilesystemMoveTest, MovesSymlinkAsSymlink) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path realTarget = testDir / "target.txt";
+    ASSERT_TRUE(utils::writeTextFile(realTarget, "target payload").has_value());
+
+    const fs::path srcLink = testDir / "src_link";
+    const fs::path dstLink = otherFsDir / "dst_link";
+    std::error_code ec;
+    fs::create_symlink(realTarget, srcLink, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto res = utils::moveFile(srcLink, dstLink);
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+
+    EXPECT_EQ(fs::symlink_status(srcLink).type(), fs::file_type::not_found);
+    EXPECT_EQ(fs::symlink_status(dstLink).type(), fs::file_type::symlink);
+    EXPECT_EQ(fs::read_symlink(dstLink), realTarget);
+    auto targetContent = utils::readTextFile(realTarget);
+    ASSERT_TRUE(targetContent.has_value());
+    EXPECT_EQ(targetContent.value(), "target payload");
+
+    const fs::path danglingTarget = "relative/missing_target";
+    const fs::path srcDangling = testDir / "dangling_src";
+    const fs::path dstDangling = otherFsDir / "dangling_dst";
+    fs::create_symlink(danglingTarget, srcDangling, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto danglingRes = utils::moveFile(srcDangling, dstDangling);
+    ASSERT_TRUE(danglingRes.has_value()) << danglingRes.error().message();
+
+    EXPECT_EQ(fs::symlink_status(srcDangling).type(), fs::file_type::not_found);
+    EXPECT_EQ(fs::symlink_status(dstDangling).type(), fs::file_type::symlink);
+    EXPECT_EQ(fs::read_symlink(dstDangling), danglingTarget);
+}
+
+TEST_F(CrossFilesystemMoveTest, ReplacesExistingFileAndSymlinkWithoutTouchingLinkTarget) {
+    const fs::path srcFile = testDir / "new_file.txt";
+    const fs::path existingDest = otherFsDir / "existing_dest.txt";
+    ASSERT_TRUE(utils::writeTextFile(srcFile, "replacement content").has_value());
+    ASSERT_TRUE(utils::writeTextFile(existingDest, "old content").has_value());
+
+    auto overwriteRes = utils::moveFile(srcFile, existingDest);
+    ASSERT_TRUE(overwriteRes.has_value()) << overwriteRes.error().message();
+    EXPECT_EQ(fs::symlink_status(srcFile).type(), fs::file_type::not_found);
+    auto destContent = utils::readTextFile(existingDest);
+    ASSERT_TRUE(destContent.has_value());
+    EXPECT_EQ(destContent.value(), "replacement content");
+
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path linkTarget = otherFsDir / "link_target.txt";
+    const fs::path destLink = otherFsDir / "dest_link";
+    const fs::path srcForLink = testDir / "src_for_link.txt";
+    ASSERT_TRUE(utils::writeTextFile(linkTarget, "keep target intact").has_value());
+    ASSERT_TRUE(utils::writeTextFile(srcForLink, "moved regular file").has_value());
+
+    std::error_code ec;
+    fs::create_symlink(linkTarget, destLink, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto replaceLinkRes = utils::moveFile(srcForLink, destLink);
+    ASSERT_TRUE(replaceLinkRes.has_value()) << replaceLinkRes.error().message();
+
+    EXPECT_EQ(fs::symlink_status(srcForLink).type(), fs::file_type::not_found);
+    EXPECT_EQ(fs::symlink_status(destLink).type(), fs::file_type::regular);
+    auto replacedContent = utils::readTextFile(destLink);
+    ASSERT_TRUE(replacedContent.has_value());
+    EXPECT_EQ(replacedContent.value(), "moved regular file");
+
+    auto untouchedTarget = utils::readTextFile(linkTarget);
+    ASSERT_TRUE(untouchedTarget.has_value());
+    EXPECT_EQ(untouchedTarget.value(), "keep target intact");
+}
+
+TEST_F(CrossFilesystemMoveTest, FailedCopyPreservesSourceAndExistingDestination) {
+    const fs::path source = testDir / "large_src.bin";
+    const fs::path destDir = otherFsDir / "dest_slot";
+    ASSERT_TRUE(fs::create_directory(destDir));
+    const fs::path dest = destDir / "existing.bin";
+
+    const std::string sourceContent(truncatedMovePayloadSize, 'A');
+    const std::string destOriginal = "existing destination bytes";
+    ASSERT_TRUE(utils::writeTextFile(source, sourceContent).has_value());
+    ASSERT_TRUE(utils::writeTextFile(dest, destOriginal).has_value());
+
+    utils::Result<void> moveResult;
+    {
+        ScopedFileSizeLimit limit(fsizeLimitBytes);
+        if (!limit.isActive()) {
+            GTEST_SKIP() << "Unable to lower RLIMIT_FSIZE for partial-write failure test.";
+        }
+        moveResult = utils::moveFile(source, dest);
+    }
+
+    ASSERT_FALSE(moveResult.has_value());
+    EXPECT_EQ(moveResult.error(), std::errc::file_too_large);
+
+    auto srcRead = utils::readTextFile(source);
+    ASSERT_TRUE(srcRead.has_value());
+    EXPECT_EQ(srcRead.value(), sourceContent);
+
+    auto dstRead = utils::readTextFile(dest);
+    ASSERT_TRUE(dstRead.has_value());
+    EXPECT_EQ(dstRead.value(), destOriginal);
+
+    // No staged temporary file may remain beside the destination.
+    EXPECT_EQ(countDirectoryEntries(destDir), 1U);
+}
+
+TEST_F(CrossFilesystemMoveTest, FailingDestinationDirectoryPreservesBothAndCleansStaged) {
+    const fs::path source = testDir / "src_to_dir.txt";
+    const fs::path destParent = otherFsDir / "dir_case";
+    const fs::path destAsDir = destParent / "existing_dir";
+    ASSERT_TRUE(fs::create_directories(destAsDir));
+    const fs::path insideFile = destAsDir / "inside.txt";
+    ASSERT_TRUE(utils::writeTextFile(source, "source bytes").has_value());
+    ASSERT_TRUE(utils::writeTextFile(insideFile, "directory child").has_value());
+
+    auto res = utils::moveFile(source, destAsDir);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), std::errc::is_a_directory);
+
+    auto srcRead = utils::readTextFile(source);
+    ASSERT_TRUE(srcRead.has_value());
+    EXPECT_EQ(srcRead.value(), "source bytes");
+
+    auto childRead = utils::readTextFile(insideFile);
+    ASSERT_TRUE(childRead.has_value());
+    EXPECT_EQ(childRead.value(), "directory child");
+    EXPECT_EQ(countDirectoryEntries(destParent), 1U);
+}
+
+TEST_F(CrossFilesystemMoveTest, RefusesMovingDirectoryAcrossFilesystems) {
+    const fs::path srcDir = testDir / "src_folder";
+    ASSERT_TRUE(fs::create_directory(srcDir));
+    ASSERT_TRUE(utils::writeTextFile(srcDir / "item.txt", "keep").has_value());
+    const fs::path dstDir = otherFsDir / "dst_folder";
+
+    auto res = utils::moveFile(srcDir, dstDir);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    EXPECT_TRUE(fs::is_directory(srcDir));
+    EXPECT_TRUE(fs::exists(srcDir / "item.txt"));
+    EXPECT_EQ(fs::symlink_status(dstDir).type(), fs::file_type::not_found);
+}
+
+TEST_F(CrossFilesystemMoveTest, SourceUnlinkFailureReturnsErrorAndLeavesBothCopies) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root.";
+    }
+
+    const fs::path lockedDir = testDir / "locked_src_dir";
+    ASSERT_TRUE(fs::create_directory(lockedDir));
+    const fs::path source = lockedDir / "locked_src.txt";
+    const fs::path dest = otherFsDir / "copied_dest.txt";
+    ASSERT_TRUE(utils::writeTextFile(source, "both copies remain").has_value());
+
+    fs::permissions(lockedDir, fs::perms::owner_read | fs::perms::owner_exec,
+                    fs::perm_options::replace);
+
+    auto res = utils::moveFile(source, dest);
+
+    fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), std::errc::permission_denied);
+
+    auto srcRead = utils::readTextFile(source);
+    ASSERT_TRUE(srcRead.has_value());
+    EXPECT_EQ(srcRead.value(), "both copies remain");
+
+    auto dstRead = utils::readTextFile(dest);
+    ASSERT_TRUE(dstRead.has_value());
+    EXPECT_EQ(dstRead.value(), "both copies remain");
+}
+
+class RemoveLinkTest : public TempDirTest {};
+
+TEST_F(RemoveLinkTest, RemovesDanglingSymlink) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    std::error_code ec;
+    const fs::path danglingNonRec = testDir / "dangling_link";
+    fs::create_symlink(testDir / "missing_target", danglingNonRec, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto res = utils::remove(danglingNonRec, false);
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+    EXPECT_EQ(fs::symlink_status(danglingNonRec).type(), fs::file_type::not_found);
+
+    const fs::path danglingRec = testDir / "dangling_link_rec";
+    fs::create_symlink(testDir / "missing_target_2", danglingRec, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto recRes = utils::remove(danglingRec, true);
+    ASSERT_TRUE(recRes.has_value()) << recRes.error().message();
+    EXPECT_EQ(fs::symlink_status(danglingRec).type(), fs::file_type::not_found);
+}
+
+TEST_F(RemoveLinkTest, RemovesSymlinkToPopulatedDirectoryWithoutTouchingTarget) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path targetDir = testDir / "populated_target_dir";
+    ASSERT_TRUE(fs::create_directory(targetDir));
+    const fs::path childFile = targetDir / "keep_me.txt";
+    ASSERT_TRUE(utils::writeTextFile(childFile, "must survive").has_value());
+
+    std::error_code ec;
+    const fs::path linkNonRec = testDir / "link_to_dir";
+    fs::create_symlink(targetDir, linkNonRec, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto res = utils::remove(linkNonRec, false);
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+    EXPECT_EQ(fs::symlink_status(linkNonRec).type(), fs::file_type::not_found);
+    EXPECT_TRUE(fs::is_directory(targetDir));
+    auto childRead = utils::readTextFile(childFile);
+    ASSERT_TRUE(childRead.has_value());
+    EXPECT_EQ(childRead.value(), "must survive");
+
+    const fs::path linkRec = testDir / "link_to_dir_rec";
+    fs::create_symlink(targetDir, linkRec, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto recRes = utils::remove(linkRec, true);
+    ASSERT_TRUE(recRes.has_value()) << recRes.error().message();
+    EXPECT_EQ(fs::symlink_status(linkRec).type(), fs::file_type::not_found);
+    EXPECT_TRUE(fs::is_directory(targetDir));
+    auto childReadAfterRec = utils::readTextFile(childFile);
+    ASSERT_TRUE(childReadAfterRec.has_value());
+    EXPECT_EQ(childReadAfterRec.value(), "must survive");
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectory) {

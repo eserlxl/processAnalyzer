@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/filesystem_operations.h"
+#include "utils/path.h"
 
+#include <array>
+#include <cerrno>
 #include <vector>
 #include <random>
 #include <fcntl.h> // For open, O_CREAT etc.
@@ -10,6 +13,7 @@
 
 #ifdef __linux__
 #include <unistd.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <pwd.h>
 #include <grp.h>
@@ -31,6 +35,7 @@ namespace {
 constexpr size_t tempFileSuffixLen = 6;
 constexpr size_t tempCreationRetries = 10;
 constexpr size_t randomNameLen = 16;
+constexpr size_t copyBufferSize = 8192;
 
 std::string generateRandomString(size_t length) {
   static constexpr std::string_view charset = "0123456789"
@@ -46,6 +51,197 @@ std::string generateRandomString(size_t length) {
     s += charset[pick(rg)];
   return s;
 }
+
+#ifdef __linux__
+constexpr mode_t stagedFileMode = 0600;
+// The copy can belong to another user, so set-user-ID and set-group-ID are dropped.
+constexpr mode_t preservedModeMask = 0777;
+
+class ScopedFd {
+public:
+  explicit ScopedFd(int fd) noexcept : fd(fd) {}
+  ~ScopedFd() {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
+  ScopedFd(const ScopedFd&) = delete;
+  ScopedFd& operator=(const ScopedFd&) = delete;
+  ScopedFd(ScopedFd&&) = delete;
+  ScopedFd& operator=(ScopedFd&&) = delete;
+
+  [[nodiscard]] int get() const noexcept { return fd; }
+
+  int close() noexcept {
+    if (fd < 0) {
+      return 0;
+    }
+    const int currentFd = fd;
+    fd = -1;
+    if (::close(currentFd) != 0) {
+      return errno;
+    }
+    return 0;
+  }
+
+private:
+  int fd;
+};
+
+class StagedPathGuard {
+public:
+  explicit StagedPathGuard(std::filesystem::path path) noexcept
+      : stagedPath(std::move(path)) {}
+  ~StagedPathGuard() {
+    if (!stagedPath.empty()) {
+      ::unlink(stagedPath.c_str());
+    }
+  }
+  StagedPathGuard(const StagedPathGuard&) = delete;
+  StagedPathGuard& operator=(const StagedPathGuard&) = delete;
+  StagedPathGuard(StagedPathGuard&&) = delete;
+  StagedPathGuard& operator=(StagedPathGuard&&) = delete;
+
+  void release() noexcept { stagedPath.clear(); }
+
+private:
+  std::filesystem::path stagedPath;
+};
+
+std::filesystem::path makeStagedPath(const std::filesystem::path& destDir) {
+  static constexpr std::string_view stagedPrefix = ".moveFile.";
+  static constexpr std::string_view stagedSuffix = ".tmp";
+  std::string name;
+  name.reserve(stagedPrefix.size() + randomNameLen + stagedSuffix.size());
+  name.append(stagedPrefix);
+  name.append(generateRandomString(randomNameLen));
+  name.append(stagedSuffix);
+  return destDir / name;
+}
+
+Result<std::filesystem::path>
+stageRegularFile(const std::filesystem::path& source,
+                 const std::filesystem::path& destDir) {
+  int rawSrcFd = -1;
+  do {
+    rawSrcFd = ::open(source.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  } while (rawSrcFd < 0 && errno == EINTR);
+  if (rawSrcFd < 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  ScopedFd srcFd(rawSrcFd);
+
+  struct stat srcStat {};
+  if (::fstat(srcFd.get(), &srcStat) != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  if (!S_ISREG(srcStat.st_mode)) {
+    return std::unexpected(make_error_code(UtilsError::invalidArgument));
+  }
+
+  std::filesystem::path stagedPath;
+  int rawDstFd = -1;
+  for (size_t i = 0; i < tempCreationRetries; ++i) {
+    stagedPath = makeStagedPath(destDir);
+    do {
+      rawDstFd = ::open(stagedPath.c_str(),
+                        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                        stagedFileMode);
+    } while (rawDstFd < 0 && errno == EINTR);
+    if (rawDstFd >= 0) {
+      break;
+    }
+    if (errno == EEXIST) {
+      continue;
+    }
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  if (rawDstFd < 0) {
+    return std::unexpected(make_error_code(UtilsError::ioError));
+  }
+
+  StagedPathGuard guard(stagedPath);
+  ScopedFd dstFd(rawDstFd);
+
+  std::array<char, copyBufferSize> buffer{};
+  while (true) {
+    const ssize_t bytesRead = ::read(srcFd.get(), buffer.data(), buffer.size());
+    if (bytesRead < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+    if (bytesRead == 0) {
+      break;
+    }
+
+    size_t written = 0;
+    const auto totalToWrite = static_cast<size_t>(bytesRead);
+    while (written < totalToWrite) {
+      const ssize_t bytesWritten =
+          ::write(dstFd.get(), buffer.data() + written, totalToWrite - written);
+      if (bytesWritten < 0) {
+        if (errno == EINTR) {
+          continue;
+        }
+        return std::unexpected(std::error_code(errno, std::generic_category()));
+      }
+      if (bytesWritten == 0) {
+        return std::unexpected(make_error_code(UtilsError::ioError));
+      }
+      written += static_cast<size_t>(bytesWritten);
+    }
+  }
+
+  if (::fchmod(dstFd.get(), srcStat.st_mode & preservedModeMask) != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+
+  // Copy timestamps after writes finish so write() does not overwrite mtime.
+  const std::array<timespec, 2> times = {srcStat.st_atim, srcStat.st_mtim};
+  if (::futimens(dstFd.get(), times.data()) != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+
+  int syncRes = 0;
+  do {
+    syncRes = ::fsync(dstFd.get());
+  } while (syncRes != 0 && errno == EINTR);
+  if (syncRes != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+
+  if (const int closeErr = dstFd.close(); closeErr != 0) {
+    return std::unexpected(std::error_code(closeErr, std::generic_category()));
+  }
+
+  guard.release();
+  return stagedPath;
+}
+
+Result<std::filesystem::path>
+stageSymlink(const std::filesystem::path& source,
+             const std::filesystem::path& destDir) {
+  std::error_code ec;
+  const auto linkTarget = std::filesystem::read_symlink(source, ec);
+  if (ec) {
+    return std::unexpected(ec);
+  }
+
+  for (size_t i = 0; i < tempCreationRetries; ++i) {
+    auto stagedPath = makeStagedPath(destDir);
+    if (::symlink(linkTarget.c_str(), stagedPath.c_str()) == 0) {
+      return stagedPath;
+    }
+    if (errno == EEXIST) {
+      continue;
+    }
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  return std::unexpected(make_error_code(UtilsError::ioError));
+}
+#endif
 }
 
 Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options) {
@@ -192,19 +388,28 @@ Result<void> createDirectories(const std::filesystem::path& path) {
 }
 
 Result<void> remove(const std::filesystem::path& path, bool recursive) {
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        if (ec) return std::unexpected(ec);
-        return std::unexpected(make_error_code(UtilsError::fileNotFound));
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 
-    if (recursive) {
-        std::filesystem::remove_all(path, ec);
-    } else {
-        if (std::filesystem::is_directory(path, ec) && !std::filesystem::is_empty(path, ec)) {
-            return std::unexpected(std::make_error_code(std::errc::directory_not_empty));
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (status.type() == std::filesystem::file_type::not_found) {
+        return std::unexpected(make_error_code(UtilsError::fileNotFound));
+    }
+    if (ec) {
+        if (ec == std::make_error_code(std::errc::permission_denied)) {
+            return std::unexpected(make_error_code(UtilsError::permissionDenied));
         }
-        std::filesystem::remove(path, ec);
+        return std::unexpected(ec);
+    }
+
+    // Only recurse into real directories; symlinks are always unlinked directly.
+    bool removed = false;
+    if (recursive && status.type() == std::filesystem::file_type::directory) {
+        removed = std::filesystem::remove_all(path, ec) > 0;
+    } else {
+        removed = std::filesystem::remove(path, ec);
     }
 
     if (ec) {
@@ -212,6 +417,9 @@ Result<void> remove(const std::filesystem::path& path, bool recursive) {
             return std::unexpected(make_error_code(UtilsError::permissionDenied));
         }
         return std::unexpected(ec);
+    }
+    if (!removed) {
+        return std::unexpected(make_error_code(UtilsError::fileNotFound));
     }
     return {};
 }
@@ -265,6 +473,10 @@ Result<void> copyFile(const std::filesystem::path& source, const std::filesystem
 }
 
 Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination) {
+    if (hasEmbeddedNul(source) || hasEmbeddedNul(destination)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+
     auto parentPath = destination.parent_path();
     if (!parentPath.empty()) {
         auto createDirResult = createDirectories(parentPath);
@@ -275,29 +487,50 @@ Result<void> moveFile(const std::filesystem::path& source, const std::filesystem
 
     std::error_code ec;
     std::filesystem::rename(source, destination, ec);
-    
     if (!ec) {
-        // rename succeeded
         return {};
     }
 
-    if (ec == std::make_error_code(std::errc::cross_device_link)) {
-        // rename failed because of cross-device link, fallback to copy-delete
-        auto copyResult = copyFile(source, destination);
-        if (!copyResult) {
-            return copyResult;
-        }
-
-        auto removeResult = remove(source, false);
-        if (!removeResult) {
-            // This is tricky. The file is copied, but not removed.
-            return std::unexpected(make_error_code(UtilsError::ioError));
-        }
-        return {};
+    if (ec != std::make_error_code(std::errc::cross_device_link)) {
+        return std::unexpected(ec);
     }
 
-    // rename failed for another reason
+#ifdef __linux__
+    struct stat sourceStat {};
+    if (::lstat(source.c_str(), &sourceStat) != 0) {
+        return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+
+    const std::filesystem::path destDir =
+        parentPath.empty() ? std::filesystem::path(".") : parentPath;
+
+    Result<std::filesystem::path> stagedResult =
+        std::unexpected(make_error_code(UtilsError::invalidArgument));
+    if (S_ISREG(sourceStat.st_mode)) {
+        stagedResult = stageRegularFile(source, destDir);
+    } else if (S_ISLNK(sourceStat.st_mode)) {
+        stagedResult = stageSymlink(source, destDir);
+    } else {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+
+    if (!stagedResult) {
+        return std::unexpected(stagedResult.error());
+    }
+
+    StagedPathGuard stagedGuard(*stagedResult);
+    if (::rename(stagedResult->c_str(), destination.c_str()) != 0) {
+        return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+    stagedGuard.release();
+
+    if (::unlink(source.c_str()) != 0) {
+        return std::unexpected(std::error_code(errno, std::generic_category()));
+    }
+    return {};
+#else
     return std::unexpected(ec);
+#endif
 }
 
 Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath) {

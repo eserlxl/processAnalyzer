@@ -99,12 +99,12 @@ File I/O functions reject paths containing embedded NUL bytes with `UtilsError::
 ### Filesystem Manipulation
 
 - `Result<void> createDirectories(const std::filesystem::path& path)`: Creates all directories in the specified path.
-- `Result<void> remove(const std::filesystem::path& path, bool recursive = false)`: Removes a file or directory. If `recursive` is `true`, it removes a directory and all its contents.
+- `Result<void> remove(const std::filesystem::path& path, bool recursive = false)`: Removes a file, symbolic link, or directory. Symbolic links (including dangling links and links to directories) are removed directly without touching their target. If `recursive` is `true` and `path` is a directory, removes it and all its contents. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
 - `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file.
 - `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory.
 - `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory.
 - `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Copies a file from `source` to `destination`.
-- `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Moves/renames a file from `source` to `destination`. It will create any necessary parent directories for the destination path.
+- `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Moves or renames a file or symbolic link from `source` to `destination`, creating any missing parent directories for `destination`. Across filesystems (`EXDEV`), regular files (with their permissions and modification time, but without set-user-ID and set-group-ID) and symbolic links are staged under a hidden name in the destination directory and renamed into place before removing `source`, so failures leave both `source` and `destination` untouched; moving directories across filesystems is refused. If only removing `source` fails after replacing `destination`, that error is returned and both copies exist. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
 - `Result<uintmax_t> getFileSize(const std::filesystem::path& filePath)`: Gets the size of a file in bytes.
 
 ### Path Information and Status

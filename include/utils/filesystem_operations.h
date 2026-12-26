@@ -16,6 +16,9 @@ namespace utils {
 Result<void> createDirectories(const std::filesystem::path& path);
 Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath);
 Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath);
+// Removes a file, symbolic link, or directory. Symbolic links are removed
+// directly without following or modifying their target. Rejects paths
+// containing embedded NUL bytes with UtilsError::invalidArgument.
 Result<void> remove(const std::filesystem::path& path, bool recursive = false);
 Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "");
 Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "");
@@ -45,6 +48,14 @@ struct TraversalOptions {
 
 Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {});
 
+// Moves or renames a file or symbolic link from source to destination, creating
+// missing parent directories for destination. Across filesystems, regular files
+// (preserving permissions and modification time) and symbolic links are staged
+// under a hidden name in the destination directory and renamed into place so a
+// failure leaves source and destination untouched; moving a directory across
+// filesystems is refused. If only the final removal of source fails after
+// destination has been replaced, returns that error and both copies exist.
+// Rejects paths containing embedded NUL bytes with UtilsError::invalidArgument.
 Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination);
 
 
