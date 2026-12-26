@@ -35,6 +35,7 @@ processAnalyzer/
 │   │   └───system_model.h
 │   ├───cli/                    # Headers for the command-line interface.
 │   │   ├───args.h
+│   │   ├───commands.h          # Dispatch entry point for parsed commands.
 │   │   └───output.h
 │   └───utils/                  # Headers for the utility library modules.
 │       ├───core.h
@@ -46,7 +47,7 @@ processAnalyzer/
 │       ├───time.h
 │       └───types.h
 ├───src/                        # Source code files for the application logic.
-│   ├───main.cpp                # Main entry point for the command-line application.
+│   ├───main.cpp                # Parses arguments, handles help and dispatches using /proc.
 │   ├───analyzer/               # Implementation of the core analysis engine.
 │   │   ├───core.cpp
 │   │   ├───network.cpp
@@ -54,6 +55,7 @@ processAnalyzer/
 │   │   └───system.cpp
 │   ├───cli/                    # Command-line interface logic.
 │   │   ├───args.cpp
+│   │   ├───commands.cpp        # Command handlers and shared output selection.
 │   │   └───output.cpp
 │   └───utils/                  # Implementation of the utility library modules.
 │       ├───file.cpp
@@ -70,6 +72,7 @@ processAnalyzer/
     │   └───network.cpp
     ├───cli/                    # Tests for the CLI components.
     │   ├───args.cpp
+    │   ├───commands.cpp        # Read-only command dispatch tests on a mock proc tree.
     │   └───output.cpp
     └───utils/                  # Tests for the utility library.
         ├───core.cpp

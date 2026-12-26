@@ -65,11 +65,12 @@ endif()
 # Create a library for CLI logic
 add_library(processAnalyzerCliLib STATIC
     src/cli/args.cpp
+    src/cli/commands.cpp
     src/cli/output.cpp
     src/cli/summary.cpp
 )
 target_include_directories(processAnalyzerCliLib PUBLIC ${CMAKE_SOURCE_DIR}/include)
-target_link_libraries(processAnalyzerCliLib PRIVATE processAnalyzerLib)
+target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib)
 
 
 add_executable(processAnalyzer src/main.cpp)
