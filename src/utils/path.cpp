@@ -6,6 +6,9 @@
 namespace utils {
 
 Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     auto canonical = std::filesystem::canonical(path, ec);
     if (ec) {
@@ -15,6 +18,9 @@ Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path) {
 }
 
 Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base) {
+    if (hasEmbeddedNul(path) || hasEmbeddedNul(base)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     auto relativePath = std::filesystem::relative(path, base, ec);
     if (ec) {
@@ -24,6 +30,9 @@ Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, co
 }
 
 Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2) {
+    if (hasEmbeddedNul(p1) || hasEmbeddedNul(p2)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     bool equivalent = std::filesystem::equivalent(p1, p2, ec);
     if (ec) {
@@ -36,6 +45,9 @@ Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesys
 
 // Simple utility wrappers for common path operations
 Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     auto absolutePath = std::filesystem::absolute(path, ec);
     if (ec) {

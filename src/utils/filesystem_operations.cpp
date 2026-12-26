@@ -180,6 +180,18 @@ stageRegularFile(const std::filesystem::path& source,
     return std::unexpected(std::error_code(errno, std::generic_category()));
   }
 
+  // A save during the copy changes the file or puts another one under its name.
+  struct stat now {};
+  if (::lstat(source.c_str(), &now) != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  if (now.st_dev != srcStat.st_dev || now.st_ino != srcStat.st_ino ||
+      now.st_size != srcStat.st_size ||
+      now.st_mtim.tv_sec != srcStat.st_mtim.tv_sec ||
+      now.st_mtim.tv_nsec != srcStat.st_mtim.tv_nsec) {
+    return std::unexpected(std::make_error_code(std::errc::device_or_resource_busy));
+  }
+
   if (dstFd.close() != 0) {
     return std::unexpected(std::error_code(errno, std::generic_category()));
   }
@@ -214,19 +226,43 @@ stageSymlink(const std::filesystem::path& source,
 }
 #endif
 
-Result<void> checkIsDirectory(const std::filesystem::path& path) {
+Result<std::filesystem::file_type> entryType(const std::filesystem::path& path,
+                                             bool followSymlinks) {
+  if (hasEmbeddedNul(path)) {
+    return std::unexpected(make_error_code(UtilsError::invalidArgument));
+  }
   std::error_code ec;
-  const auto type = std::filesystem::status(path, ec).type();
-  if (type == std::filesystem::file_type::not_found) {
+  const auto status = followSymlinks ? std::filesystem::status(path, ec)
+                                     : std::filesystem::symlink_status(path, ec);
+  if (status.type() == std::filesystem::file_type::not_found) {
     return std::unexpected(make_error_code(UtilsError::fileNotFound));
   }
   if (ec) {
     return std::unexpected(ec);
   }
-  if (type != std::filesystem::file_type::directory) {
+  return status.type();
+}
+
+Result<void> checkIsDirectory(const std::filesystem::path& path) {
+  const auto type = entryType(path, true);
+  if (!type) {
+    return std::unexpected(type.error());
+  }
+  if (*type != std::filesystem::file_type::directory) {
     return std::unexpected(make_error_code(UtilsError::notADirectory));
   }
   return {};
+}
+
+Result<std::filesystem::path> createParentDirectory(const std::filesystem::path& path) {
+  auto parent = path.parent_path();
+  if (parent.empty()) {
+    return std::filesystem::path(".");
+  }
+  if (auto result = createDirectories(parent); !result) {
+    return std::unexpected(result.error());
+  }
+  return parent;
 }
 
 // Names a folder whatever path leads to it.
@@ -308,6 +344,9 @@ Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCa
 }
 
 Result<void> createDirectories(const std::filesystem::path& path) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     std::filesystem::create_directories(path, ec);
 
@@ -346,28 +385,17 @@ Result<void> createDirectories(const std::filesystem::path& path) {
 }
 
 Result<void> remove(const std::filesystem::path& path, bool recursive) {
-    if (hasEmbeddedNul(path)) {
-        return std::unexpected(make_error_code(UtilsError::invalidArgument));
-    }
-
+    // A trailing slash makes the kernel follow a final directory symlink.
+    const auto entry = path.has_filename() ? path : path.parent_path();
+    const auto type = entryType(entry, false);
     std::error_code ec;
-    const auto status = std::filesystem::symlink_status(path, ec);
-    if (status.type() == std::filesystem::file_type::not_found) {
-        return std::unexpected(make_error_code(UtilsError::fileNotFound));
-    }
-    if (ec) {
-        if (ec == std::make_error_code(std::errc::permission_denied)) {
-            return std::unexpected(make_error_code(UtilsError::permissionDenied));
-        }
-        return std::unexpected(ec);
-    }
-
-    // Only recurse into real directories; symlinks are always unlinked directly.
     bool removed = false;
-    if (recursive && status.type() == std::filesystem::file_type::directory) {
-        removed = std::filesystem::remove_all(path, ec) > 0;
+    if (!type) {
+        ec = type.error();
+    } else if (recursive && *type == std::filesystem::file_type::directory) {
+        removed = std::filesystem::remove_all(entry, ec) > 0;
     } else {
-        removed = std::filesystem::remove(path, ec);
+        removed = std::filesystem::remove(entry, ec);
     }
 
     if (ec) {
@@ -400,6 +428,9 @@ Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::
 }
 
 Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination) {
+    if (hasEmbeddedNul(source) || hasEmbeddedNul(destination)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     const bool regularSource = std::filesystem::is_regular_file(source, ec);
     if (ec) {
@@ -409,12 +440,8 @@ Result<void> copyFile(const std::filesystem::path& source, const std::filesystem
         return std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 
-    auto parentPath = destination.parent_path();
-    if (!parentPath.empty()) {
-        auto createDirResult = createDirectories(parentPath);
-        if (!createDirResult) {
-            return createDirResult; // Propagate error from createDirectories
-        }
+    if (auto parent = createParentDirectory(destination); !parent) {
+        return std::unexpected(parent.error());
     }
     std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
@@ -424,16 +451,17 @@ Result<void> copyFile(const std::filesystem::path& source, const std::filesystem
 }
 
 Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination) {
-    if (hasEmbeddedNul(source) || hasEmbeddedNul(destination)) {
+    if (hasEmbeddedNul(destination)) {
         return std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
+    const auto type = entryType(source, false);
+    if (!type) {
+        return std::unexpected(type.error());
+    }
 
-    auto parentPath = destination.parent_path();
-    if (!parentPath.empty()) {
-        auto createDirResult = createDirectories(parentPath);
-        if (!createDirResult) {
-            return createDirResult;
-        }
+    const auto parent = createParentDirectory(destination);
+    if (!parent) {
+        return std::unexpected(parent.error());
     }
 
     std::error_code ec;
@@ -447,22 +475,12 @@ Result<void> moveFile(const std::filesystem::path& source, const std::filesystem
     }
 
 #ifdef __linux__
-    struct stat sourceStat {};
-    if (::lstat(source.c_str(), &sourceStat) != 0) {
-        return std::unexpected(std::error_code(errno, std::generic_category()));
-    }
-
-    const std::filesystem::path destDir =
-        parentPath.empty() ? std::filesystem::path(".") : parentPath;
-
     Result<std::filesystem::path> stagedResult =
         std::unexpected(make_error_code(UtilsError::invalidArgument));
-    if (S_ISREG(sourceStat.st_mode)) {
-        stagedResult = stageRegularFile(source, destDir);
-    } else if (S_ISLNK(sourceStat.st_mode)) {
-        stagedResult = stageSymlink(source, destDir);
-    } else {
-        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    if (*type == std::filesystem::file_type::regular) {
+        stagedResult = stageRegularFile(source, *parent);
+    } else if (*type == std::filesystem::file_type::symlink) {
+        stagedResult = stageSymlink(source, *parent);
     }
 
     if (!stagedResult) {
@@ -470,8 +488,9 @@ Result<void> moveFile(const std::filesystem::path& source, const std::filesystem
     }
 
     StagedPathGuard stagedGuard(*stagedResult);
-    if (::rename(stagedResult->c_str(), destination.c_str()) != 0) {
-        return std::unexpected(std::error_code(errno, std::generic_category()));
+    std::filesystem::rename(*stagedResult, destination, ec);
+    if (ec) {
+        return std::unexpected(ec);
     }
     stagedGuard.release();
 
@@ -485,16 +504,14 @@ Result<void> moveFile(const std::filesystem::path& source, const std::filesystem
 }
 
 Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath) {
-    std::error_code ec;
-    // Create parent directories for the symlink if they don't exist
-    auto parentPath = linkPath.parent_path();
-    if (!parentPath.empty()) {
-        auto createDirResult = createDirectories(parentPath);
-        if (!createDirResult) {
-            return createDirResult; // Propagate error from createDirectories
-        }
+    if (hasEmbeddedNul(targetPath) || hasEmbeddedNul(linkPath)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+    if (auto parent = createParentDirectory(linkPath); !parent) {
+        return std::unexpected(parent.error());
     }
 
+    std::error_code ec;
     std::filesystem::create_symlink(targetPath, linkPath, ec);
     if (ec) {
         return std::unexpected(ec);
@@ -503,6 +520,9 @@ Result<void> createSymlink(const std::filesystem::path& targetPath, const std::f
 }
 
 Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath) {
+    if (hasEmbeddedNul(linkPath)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     if (!std::filesystem::is_symlink(linkPath, ec)) {
         if (ec) return std::unexpected(ec);

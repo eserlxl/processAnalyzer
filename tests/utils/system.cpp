@@ -132,6 +132,16 @@ TEST(SystemUtilsTest, SetCurrentWorkingDirectoryRejectsEmptyPath) {
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
 }
 
+using EmbeddedNulTest = TempDirTest;
+
+TEST_F(EmbeddedNulTest, RejectsChangingWorkingDirectory) {
+    const auto original = fs::current_path();
+    EXPECT_EQ(utils::setCurrentWorkingDirectory(testDir.native() + '\0' + "x"),
+              std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument)));
+    EXPECT_EQ(fs::current_path(), original);
+    fs::current_path(original);
+}
+
 TEST(SystemUtilsTest, SetCurrentWorkingDirectoryChangesDir) {
     auto originalCwd = utils::getCurrentWorkingDirectory();
     ASSERT_TRUE(originalCwd.has_value());

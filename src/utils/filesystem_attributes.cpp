@@ -19,6 +19,9 @@
 namespace utils {
 
 Result<uintmax_t> getFileSize(const std::filesystem::path& filePath) {
+    if (hasEmbeddedNul(filePath)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     auto size = std::filesystem::file_size(filePath, ec);
     if (ec) {
@@ -28,6 +31,9 @@ Result<uintmax_t> getFileSize(const std::filesystem::path& filePath) {
 }
 
 Result<bool> exists(const std::filesystem::path& path) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     bool result = std::filesystem::exists(path, ec);
     if (ec) {
@@ -36,45 +42,52 @@ Result<bool> exists(const std::filesystem::path& path) {
     return result;
 }
 
-Result<bool> isFile(const std::filesystem::path& path) {
+namespace {
+Result<bool> hasFileType(const std::filesystem::path& path, std::filesystem::file_type type) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
-    bool result = std::filesystem::is_regular_file(path, ec);
-    if (ec) {
-        if (ec == std::errc::no_such_file_or_directory) {
-            return false;
-        }
+    const auto status = type == std::filesystem::file_type::symlink
+        ? std::filesystem::symlink_status(path, ec) : std::filesystem::status(path, ec);
+    if (ec && status.type() != std::filesystem::file_type::not_found) {
         return std::unexpected(ec);
     }
-    return result;
+    return status.type() == type;
+}
+
+Result<void> changePermissions(const std::filesystem::path& path, std::filesystem::perms prms,
+                               std::filesystem::perm_options options) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+    std::error_code ec;
+    std::filesystem::permissions(path, prms, options, ec);
+    if (ec) {
+        return std::unexpected(ec);
+    }
+    return {};
+}
+} // namespace
+
+Result<bool> isFile(const std::filesystem::path& path) {
+    return hasFileType(path, std::filesystem::file_type::regular);
 }
 
 Result<bool> isDirectory(const std::filesystem::path& path) {
-    std::error_code ec;
-    bool result = std::filesystem::is_directory(path, ec);
-    if (ec) {
-        if (ec == std::errc::no_such_file_or_directory) {
-            return false;
-        }
-        return std::unexpected(ec);
-    }
-    return result;
+    return hasFileType(path, std::filesystem::file_type::directory);
 }
 
 Result<bool> isSymlink(const std::filesystem::path& path) {
-    std::error_code ec;
-    bool result = std::filesystem::is_symlink(path, ec);
-    if (ec) {
-        if (ec == std::errc::no_such_file_or_directory) {
-            return false;
-        }
-        return std::unexpected(ec);
-    }
-    return result;
+    return hasFileType(path, std::filesystem::file_type::symlink);
 }
 
 // Note: This function returns POSIX-style permissions. On non-POSIX systems like Windows,
 // this may not fully represent the file's permissions, as they use ACLs.
 Result<std::filesystem::perms> getPermissions(const std::filesystem::path& path) {
+    if (hasEmbeddedNul(path)) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
     std::error_code ec;
     auto status = std::filesystem::status(path, ec);
     if (ec) {
@@ -83,37 +96,16 @@ Result<std::filesystem::perms> getPermissions(const std::filesystem::path& path)
     return status.permissions();
 }
 
-// Note: This function sets POSIX-style permissions. On non-POSIX systems like Windows,
-// this may not fully map to the platform's native permission model (e.g., ACLs).
 Result<void> setPermissions(const std::filesystem::path& path, std::filesystem::perms prms) {
-    std::error_code ec;
-    std::filesystem::permissions(path, prms, ec);
-    if (ec) {
-        return std::unexpected(ec);
-    }
-    return {};
+    return changePermissions(path, prms, std::filesystem::perm_options::replace);
 }
 
-// Note: This function adds POSIX-style permissions. On non-POSIX systems like Windows,
-// this may not fully map to the platform's native permission model (e.g., ACLs).
 Result<void> addPermissions(const std::filesystem::path& path, std::filesystem::perms prms) {
-    std::error_code ec;
-    std::filesystem::permissions(path, prms, std::filesystem::perm_options::add, ec);
-    if (ec) {
-        return std::unexpected(ec);
-    }
-    return {};
+    return changePermissions(path, prms, std::filesystem::perm_options::add);
 }
 
-// Note: This function removes POSIX-style permissions. On non-POSIX systems like Windows,
-// this may not fully map to the platform's native permission model (e.g., ACLs).
 Result<void> removePermissions(const std::filesystem::path& path, std::filesystem::perms prms) {
-    std::error_code ec;
-    std::filesystem::permissions(path, prms, std::filesystem::perm_options::remove, ec);
-    if (ec) {
-        return std::unexpected(ec);
-    }
-    return {};
+    return changePermissions(path, prms, std::filesystem::perm_options::remove);
 }
 
 #ifdef __linux__

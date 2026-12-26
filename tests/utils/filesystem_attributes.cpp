@@ -32,6 +32,35 @@ protected:
     }
 };
 
+using EmbeddedNulTest = TempDirTest;
+
+TEST_F(EmbeddedNulTest, RejectsAttributeQueriesAndPermissionChanges) {
+    const fs::path file = testDir / "real.txt";
+    std::ofstream(file) << "content";
+    fs::permissions(file, fs::perms::owner_read);
+    const fs::path path = file.native() + '\0' + "x";
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    EXPECT_EQ(utils::exists(path), invalid);
+    EXPECT_EQ(utils::isFile(path), invalid);
+    EXPECT_EQ(utils::isDirectory(path), invalid);
+    EXPECT_EQ(utils::isSymlink(path), invalid);
+    EXPECT_EQ(utils::getFileSize(path), invalid);
+    EXPECT_EQ(utils::getPermissions(path), invalid);
+    EXPECT_EQ(utils::setPermissions(path, fs::perms::owner_all), invalid);
+    EXPECT_EQ(utils::addPermissions(path, fs::perms::owner_write), invalid);
+    EXPECT_EQ(utils::removePermissions(path, fs::perms::owner_read), invalid);
+    EXPECT_EQ(fs::status(file).permissions(), fs::perms::owner_read);
+}
+
+TEST_F(FilesystemAttributesTest, NothingLiesBelowAFile) {
+    const fs::path below = testFile / "child";
+    EXPECT_EQ(utils::exists(below), false);
+    EXPECT_EQ(utils::isFile(below), false);
+    EXPECT_EQ(utils::isDirectory(below), false);
+    EXPECT_EQ(utils::isSymlink(below), false);
+}
+
 TEST_F(FilesystemAttributesTest, GetAndSetPermissions) {
     auto initialPermsResult = utils::getPermissions(testFile);
     ASSERT_TRUE(initialPermsResult.has_value());

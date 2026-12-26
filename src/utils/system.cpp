@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/system.h"
+#include "utils/path.h"
 #include "utils/scoped_fd.h"
 
 // C system headers
@@ -169,7 +170,7 @@ Result<::std::filesystem::path> getCurrentWorkingDirectory() {
 
 // setCurrentWorkingDirectory: Changes the application's current working directory.
 Result<void> setCurrentWorkingDirectory(const ::std::filesystem::path& path) {
-    if (path.empty()) {
+    if (path.empty() || hasEmbeddedNul(path)) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
     std::error_code ec;

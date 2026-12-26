@@ -13,14 +13,13 @@
 
 namespace utils {
 
-// Filesystem operations
+// Filesystem operations reject paths containing NUL bytes with UtilsError::invalidArgument.
 
 Result<void> createDirectories(const std::filesystem::path& path);
 Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath);
 Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath);
-// Removes a file, symbolic link, or directory. Symbolic links are removed
-// directly without following or modifying their target. Rejects paths
-// containing embedded NUL bytes with UtilsError::invalidArgument.
+// Removes a file, symbolic link, or directory. Trailing slashes are ignored
+// so removing a symbolic link never touches its target.
 Result<void> remove(const std::filesystem::path& path, bool recursive = false);
 // Creates a unique temporary file with mode 0600 inside the system temporary
 // directory. Rejects a prefix or suffix containing '/' or an embedded NUL byte
@@ -60,14 +59,13 @@ struct TraversalOptions {
 // A stop from the callback is returned as UtilsError::traversalStopped.
 Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {});
 
-// Moves or renames a file or symbolic link from source to destination, creating
-// missing parent directories for destination. Across filesystems, regular files
-// (preserving permissions and modification time) and symbolic links are staged
-// under a hidden name in the destination directory and renamed into place so a
-// failure leaves source and destination untouched; moving a directory across
-// filesystems is refused. If only the final removal of source fails after
-// destination has been replaced, returns that error and both copies exist.
-// Rejects paths containing embedded NUL bytes with UtilsError::invalidArgument.
+// Moves or renames a file or symbolic link. Checks source without following
+// links before creating destination directories.
+// Across filesystems, stages regular files (preserving permissions and modification
+// time) and symbolic links in the destination directory and refuses directories.
+// A detected change to a regular file during the copy returns
+// std::errc::device_or_resource_busy and leaves both paths untouched.
+// If removing source fails after replacing destination, both copies remain.
 Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination);
 
 

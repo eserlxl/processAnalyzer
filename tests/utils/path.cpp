@@ -11,6 +11,20 @@
 
 namespace fs = std::filesystem;
 
+using EmbeddedNulTest = TempDirTest;
+
+TEST_F(EmbeddedNulTest, RejectsInvalidPathInEitherPosition) {
+    const fs::path path = testDir.native() + '\0' + "x";
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    EXPECT_EQ(utils::canonicalPath(path), invalid);
+    EXPECT_EQ(utils::getAbsolutePath(path), invalid);
+    EXPECT_EQ(utils::makeRelative(path, testDir), invalid);
+    EXPECT_EQ(utils::makeRelative(testDir, path), invalid);
+    EXPECT_EQ(utils::pathsEquivalent(path, testDir), invalid);
+    EXPECT_EQ(utils::pathsEquivalent(testDir, path), invalid);
+}
+
 class PathCoreTest : public TempDirTest {
 protected:
     fs::path originalPath;
