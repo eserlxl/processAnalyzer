@@ -12,17 +12,94 @@
 #include <cerrno>
 #include <iostream>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
 constexpr int parentPid = 100;
 constexpr int workerPid = 200;
 constexpr int absentPid = 999;
+
+class StopOnSecondMarkerBuf : public std::streambuf {
+public:
+    explicit StopOnSecondMarkerBuf(std::string markerText) : marker(std::move(markerText)) {}
+
+    [[nodiscard]] const std::string& str() const { return buffer; }
+
+protected:
+    int_type overflow(int_type ch) override {
+        if (failed) {
+            return traits_type::eof();
+        }
+        if (traits_type::eq_int_type(ch, traits_type::eof())) {
+            return traits_type::not_eof(ch);
+        }
+        buffer.push_back(traits_type::to_char_type(ch));
+        if (countMarkers() >= 2) {
+            failed = true;
+            return traits_type::eof();
+        }
+        return ch;
+    }
+
+    std::streamsize xsputn(const char* s, std::streamsize count) override {
+        std::streamsize written = 0;
+        for (std::streamsize i = 0; i < count; ++i) {
+            if (traits_type::eq_int_type(overflow(traits_type::to_int_type(s[i])), traits_type::eof())) {
+                break;
+            }
+            ++written;
+        }
+        return written;
+    }
+
+private:
+    [[nodiscard]] int countMarkers() const {
+        int count = 0;
+        std::size_t pos = 0;
+        while ((pos = buffer.find(marker, pos)) != std::string::npos) {
+            ++count;
+            pos += marker.size();
+        }
+        return count;
+    }
+
+    std::string marker;
+    std::string buffer;
+    bool failed = false;
+};
+
+class ScopedCoutBuf {
+public:
+    explicit ScopedCoutBuf(std::streambuf* buf) : previous(std::cout.rdbuf(buf)) {}
+
+    ~ScopedCoutBuf() { std::cout.rdbuf(previous); }
+
+    ScopedCoutBuf(const ScopedCoutBuf&) = delete;
+    ScopedCoutBuf& operator=(const ScopedCoutBuf&) = delete;
+    ScopedCoutBuf(ScopedCoutBuf&&) = delete;
+    ScopedCoutBuf& operator=(ScopedCoutBuf&&) = delete;
+
+private:
+    std::streambuf* previous;
+};
+
+class StdoutFdCapture {
+public:
+    StdoutFdCapture() { testing::internal::CaptureStdout(); }
+    ~StdoutFdCapture() { (void)testing::internal::GetCapturedStdout(); }
+
+    StdoutFdCapture(const StdoutFdCapture&) = delete;
+    StdoutFdCapture& operator=(const StdoutFdCapture&) = delete;
+    StdoutFdCapture(StdoutFdCapture&&) = delete;
+    StdoutFdCapture& operator=(StdoutFdCapture&&) = delete;
+};
 
 class CliCommandsTest : public testing::Test {
 protected:
@@ -49,6 +126,57 @@ protected:
         std::cout.rdbuf(originalOut);
         std::cerr.rdbuf(originalErr);
         std::cout.copyfmt(outputFormat);
+    }
+
+    void populateSystemTree(bool includeMeminfo = true) {
+        constexpr double uptimeSeconds = 3661.0;
+        constexpr double idleSeconds = 1200.0;
+        constexpr unsigned long memTotalKb = 1048576;
+        constexpr unsigned long memFreeKb = 524288;
+        constexpr unsigned long memAvailableKb = 786432;
+        constexpr unsigned long buffersKb = 32768;
+        constexpr unsigned long cachedKb = 65536;
+        constexpr unsigned long long rxBytes = 1024;
+        constexpr unsigned long long rxPackets = 10;
+        constexpr unsigned long long txBytes = 2048;
+        constexpr unsigned long long txPackets = 20;
+
+        mockProc.createUptime(uptimeSeconds, idleSeconds);
+        mockProc.createVersion("Linux version 6.0.0-test");
+        mockProc.createFileAt("sys/kernel/hostname", "test-host\n");
+        mockProc.createFileAt("loadavg", "17.42 0.04 1.25 1/2 200\n");
+        const MockProc::SystemStatData cpuStat{
+            .user = 100,
+            .nice = 0,
+            .system = 50,
+            .idle = 850,
+            .ctxt = 5000,
+            .btime = 1700000000,
+            .processes = 42,
+        };
+        mockProc.createSystemStat({cpuStat, cpuStat});
+        if (includeMeminfo) {
+            const MockProc::MeminfoData meminfo{
+                .memTotalKb = memTotalKb,
+                .memFreeKb = memFreeKb,
+                .memAvailableKb = memAvailableKb,
+                .buffersKb = buffersKb,
+                .cachedKb = cachedKb,
+                .swapTotalKb = 0,
+                .swapFreeKb = 0,
+            };
+            mockProc.createMeminfo(meminfo);
+        }
+        mockProc.createFileAt("mounts", "");
+        const MockProc::NetDevStats netDev{
+            .interface = "eth0",
+            .rx_bytes = rxBytes,
+            .rx_packets = rxPackets,
+            .tx_bytes = txBytes,
+            .tx_packets = txPackets,
+        };
+        mockProc.createNetDev({netDev});
+        mockProc.createFileAt("diskstats", "   8       0 sda 10 0 20 1 30 0 40 2 0 3 3\n");
     }
 
     void expectSuccess() {
@@ -358,9 +486,121 @@ TEST_F(CliCommandsTest, SystemJson) {
     args.command = "system";
     args.outputFormat = "json";
 
-    expectSuccess();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
 
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
+    EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
+    populateSystemTree(/*includeMeminfo=*/false);
+    args.command = "system";
+
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_NE(out.str().find("=== Load Average ==="), std::string::npos);
+    EXPECT_EQ(out.str().find("=== Memory"), std::string::npos);
+    EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+    EXPECT_EQ(err.str().find('\n'), err.str().size() - 1) << err.str();
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat = "json";
+
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_NE(out.str().find("\"load_average\""), std::string::npos);
+    EXPECT_EQ(out.str().find("\"memory_kb\""), std::string::npos);
+    EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+    EXPECT_EQ(err.str().find('\n'), err.str().size() - 1) << err.str();
+
+    MockProc emptyProc{"empty_system"};
+    ProcessAnalyzer emptyAnalyzer{emptyProc.getPath()};
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat.reset();
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
+    EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat = "json";
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
+    EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, WatchFramesAreEqual) {
+    populateSystemTree();
+    args.command = "system";
+
+    expectSuccess();
+    const std::string firstFrame = out.str();
+    EXPECT_NE(firstFrame.find("17.42\n"), std::string::npos) << firstFrame;
+    EXPECT_NE(firstFrame.find("0.04\n"), std::string::npos) << firstFrame;
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+
+    expectSuccess();
+    EXPECT_EQ(out.str(), firstFrame);
+
+    const auto savedFlags = std::cout.flags();
+    const auto savedPrecision = std::cout.precision();
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.command = "top";
+    expectSuccess();
+    EXPECT_EQ(std::cout.flags(), savedFlags);
+    EXPECT_EQ(std::cout.precision(), savedPrecision);
+}
+
+TEST_F(CliCommandsTest, NoScreenCodesInFiles) {
+    populateSystemTree();
+    const StdoutFdCapture captureFd;
+
+    args.command = "system";
+    args.watchIntervalSeconds = 0;
+    {
+        StopOnSecondMarkerBuf systemBuf("=== System Information ===\n");
+        const ScopedCoutBuf redirect(&systemBuf);
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+        EXPECT_EQ(systemBuf.str().find('\033'), std::string::npos) << systemBuf.str();
+        EXPECT_TRUE(systemBuf.str().starts_with("=== System Information ===\n")) << systemBuf.str();
+        EXPECT_NE(systemBuf.str().find("\n\n=== System Information ===\n"), std::string::npos)
+            << systemBuf.str();
+    }
+
+    err.str("");
+    err.clear();
+    args.command = "top";
+    args.topByMem = true;
+    args.watchIntervalSeconds = 0;
+    {
+        StopOnSecondMarkerBuf topBuf("=== Top processes by resident memory ===\n");
+        const ScopedCoutBuf redirect(&topBuf);
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+        EXPECT_EQ(topBuf.str().find('\033'), std::string::npos) << topBuf.str();
+        EXPECT_TRUE(topBuf.str().starts_with("=== Top processes by resident memory ===\n"))
+            << topBuf.str();
+        EXPECT_NE(topBuf.str().find("\n\n=== Top processes by resident memory ===\n"),
+                  std::string::npos)
+            << topBuf.str();
+    }
 }
 
 TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
@@ -368,7 +608,7 @@ TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
     args.command = "system";
     args.outputFormat = "json";
 
-    expectSuccess();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
 
     EXPECT_NE(out.str().find("\"interface\": \"eth\uFFFD\""), std::string::npos);
     EXPECT_EQ(out.str().find('\xFF'), std::string::npos);

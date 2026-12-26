@@ -119,10 +119,16 @@ The `system` command prints a snapshot of system-wide resource usage.
 ./processAnalyzer system
 ```
 
+If a section cannot be read, `system` reports the failure on standard error and
+still prints the sections that succeeded (in both text and JSON output). It
+exits with status 1 only when no section could be read. Sections absent on the
+machine (such as swap when disabled) are omitted without error.
+
 **Live monitoring:** pass `--watch [SECONDS]` to refresh the report continuously
-(clearing the screen each cycle) until interrupted with Ctrl-C. The interval
-defaults to 2 seconds. Use `--output json` for a single JSON snapshot. Choose
-either `--watch` or `--output json`.
+until interrupted with Ctrl-C. When standard output is a terminal the screen is
+cleared before each frame; otherwise frames are separated by an empty line with
+no terminal escape codes. The interval defaults to 2 seconds. Use `--output json`
+for a single JSON snapshot. Choose either `--watch` or `--output json`.
 ```bash
 ./processAnalyzer system --watch 1
 ```
@@ -147,7 +153,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--io` — rank by disk I/O (read + write bytes per second) instead of CPU.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
-- `--watch [SECONDS]` — refresh the ranking continuously until interrupted with Ctrl-C. The display clears each cycle and the interval defaults to 2 seconds. Choose either `--watch` or `--output json`.
+- `--watch [SECONDS]` — refresh the ranking continuously until interrupted with Ctrl-C. When standard output is a terminal the screen is cleared before each frame; otherwise frames are separated by an empty line with no terminal escape codes. The interval defaults to 2 seconds. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
 ```bash
