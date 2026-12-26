@@ -7,9 +7,9 @@ The project uses **GoogleTest** for unit testing. Tests are automatically discov
 After building the project, you can run tests in two ways:
 
 1.  **Run all tests with CTest**:
-    This is the recommended way to run the entire test suite. From your `build` directory, execute:
+    This is the recommended way to run the entire test suite. From the repository root, execute:
     ```bash
-    ctest --output-on-failure
+    ctest --preset default --output-on-failure
     ```
 
 2.  **Run the test executable directly**:
@@ -19,8 +19,8 @@ After building the project, you can run tests in two ways:
     # Run all tests directly
     ./build/tests/ProcessAnalyzerTests
 
-    # Example: Run only tests related to the Core library
-    ./build/tests/ProcessAnalyzerTests --gtest_filter="Core*"
+    # Example: Run only the UtilsTest suite
+    ./build/tests/ProcessAnalyzerTests --gtest_filter="UtilsTest.*"
     ```
 
 ## Code Coverage
@@ -28,12 +28,12 @@ After building the project, you can run tests in two ways:
 With GCC or Clang and `gcovr` installed, configure a build directory with coverage enabled, build, run the tests, and generate the HTML report:
 
 ```bash
-cmake -S . -B build -DENABLE_COVERAGE=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-cmake --build build --target coverage
+cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+cmake --build build/coverage
+ctest --test-dir build/coverage --output-on-failure
+cmake --build build/coverage --target coverage
 ```
 
-The report is written to `build/coverage.html` (with detailed per-file HTML pages in `build/`).
+The report is written to `build/coverage/coverage.html`, with one page per file beside it.
 
-For more detailed information on the build process and testing, see the [Build Details](../build.md) document.
+For more detailed information on the build process and testing, see the [Build Instructions](build.md) document.

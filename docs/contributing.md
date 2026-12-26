@@ -24,13 +24,13 @@ We welcome and appreciate contributions to the `processAnalyzer` project! Whethe
 
 ## Development Setup
 
-To get your development environment ready, follow the "Building from Source" instructions in the main [README.md](README.md) file.
+To get your development environment ready, follow the [Building from Source](build.md#building-from-source) instructions in the [Build Guide](build.md) (or the quick steps in [README.md](../README.md)).
 
 ## Testing
 
 Unit tests are a crucial part of `processAnalyzer` and are located in the `tests/` directory. We use Google Test as our testing framework.
 
-When writing tests for components that interact with the `/proc` filesystem, you should use the `MockProc` utility class found in `tests/utils/test.h`. This class provides a convenient way to create a mock `/proc` directory structure for your tests, ensuring they are hermetic and repeatable.
+When writing tests for components that interact with the `/proc` filesystem, you should use the `MockProc` utility class found in `tests/utils/testing_framework.h`. This class provides a convenient way to create a mock `/proc` directory structure for your tests, ensuring they are hermetic and repeatable.
 
 ### Using the `MockProc` Utility
 
@@ -77,9 +77,5 @@ mockProc->addProcess(205, options);
 *   `createMeminfo(data)`: Creates a mock `/proc/meminfo` file.
 
 Using these utilities is highly encouraged to simplify test creation and maintain consistency across the test suite.
-
-## Code of Conduct
-
-Please note that this project is released with a Contributor Code of Conduct. By participating in this project, you agree to abide by its terms.
 
 Thank you for contributing to `processAnalyzer`!

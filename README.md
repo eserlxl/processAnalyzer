@@ -60,10 +60,10 @@ The project follows a standard CMake structure. For a detailed breakdown of the 
 - **Operating System**: Linux (Kernel version 5.x or newer recommended)
 - **Compiler**: A C++23 compatible compiler. This project uses `std::generator`, which requires:
   - GCC 14 or newer
-  - Clang 17 or newer (with `libc++`)
+  - A Clang that supports C++23 with `libstdc++` 14 or newer
 - **Build Tools**:
   - CMake 3.21 or newer
-  - Make or Ninja
+  - Ninja (used by the default CMake preset) or Make
 
 ---
 
@@ -85,7 +85,6 @@ sudo cmake --install . # Optional: Install to system paths
 
 For detailed instructions on building, installing, running tests, and advanced configuration, please refer to the [Build Guide](docs/build.md).
 
----
 ---
 
 ## ⚡ CLI Quick Start
@@ -117,7 +116,7 @@ int main() {
         ProcessAnalyzer analyzer;
         // Stream all running processes and print their PID and name
         for (const auto& process : analyzer.streamProcesses()) {
-            std.cout << "PID: " << process.pid
+            std::cout << "PID: " << process.pid
                       << ", Name: " << process.name << std::endl;
         }
     } catch (const std::exception& e) {

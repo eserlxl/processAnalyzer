@@ -664,7 +664,8 @@ TEST_F(CliCommandsTest, ThreadColumns) {
     constexpr int threadId = 101;
     constexpr unsigned long userTicks = 120;
     constexpr unsigned long kernelTicks = 35;
-    MockProc::AddThreadOptions thread{.statData = {}, .name = "pool"};
+    MockProc::AddThreadOptions thread;
+    thread.name = "pool";
     thread.statData.state = 'S';
     thread.statData.utime = userTicks;
     thread.statData.stime = kernelTicks;
