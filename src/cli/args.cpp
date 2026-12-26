@@ -119,16 +119,13 @@ namespace {
         return start < trimmed.size() && trimmed.find_first_not_of("0123456789", start) == std::string::npos;
     }
 
-    std::optional<int> parseIntWithinRange(std::string_view value) {
-        constexpr int base10 = 10;
-        const auto parsed = utils::toLong(value, base10);
-        if (!parsed) {
+    template <typename T = int>
+    std::optional<T> parseIntWithinRange(std::string_view value) {
+        const auto parsed = utils::toLong(value);
+        if (!parsed || !std::in_range<T>(*parsed)) {
             return std::nullopt;
         }
-        if (*parsed < std::numeric_limits<int>::min() || *parsed > std::numeric_limits<int>::max()) {
-            return std::nullopt;
-        }
-        return static_cast<int>(*parsed);
+        return static_cast<T>(*parsed);
     }
 
     std::optional<uint16_t> parsePort(std::string_view value) {
@@ -223,6 +220,160 @@ namespace {
             }
         }
         return cpus;
+    }
+
+    bool readPid(ParsedArguments& args, std::optional<std::string_view> value) {
+        if (!value) return false;
+        args.pid = parseIntWithinRange(*value);
+        if (!args.pid || *args.pid <= 0) {
+            std::cerr << "Error: Invalid PID '" << *value << "'.\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs) {
+        if (cliArgs.empty() || utils::startsWith(cliArgs.front(), "-")) {
+            args.command = "list";
+            return true;
+        }
+
+        const std::string_view command = cliArgs.front();
+        cliArgs = cliArgs.subspan(1);
+        if (command == "help") {
+            args.showHelp = true;
+            return true;
+        }
+        const bool hasTwoOperands = command == "signal" || command == "renice" || command == "affinity";
+        const bool hasPidOperand = command == "pid" || hasTwoOperands;
+        const bool hasTextOperand = command == "name" || command == "user";
+        if (!hasPidOperand && !hasTextOperand && command != "list" && command != "show" && command != "system" &&
+            command != "top" && command != "summary") {
+            std::cerr << "Error: Unknown command '" << command << "'.\n";
+            return false;
+        }
+        args.command = command;
+        if ((!cliArgs.empty() && isHelpOption(cliArgs.front())) ||
+            (hasTwoOperands && cliArgs.size() > 1 && isHelpOption(cliArgs[1]))) {
+            args.showHelp = true;
+            return true;
+        }
+
+        const auto readOperand = [&](std::string_view requirement) -> std::optional<std::string_view> {
+            if (cliArgs.empty()) {
+                std::cerr << "Error: '" << command << "' command requires a " << requirement << ".\n";
+                return std::nullopt;
+            }
+            const std::string_view operand = cliArgs.front();
+            cliArgs = cliArgs.subspan(1);
+            return operand;
+        };
+
+        if (hasPidOperand && !readPid(args, readOperand("PID value"))) return false;
+        if (hasTextOperand) {
+            const auto value = readOperand(command == "name" ? "process name" : "username");
+            if (!value) return false;
+            if (isKnownOption(*value)) {
+                std::cerr << "Error: Expected a value for '" << command << "', got '"
+                          << *value << "'. Use list --" << command << "=VALUE.\n";
+                return false;
+            }
+            (command == "name" ? args.name : args.user) = *value;
+        } else if (command == "signal") {
+            const auto value = readOperand("signal name or number");
+            if (!value) return false;
+            args.signalNumber = resolveSignal(*value);
+            if (!args.signalNumber) {
+                std::cerr << "Error: Invalid signal '" << *value << "'.\n";
+                return false;
+            }
+        } else if (command == "renice") {
+            const auto value = readOperand("nice value (-20..19)");
+            if (!value) return false;
+            constexpr int kMinNice = -20;
+            constexpr int kMaxNice = 19;
+            const auto nice = parseIntWithinRange(*value);
+            if (!nice || *nice < kMinNice || *nice > kMaxNice) {
+                std::cerr << "Error: Invalid nice value '" << *value << "' (expected -20..19).\n";
+                return false;
+            }
+            args.niceValue = nice;
+        } else if (command == "affinity") {
+            const auto value = readOperand("CPU list (e.g. 0,2-3)");
+            if (!value) return false;
+            args.affinityCpus = parseCpuList(*value);
+            if (!args.affinityCpus) {
+                std::cerr << "Error: Invalid CPU list '" << *value
+                          << "' (expected indices/ranges like 0,2-3, at most " << CPU_SETSIZE - 1 << ").\n";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool validateOptions(const ParsedArguments& args, std::string_view paddedCommand,
+                         std::span<const std::string_view> options) {
+        std::string_view inspectionOption;
+        for (const auto option : options) {
+            const bool isOutput = option == "--output" || option == "-o";
+            std::string_view scopeOption = option;
+            if (isOutput && args.outputFormat == "json") {
+                scopeOption = "--output json";
+            }
+            const auto scope = findOptionScope(scopeOption);
+            if (scope == optionScopes.end() || !scope->second.contains(paddedCommand)) {
+                std::cerr << "Error: " << option;
+                if (isOutput) {
+                    std::cerr << ' ' << *args.outputFormat;
+                }
+                std::cerr << " cannot be used with the '" << args.command << "' command.\n";
+                return false;
+            }
+            if (scope->second == inspectionCommands) {
+                inspectionOption = option;
+            }
+        }
+
+        if (args.command == "show" && !args.pid.has_value()) {
+            std::cerr << "Error: 'show' command requires a PID using --pid or -p.\n";
+            return false;
+        }
+        if (args.topByIo && args.topByMem) {
+            std::cerr << "Error: --io and --mem cannot be combined for the 'top' command.\n";
+            return false;
+        }
+        if (args.watchIntervalSeconds && args.outputFormat == "json") {
+            std::cerr << "Error: --watch cannot be combined with --output json for the '"
+                      << args.command << "' command.\n";
+            return false;
+        }
+        if (args.singleField && (args.outputFormat || !args.selectedColumns.empty())) {
+            std::cerr << "Error: --field cannot be combined with " << (args.outputFormat ? "--output" : "--columns")
+                      << " for the '" << args.command << "' command.\n";
+            return false;
+        }
+        if (!args.selectedColumns.empty() && (args.outputFormat == "vertical" || args.outputFormat == "tree")) {
+            std::cerr << "Error: --columns cannot be combined with --output " << *args.outputFormat
+                      << " for the '" << args.command << "' command.\n";
+            return false;
+        }
+        if (!inspectionOption.empty()) {
+            std::string conflict;
+            if (args.outputFormat && *args.outputFormat != "vertical") {
+                conflict = "--output " + *args.outputFormat;
+            } else if (args.singleField) {
+                conflict = "--field";
+            } else if (!args.selectedColumns.empty()) {
+                conflict = "--columns";
+            }
+            if (!conflict.empty()) {
+                std::cerr << "Error: " << inspectionOption << " cannot be combined with " << conflict
+                          << " for the '" << args.command << "' command.\n";
+                return false;
+            }
+        }
+
+        return true;
     }
 }
 
@@ -333,153 +484,19 @@ void printUsage() {
 
 std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const> argv) {
     ParsedArguments args;
-    
-    std::vector<std::string> cliArgs;
-    for (int i = 1; i < argc; ++i) {
-        cliArgs.emplace_back(argv[i]);
-    }
-
-    // Determine the command (e.g., "list", "show")
-    if (!cliArgs.empty()) {
-        std::string potentialCommand = cliArgs[0];
-        if (!utils::startsWith(potentialCommand, "-")) { // It's a positional argument, so it could be a command
-            if (potentialCommand == "list" || potentialCommand == "show" || potentialCommand == "pid" ||
-                potentialCommand == "name" || potentialCommand == "user" || potentialCommand == "system" ||
-                potentialCommand == "top" || potentialCommand == "signal" ||
-                potentialCommand == "renice" || potentialCommand == "affinity" ||
-                potentialCommand == "summary") {
-                args.command = potentialCommand;
-                cliArgs.erase(cliArgs.begin()); // Consume the command
-                const bool hasTwoOperands = args.command == "signal" || args.command == "renice" ||
-                                            args.command == "affinity";
-                if ((!cliArgs.empty() && isHelpOption(cliArgs.front())) ||
-                    (hasTwoOperands && cliArgs.size() > 1 && isHelpOption(cliArgs[1]))) {
-                    args.showHelp = true;
-                    return args;
-                }
-                if (args.command == "pid") {
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'pid' command requires a PID value.\n";
-                        return std::nullopt;
-                    }
-                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
-                        args.pid = pid;
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid PID '" << cliArgs.front() << "'.\n";
-                        return std::nullopt;
-                    }
-                } else if (args.command == "name" || args.command == "user") {
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: '" << args.command << "' command requires a "
-                                  << (args.command == "name" ? "process name" : "username") << ".\n";
-                        return std::nullopt;
-                    }
-                    if (isKnownOption(cliArgs.front())) {
-                        std::cerr << "Error: Expected a value for '" << args.command << "', got '"
-                                  << cliArgs.front() << "'. Use list --" << args.command << "=VALUE.\n";
-                        return std::nullopt;
-                    }
-                    (args.command == "name" ? args.name : args.user) = cliArgs.front();
-                    cliArgs.erase(cliArgs.begin());
-                } else if (args.command == "signal") {
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'signal' command requires a PID value.\n";
-                        return std::nullopt;
-                    }
-                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
-                        args.pid = pid;
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid PID '" << cliArgs.front() << "'.\n";
-                        return std::nullopt;
-                    }
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'signal' command requires a signal name or number.\n";
-                        return std::nullopt;
-                    }
-                    if (auto resolved = resolveSignal(cliArgs.front())) {
-                        args.signalNumber = resolved;
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid signal '" << cliArgs.front() << "'.\n";
-                        return std::nullopt;
-                    }
-                } else if (args.command == "renice") {
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'renice' command requires a PID value.\n";
-                        return std::nullopt;
-                    }
-                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
-                        args.pid = pid;
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid PID '" << cliArgs.front() << "'.\n";
-                        return std::nullopt;
-                    }
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'renice' command requires a nice value (-20..19).\n";
-                        return std::nullopt;
-                    }
-                    constexpr int kMinNice = -20;
-                    constexpr int kMaxNice = 19;
-                    auto nice = parseIntWithinRange(cliArgs.front());
-                    if (!nice || *nice < kMinNice || *nice > kMaxNice) {
-                        std::cerr << "Error: Invalid nice value '" << cliArgs.front()
-                                  << "' (expected -20..19).\n";
-                        return std::nullopt;
-                    }
-                    args.niceValue = nice;
-                    cliArgs.erase(cliArgs.begin());
-                } else if (args.command == "affinity") {
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'affinity' command requires a PID value.\n";
-                        return std::nullopt;
-                    }
-                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
-                        args.pid = pid;
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid PID '" << cliArgs.front() << "'.\n";
-                        return std::nullopt;
-                    }
-                    if (cliArgs.empty()) {
-                        std::cerr << "Error: 'affinity' command requires a CPU list (e.g. 0,2-3).\n";
-                        return std::nullopt;
-                    }
-                    if (auto cpus = parseCpuList(cliArgs.front())) {
-                        args.affinityCpus = std::move(cpus);
-                        cliArgs.erase(cliArgs.begin());
-                    } else {
-                        std::cerr << "Error: Invalid CPU list '" << cliArgs.front()
-                                  << "' (expected indices/ranges like 0,2-3, at most " << CPU_SETSIZE - 1 << ").\n";
-                        return std::nullopt;
-                    }
-                }
-            } else if (potentialCommand == "help") {
-                args.showHelp = true;
-                return args;
-            } else {
-                // If it's not a recognized command, it's an error.
-                std::cerr << "Error: Unknown command '" << potentialCommand << "'.\n";
-                return std::nullopt;
-            }
-        }
-    }
-
-    // If no explicit command like "list" or "show" was given, default to "list".
-    if (args.command.empty()) {
-        args.command = "list";
-    }
+    std::span<char* const> cliArgs;
+    if (argc > 1) cliArgs = argv.subspan(1, static_cast<std::size_t>(argc - 1));
+    if (!readCommandOperands(args, cliArgs)) return std::nullopt;
+    if (args.showHelp) return args;
 
     // Match a whole command name in the space-delimited scope lists.
-    const std::string command = " " + args.command + " ";
+    const std::string paddedCommand = " " + args.command + " ";
     std::vector<std::string_view> options;
     for (size_t i = 0; i < cliArgs.size(); ++i) {
         const std::string_view word = cliArgs[i];
         const auto equals = optionEquals(word);
         const auto arg = word.substr(0, equals);
-        const bool needsPort = arg == "--network" && listingCommands.contains(command);
+        const bool needsPort = arg == "--network" && listingCommands.contains(paddedCommand);
         std::optional<std::string_view> attachedValue;
         if (equals != std::string_view::npos) {
             attachedValue = word.substr(equals + 1);
@@ -508,36 +525,34 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             return next;
         };
 
+        constexpr std::string_view memoryArgument = "an argument (KB)";
+        const auto readLimit = [&]<typename T>(std::optional<T>& limit, std::string_view requirement = "an argument",
+                                               bool requirePositive = false) {
+            const auto value = readValue(arg, requirement);
+            if (!value) return false;
+            limit = parseIntWithinRange<T>(*value);
+            if (!limit || (requirePositive && *limit <= 0)) {
+                std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'.\n";
+                return false;
+            }
+            return true;
+        };
+        const auto readText = [&](std::string_view valueOption, std::optional<std::string>& target) {
+            target = readValue(valueOption, "an argument", true);
+            return target.has_value();
+        };
+
         if (isHelpOption(arg)) {
             args.showHelp = true;
         } else if (arg == "--pid" || arg == "-p") {
-            const auto value = readValue("--pid");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto pid = parseIntWithinRange(*value); pid && *pid > 0) {
-                args.pid = pid;
-            } else {
-                std::cerr << "Error: Invalid PID '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readPid(args, readValue("--pid"))) return std::nullopt;
         } else if (arg == "--name") {
-            const auto value = readValue("--name", "an argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
-            args.name = *value;
+            if (!readText(arg, args.name)) return std::nullopt;
         } else if (arg == "--user" || arg == "-u") {
-            const auto value = readValue("--user", "an argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
-            args.user = *value;
+            if (!readText("--user", args.user)) return std::nullopt;
         } else if (arg == "--state" || arg == "-s") {
             const auto value = readValue("--state");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             const std::string state = *value == "t" ? "t" : utils::toUpper(*value);
             constexpr std::string_view validStates = "RSDTtZXxKWPI";
             if (state.size() != 1 || !validStates.contains(state)) {
@@ -548,20 +563,15 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.stateFilter = state.front();
         } else if (arg == "--sort-by") {
             const auto value = readValue("--sort-by");
-            if (!value) {
-                return std::nullopt;
-            }
-            auto field = stringToProcessSortField(*value);
-            if (!field) {
+            if (!value) return std::nullopt;
+            args.sortBy = stringToProcessSortField(*value);
+            if (!args.sortBy) {
                 std::cerr << "Error: Invalid sort field '" << *value << "'.\n";
                 return std::nullopt;
             }
-            args.sortBy = field;
         } else if (arg == "--sort-order") {
             const auto value = readValue("--sort-order", "an argument (asc or desc)");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             std::string orderStr = utils::toLower(*value);
             if (orderStr == "asc") {
                 args.sortOrder = SortOrder::asc;
@@ -575,9 +585,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.briefMode = true;
         } else if (arg == "--columns") {
             const auto value = readValue("--columns");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             args.selectedColumns = utils::split(*value, ',');
             for (auto column = args.selectedColumns.begin(); column != args.selectedColumns.end(); ++column) {
                 *column = utils::toLower(utils::trim(*column));
@@ -593,9 +601,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             }
         } else if (arg == "--field") {
             const auto value = readValue("--field", "a field name");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             std::string field = utils::toLower(utils::trim(*value));
             if (!isValidColumn(field)) {
                 std::cerr << "Error: Invalid field '" << field << "'.\n";
@@ -604,11 +610,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.singleField = field;
         } else if (arg == "--no-truncate-cmdline") {
             args.noTruncateCmdline = true;
-        } else if (arg == "--output" || arg == "-o") { // Renamed from --format to --output
+        } else if (arg == "--output" || arg == "-o") {
             const auto value = readValue("--output");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             std::string format = utils::toLower(*value);
             if (format == "csv" || format == "json" || format == "table" ||
                 format == "vertical" || format == "tree" || format == "ndjson") {
@@ -627,12 +631,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.showOpenFiles = true;
         } else if (arg == "--ppid") {
             const auto value = readValue("--ppid");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto ppid = parseIntWithinRange(*value)) {
-                args.ppidFilter = ppid;
-            } else {
+            if (!value) return std::nullopt;
+            args.ppidFilter = parseIntWithinRange(*value);
+            if (!args.ppidFilter) {
                 std::cerr << "Error: Invalid PPID '" << *value << "'.\n";
                 return std::nullopt;
             }
@@ -673,25 +674,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }
         } else if (arg == "--count") {
-            const auto value = readValue("--count", "a positive integer argument");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto count = parseIntWithinRange(*value); count && *count > 0) {
-                args.topCount = static_cast<int>(*count);
-            } else {
-                std::cerr << "Error: Invalid value for --count '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.topCount, "a positive integer argument", true)) return std::nullopt;
         } else if (arg == "--io") {
             args.topByIo = true;
         } else if (arg == "--mem") {
             args.topByMem = true;
         } else if (arg == "--uid") {
             const auto value = readValue("--uid");
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             const std::string trimmed = utils::trim(*value);
             std::string_view digits = trimmed;
             // Keep the numeric spellings previously accepted for non-negative UIDs.
@@ -706,83 +696,30 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--min-rss") {
-            const auto value = readValue("--min-rss", "an argument (KB)");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.minRssKb = static_cast<long long>(*val);
-            } else {
-                std::cerr << "Error: Invalid value for --min-rss '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.minRssKb, memoryArgument)) return std::nullopt;
         } else if (arg == "--max-rss") {
-            const auto value = readValue("--max-rss", "an argument (KB)");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.maxRssKb = static_cast<long long>(*val);
-            } else {
-                std::cerr << "Error: Invalid value for --max-rss '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.maxRssKb, memoryArgument)) return std::nullopt;
         } else if (arg == "--min-threads") {
-            const auto value = readValue("--min-threads");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.minThreads = *val;
-            } else {
-                std::cerr << "Error: Invalid value for --min-threads '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.minThreads)) return std::nullopt;
         } else if (arg == "--max-threads") {
-            const auto value = readValue("--max-threads");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.maxThreads = *val;
-            } else {
-                std::cerr << "Error: Invalid value for --max-threads '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.maxThreads)) return std::nullopt;
         } else if (arg == "--cmdline") {
-            const auto value = readValue("--cmdline", "an argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
-            args.cmdlineFilter = *value;
+            if (!readText(arg, args.cmdlineFilter)) return std::nullopt;
         } else if (arg == "--exec-path") {
-            const auto value = readValue("--exec-path", "an argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
-            args.executablePathFilter = *value;
+            if (!readText(arg, args.executablePathFilter)) return std::nullopt;
         } else if (arg == "--remote-port") {
             const auto value = readValue("--remote-port", "a port argument");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto port = parsePort(*value)) {
-                args.networkRemotePort = port;
-            } else {
+            if (!value) return std::nullopt;
+            args.networkRemotePort = parsePort(*value);
+            if (!args.networkRemotePort) {
                 std::cerr << "Error: --remote-port requires a port in 1-65535.\n";
                 return std::nullopt;
             }
         } else if (arg == "--remote-addr") {
-            const auto value = readValue("--remote-addr", "an argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
-            args.networkRemoteAddrFilter = *value;
+            if (!readText(arg, args.networkRemoteAddrFilter)) return std::nullopt;
         } else if (arg == "--net-protocol" || arg == "--net-state") {
             const auto value = readValue(arg);
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             const bool isProtocol = arg == "--net-protocol";
             const auto validValues = isProtocol ? std::span<const std::string_view>{networkProtocols}
                                                 : std::span<const std::string_view>{networkStates};
@@ -799,9 +736,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--name-regex" || arg == "--cmdline-regex" ||
                    arg == "--exec-path-regex" || arg == "--remote-addr-regex") {
             const auto value = readValue(arg, "a pattern argument", true);
-            if (!value) {
-                return std::nullopt;
-            }
+            if (!value) return std::nullopt;
             std::string pattern(*value);
             if (!compileFilterRegex(pattern)) {
                 std::cerr << "Error: invalid regex for " << arg << " '" << pattern << "'.\n";
@@ -817,49 +752,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 args.networkRemoteAddrRegexPattern = std::move(pattern);
             }
         } else if (arg == "--min-vm") {
-            const auto value = readValue("--min-vm", "an argument (KB)");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.minVmKb = static_cast<long long>(*val);
-            } else {
-                std::cerr << "Error: Invalid value for --min-vm '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.minVmKb, memoryArgument)) return std::nullopt;
         } else if (arg == "--max-vm") {
-            const auto value = readValue("--max-vm", "an argument (KB)");
-            if (!value) {
-                return std::nullopt;
-            }
-            if (auto val = utils::toLong(*value)) {
-                args.maxVmKb = static_cast<long long>(*val);
-            } else {
-                std::cerr << "Error: Invalid value for --max-vm '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.maxVmKb, memoryArgument)) return std::nullopt;
         } else if (arg == "--min-priority") {
-            const auto value = readValue("--min-priority");
-            if (!value) {
-                return std::nullopt;
-            }
-            args.minPriority = parseIntWithinRange(*value);
-            if (!args.minPriority) {
-                std::cerr << "Error: Invalid value for --min-priority '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.minPriority)) return std::nullopt;
         } else if (arg == "--max-priority") {
-            const auto value = readValue("--max-priority");
-            if (!value) {
-                return std::nullopt;
-            }
-            args.maxPriority = parseIntWithinRange(*value);
-            if (!args.maxPriority) {
-                std::cerr << "Error: Invalid value for --max-priority '" << *value << "'.\n";
-                return std::nullopt;
-            }
+            if (!readLimit(args.maxPriority)) return std::nullopt;
         } else if (word.starts_with('-')) {
-            // This catches any unknown options that start with '-'
             std::cerr << "Error: Unknown option '" << word << "'.\n";
             return std::nullopt;
         } else {
@@ -870,72 +770,11 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             std::cerr << "Error: " << arg << " does not take a value.\n";
             return std::nullopt;
         }
-        if (args.showHelp) {
-            return args;
-        }
+        if (args.showHelp) return args;
         options.push_back(option);
     }
 
-    std::string_view inspectionOption;
-    for (const auto option : options) {
-        const bool isOutput = option == "--output" || option == "-o";
-        std::string_view scopeOption = option;
-        if (isOutput && args.outputFormat == "json") {
-            scopeOption = "--output json";
-        }
-        const auto scope = findOptionScope(scopeOption);
-        if (scope == optionScopes.end() || !scope->second.contains(command)) {
-            std::cerr << "Error: " << option;
-            if (isOutput) {
-                std::cerr << ' ' << *args.outputFormat;
-            }
-            std::cerr << " cannot be used with the '" << args.command << "' command.\n";
-            return std::nullopt;
-        }
-        if (scope->second == inspectionCommands) {
-            inspectionOption = option;
-        }
-    }
-
-    if (args.command == "show" && !args.pid.has_value()) {
-        std::cerr << "Error: 'show' command requires a PID using --pid or -p.\n";
-        return std::nullopt;
-    }
-    if (args.topByIo && args.topByMem) {
-        std::cerr << "Error: --io and --mem cannot be combined for the 'top' command.\n";
-        return std::nullopt;
-    }
-    if (args.watchIntervalSeconds && args.outputFormat == "json") {
-        std::cerr << "Error: --watch cannot be combined with --output json for the '"
-                  << args.command << "' command.\n";
-        return std::nullopt;
-    }
-    if (args.singleField && (args.outputFormat || !args.selectedColumns.empty())) {
-        std::cerr << "Error: --field cannot be combined with " << (args.outputFormat ? "--output" : "--columns")
-                  << " for the '" << args.command << "' command.\n";
-        return std::nullopt;
-    }
-    if (!args.selectedColumns.empty() && (args.outputFormat == "vertical" || args.outputFormat == "tree")) {
-        std::cerr << "Error: --columns cannot be combined with --output " << *args.outputFormat
-                  << " for the '" << args.command << "' command.\n";
-        return std::nullopt;
-    }
-    if (!inspectionOption.empty()) {
-        std::string conflict;
-        if (args.outputFormat && *args.outputFormat != "vertical") {
-            conflict = "--output " + *args.outputFormat;
-        } else if (args.singleField) {
-            conflict = "--field";
-        } else if (!args.selectedColumns.empty()) {
-            conflict = "--columns";
-        }
-        if (!conflict.empty()) {
-            std::cerr << "Error: " << inspectionOption << " cannot be combined with " << conflict
-                      << " for the '" << args.command << "' command.\n";
-            return std::nullopt;
-        }
-    }
-
+    if (!validateOptions(args, paddedCommand, options)) return std::nullopt;
     return args;
 }
 
