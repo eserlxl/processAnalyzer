@@ -37,6 +37,12 @@ constexpr mode_t testUmask = 0022;
 constexpr time_t fixedMtimeSec = 1700000000;
 constexpr size_t fsizeLimitBytes = 4096;
 constexpr size_t truncatedMovePayloadSize = 8192;
+constexpr std::array destinationOperations{
+    std::pair{"copy", utils::copyFile},
+    std::pair{"move", utils::moveFile},
+    std::pair{"link", utils::createSymlink},
+};
+constexpr std::array invalidDestinationNames{"", ".", ".."};
 
 fs::path tryCreateDirOnDifferentDevice(const fs::path& baseDir, dev_t excludedDev) {
     struct stat baseStat {};
@@ -109,6 +115,19 @@ size_t countDirectoryEntries(const fs::path& dir) {
         ++count;
     }
     return count;
+}
+
+void expectMoveOntoLinkOrTargetRejected(const fs::path& link, const fs::path& target) {
+    ASSERT_TRUE(utils::writeTextFile(target, "keep"));
+    fs::create_symlink(target, link);
+
+    // The third path names the target only after its missing folder has been created.
+    for (const auto& destination : {link, target, target.parent_path() / "missing" / ".." / target.filename()}) {
+        EXPECT_EQ(utils::moveFile(link, destination),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument))) << destination;
+        EXPECT_EQ(utils::readTextFile(target), "keep");
+        EXPECT_EQ(utils::readSymlink(link), target);
+    }
 }
 
 } // namespace
@@ -364,6 +383,45 @@ TEST_F(FilesystemOperationsTest, MoveAndRemoveRejectEmbeddedNulPaths) {
     EXPECT_TRUE(fs::exists(otherFile));
 }
 
+using MoveOntoItselfTest = TempDirTest;
+
+TEST_F(MoveOntoItselfTest, RefusesMovingSymlinkOntoItselfOrItsTarget) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+    expectMoveOntoLinkOrTargetRejected(testDir / "link", testDir / "target");
+}
+
+TEST_F(MoveOntoItselfTest, RefusesMovingFileOntoTheSameFile) {
+    const fs::path file = testDir / "file";
+    const fs::path link = testDir / "hard_link";
+    ASSERT_TRUE(utils::writeTextFile(file, "keep"));
+    fs::create_hard_link(file, link);
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    for (const auto& source : {file, link}) {
+        EXPECT_EQ(utils::moveFile(source, file), invalid) << source;
+        EXPECT_EQ(utils::readTextFile(source), "keep");
+    }
+    EXPECT_EQ(utils::readTextFile(file), "keep");
+}
+
+TEST_F(MoveOntoItselfTest, ReplacesSymlinkWithItsTarget) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+
+    const fs::path target = testDir / "target";
+    const fs::path link = testDir / "link";
+    ASSERT_TRUE(utils::writeTextFile(target, "keep"));
+    fs::create_symlink(target, link);
+
+    ASSERT_TRUE(utils::moveFile(target, link));
+    EXPECT_FALSE(fs::exists(target));
+    EXPECT_EQ(fs::symlink_status(link).type(), fs::file_type::regular);
+    EXPECT_EQ(utils::readTextFile(link), "keep");
+}
+
 using PathSpellingTest = TempDirTest;
 
 TEST_F(PathSpellingTest, RemoveChecksTheLastComponentBeforeDeleting) {
@@ -393,18 +451,34 @@ TEST_F(PathSpellingTest, RemoveChecksTheLastComponentBeforeDeleting) {
 TEST_F(PathSpellingTest, DestinationsRequireAFilenameBeforeCreatingParents) {
     const fs::path source = testDir / "source";
     ASSERT_TRUE(utils::writeTextFile(source, "keep"));
-    ASSERT_TRUE(fs::create_directory(testDir / "existing"));
     const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
 
-    for (const auto& [name, operation] : {
-             std::pair{"copy", utils::copyFile}, std::pair{"move", utils::moveFile},
-             std::pair{"link", utils::createSymlink},
-         }) {
+    for (const auto& [name, operation] : destinationOperations) {
         const fs::path missing = testDir / name;
-        EXPECT_EQ(operation(source, missing / "nested/"), invalid) << name;
-        EXPECT_FALSE(fs::exists(missing));
-        EXPECT_EQ(operation(source, testDir / "existing/"), invalid) << name;
-        EXPECT_TRUE(fs::is_empty(testDir / "existing"));
+        for (const auto* spelling : invalidDestinationNames) {
+            const fs::path destination = missing / "nested" / spelling;
+            SCOPED_TRACE(destination);
+            EXPECT_EQ(operation(source, destination), invalid);
+            EXPECT_FALSE(fs::exists(missing));
+        }
+        EXPECT_EQ(utils::readTextFile(source), "keep");
+    }
+}
+
+TEST_F(PathSpellingTest, DestinationsRequireAFilenameWithExistingParents) {
+    const fs::path source = testDir / "source";
+    const fs::path existing = testDir / "existing";
+    ASSERT_TRUE(utils::writeTextFile(source, "keep"));
+    ASSERT_TRUE(fs::create_directory(existing));
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    for (const auto& [name, operation] : destinationOperations) {
+        SCOPED_TRACE(name);
+        for (const auto* spelling : invalidDestinationNames) {
+            const fs::path destination = existing / spelling;
+            EXPECT_EQ(operation(source, destination), invalid) << destination;
+        }
+        EXPECT_TRUE(fs::is_empty(existing));
         EXPECT_EQ(utils::readTextFile(source), "keep");
     }
 }
@@ -485,6 +559,13 @@ protected:
         TempDirTest::TearDown();
     }
 };
+
+TEST_F(CrossFilesystemMoveTest, RefusesMovingSymlinkOntoItselfOrItsTarget) {
+    if (!canCreateSymlinks()) {
+        GTEST_SKIP() << "Symlink creation not supported.";
+    }
+    expectMoveOntoLinkOrTargetRejected(testDir / "link", otherFsDir / "target");
+}
 
 TEST_F(CrossFilesystemMoveTest, MovesRegularFileWithContentPermissionsAndMtime) {
     const fs::path source = testDir / "source_payload.bin";

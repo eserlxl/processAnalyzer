@@ -114,7 +114,7 @@ Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permissio
 
 Include `utils/filesystem_operations.h` for these functions and directory traversal.
 
-`copyFile`, `moveFile` and `createSymlink` return `UtilsError::invalidArgument` without creating directories if the destination is empty or ends in a slash.
+`copyFile`, `moveFile` and `createSymlink` return `UtilsError::invalidArgument` without creating directories if the destination is empty, ends in a slash, or has `.` or `..` as its last component.
 
 - `Result<void> createDirectories(const std::filesystem::path& path)`: Creates all directories in the specified path.
 - `Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath)` creates a symbolic link.
@@ -125,8 +125,8 @@ Include `utils/filesystem_operations.h` for these functions and directory traver
 - `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file with mode `0600` (and `O_CLOEXEC`) inside the system temporary directory. Rejects a `prefix` or `suffix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory with mode `0700` inside the system temporary directory. Rejects a `prefix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory. A missing path returns `UtilsError::fileNotFound`, and anything that is not a directory returns `UtilsError::notADirectory`.
-- `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Copies a file from `source` to `destination`.
-- `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)` moves or renames a file or symbolic link. It checks `source` without following links before creating destination directories, so a missing source returns `UtilsError::fileNotFound` and creates nothing.
+- `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)` copies a file from `source` to `destination`. Like `cp`, it writes into an existing destination, so a failed copy can leave it incomplete.
+- `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)` moves or renames a file or symbolic link. It checks `source` without following links before creating destination directories, so a missing source returns `UtilsError::fileNotFound` and creates nothing. It returns `UtilsError::invalidArgument` if `destination` is `source` itself, another name of the same file, or the file that the symbolic link `source` leads to. A destination symbolic link can be replaced with its target.
   - If `report` is a regular file, passing `report/` or `report/child` as `source` returns `UtilsError::notADirectory`.
   - Across filesystems, `moveFile` copies a regular file or symbolic link to a hidden name in the destination directory and refuses to move directories. It preserves regular file permissions and modification time but drops the set-user-ID and set-group-ID bits.
   - If `source` has a different device, inode, size, or modification time after the copy, `moveFile` returns `std::errc::device_or_resource_busy` and leaves both paths untouched.

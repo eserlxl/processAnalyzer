@@ -258,7 +258,8 @@ Result<void> checkIsDirectory(const std::filesystem::path& path) {
 }
 
 Result<std::filesystem::path> createParentDirectory(const std::filesystem::path& path) {
-  if (!path.has_filename()) {
+  const auto name = path.filename();
+  if (name.empty() || name == "." || name == "..") {
     return std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
   auto parent = path.parent_path();
@@ -477,6 +478,18 @@ Result<void> moveFile(const std::filesystem::path& source, const std::filesystem
     const auto parent = createParentDirectory(destination);
     if (!parent) {
         return std::unexpected(parent.error());
+    }
+
+    // rename() turns a link moved onto its target into a link to itself, and the file is gone.
+    struct stat destinationStat {};
+    if (::lstat(destination.c_str(), &destinationStat) == 0) {
+        for (const auto look : {::lstat, ::stat}) {
+            struct stat sourceStat {};
+            if (look(source.c_str(), &sourceStat) == 0 && sourceStat.st_dev == destinationStat.st_dev &&
+                sourceStat.st_ino == destinationStat.st_ino) {
+                return std::unexpected(make_error_code(UtilsError::invalidArgument));
+            }
+        }
     }
 
     std::error_code ec;
