@@ -9,7 +9,6 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <algorithm>
-#include <cerrno>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -80,57 +79,25 @@ utils::Result<CpuSet> ProcessAnalyzer::getProcessCpuAffinity(int pid) const {
 }
 
 utils::Result<void> ProcessAnalyzer::setProcessCpuAffinity(int pid, const CpuSet& affinity) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) {
-        return std::unexpected(check.error());
+    const auto outsideMask = [](int cpu) { return cpu < 0 || cpu >= CPU_SETSIZE; };
+    if (affinity.cpus.empty() || std::ranges::any_of(affinity.cpus, outsideMask)) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
+    const auto check = Internal::checkControlTarget(procPath, pid);
+    if (!check) return check;
 
     cpu_set_t mask;
     CPU_ZERO(&mask);
     for (int cpu : affinity.cpus) {
-        if (cpu >= 0) {
-            CPU_SET(static_cast<size_t>(cpu), &mask);
-        }
+        CPU_SET(static_cast<size_t>(cpu), &mask);
     }
-
-    if (::sched_setaffinity(static_cast<pid_t>(pid), sizeof(cpu_set_t), &mask) == 0) {
-        return {};
-    }
-
-    switch (errno) {
-        case ESRCH:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
-        case EPERM:
-        case EACCES:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
-        case EINVAL:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-        default:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
-    }
+    return Internal::controlResult(::sched_setaffinity(pid, sizeof(mask), &mask));
 }
 
 utils::Result<void> ProcessAnalyzer::setProcessPriority(int pid, int niceValue) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) {
-        return std::unexpected(check.error());
-    }
-
-    if (::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceValue) == 0) {
-        return {};
-    }
-
-    switch (errno) {
-        case ESRCH:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
-        case EPERM:
-        case EACCES:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
-        case EINVAL:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-        default:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
-    }
+    const auto check = Internal::checkControlTarget(procPath, pid);
+    if (!check) return check;
+    return Internal::controlResult(::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceValue));
 }
 
 // Implementation of ProcessAnalyzer::getProcessCpuUsage

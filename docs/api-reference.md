@@ -47,11 +47,13 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getAllProcessesDiskIoUsage(duration)`: Same I/O-rate calculation for every running process in one sleep interval; returns `std::vector<ProcessDiskIoUsage>`.
 
 ### Process Control & Manipulation
-*Note: These functions often require elevated privileges.*
--   `sendSignal(pid, signal)`: Sends a signal (e.g., `SIGTERM`, `SIGKILL`) to a process.
--   `setProcessPriority(pid, niceValue)`: Adjusts the scheduling priority (niceness) of a process.
--   `getProcessCpuAffinity(pid)`: Returns the CPU affinity of a process as a `CpuSet` (list of CPU core IDs), parsed from `/proc/<pid>/status`.
--   `setProcessCpuAffinity(pid, affinity)`: Sets the CPU affinity, binding a process to specific CPU cores via `sched_setaffinity`.
+*Note: These functions often require elevated privileges. The three that change a process give `invalidArgument` for a PID below 1 and for a proc path of another PID namespace.*
+-   `sendSignal(pid, signal)`: Sends a signal (e.g., `SIGTERM`, `SIGKILL`) to a process. From Linux 5.3 on, a process that reuses the PID in the meantime does not get it.
+-   `setProcessPriority(pid, niceValue)`: Adjusts the scheduling priority (niceness) of the process's main thread.
+-   `getProcessCpuAffinity(pid)`: Returns the CPU affinity of the process's main thread as a `CpuSet` (list of CPU core IDs), parsed from `/proc/<pid>/status`.
+-   `setProcessCpuAffinity(pid, affinity)`: Sets the CPU affinity of the process's main thread via `sched_setaffinity`. The list must not be empty, and every number must be below `CPU_SETSIZE`. The kernel leaves out CPUs that do not exist or are not allowed; `getProcessCpuAffinity` returns what it set.
+
+`setProcessPriority` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
 ### System-wide Information & Statistics
 -   `getSystemInfo()`: Gets static system information (e.g., hostname, OS version, kernel version).

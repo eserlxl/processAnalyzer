@@ -14,13 +14,14 @@
 #include <cerrno>
 #include <filesystem>
 #include <iostream>
+#include <numeric>
+#include <sched.h>
 #include <sstream>
 #include <streambuf>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <sys/resource.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
@@ -792,25 +793,30 @@ TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {
 }
 
 TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
-    const auto child = ::fork();
-    ASSERT_GE(child, 0);
-    if (child == 0) {
-        ::_exit(0);
-    }
-
-    const auto pid = std::to_string(child);
-    mockProc.createDirectoryAt(pid);
+    const ChildProcess child;
+    analyzer.setProcPath("/proc");
     args.command = "signal";
-    args.pid = child;
+    args.pid = child.pid();
     args.signalNumber = 0;
     expectSuccess();
+    EXPECT_EQ(out.str(), "Process " + std::to_string(child.pid()) + " exists and can be signaled.\n");
+}
 
-    pid_t waited = 0;
-    do {
-        waited = ::waitpid(child, nullptr, 0);
-    } while (waited < 0 && errno == EINTR);
-    EXPECT_EQ(waited, child);
-    EXPECT_EQ(out.str(), "Process " + pid + " exists and can be signaled.\n");
+TEST_F(CliCommandsTest, AffinityPrintsTheCpusOfTheKernel) {
+    const ChildProcess child;
+    analyzer.setProcPath("/proc");
+    args.command = "affinity";
+    args.pid = child.pid();
+    std::ranges::iota(args.affinityCpus.emplace(CPU_SETSIZE), 0); // more than this machine has
+    expectSuccess();
+
+    cpu_set_t mask;
+    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
+    std::string expected = "Set CPU affinity of the main thread of process " + std::to_string(child.pid()) + " to";
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+        if (CPU_ISSET(static_cast<size_t>(cpu), &mask) != 0) expected += " " + std::to_string(cpu);
+    }
+    EXPECT_EQ(out.str(), expected + ".\n");
 }
 
 class TerminalTextTest : public CliCommandsTest {

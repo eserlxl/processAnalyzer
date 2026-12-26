@@ -43,6 +43,11 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkPidPathExistsAndPermissions(const std::filesystem::path& procPath, pid_t pid);
+// The same before a call that changes the process. Refuses a PID below 1 and a proc tree of another PID
+// namespace, because the kernel looks the number up in the namespace of this process.
+utils::Result<void> checkControlTarget(const std::filesystem::path& procPath, pid_t pid);
+// The outcome of such a call: 0, or -1 with the reason in errno.
+utils::Result<void> controlResult(long returned);
 // The parts of a line between blanks.
 std::vector<std::string_view> splitFields(std::string_view line);
 // Growth of a counter between two samples, 0 when it fell because it was restarted.

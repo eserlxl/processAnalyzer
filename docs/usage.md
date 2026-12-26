@@ -183,7 +183,9 @@ Its only command-specific option is `--output json`.
 
 Beyond inspection, `processAnalyzer` can act on a process. These commands change
 process state and typically require sufficient privileges (run with `sudo` when
-targeting a process you do not own).
+targeting a process you do not own). They refuse a `/proc` of another PID
+namespace, such as the `/proc` of the host inside a container, because the same
+PID names a different process there.
 
 #### `signal` Command
 
@@ -191,6 +193,8 @@ Send a signal to a process by PID. The signal may be a number or a name, with an
 optional `SIG` prefix (case-insensitive). Both the PID and the signal are
 required — there is no implicit default — so a signal is never sent by accident.
 A successful signal 0 probe reports that the process exists and can be signaled.
+If the process ends and its PID is reused before the signal is sent, the new
+process does not get it (Linux 5.3 or newer).
 
 ```bash
 ./processAnalyzer signal 4242 TERM     # graceful termination
@@ -201,8 +205,9 @@ A successful signal 0 probe reports that the process exists and can be signaled.
 
 #### `renice` Command
 
-Change a process's scheduling nice value (`-20` highest priority through `19`
-lowest). Lowering a process below 0 generally requires elevated privileges.
+Change the nice value of a process's main thread (`-20` highest priority through
+`19` lowest). Its other threads keep theirs. Lowering the value generally requires
+elevated privileges.
 
 ```bash
 ./processAnalyzer renice 4242 10       # deprioritize
@@ -211,14 +216,19 @@ sudo ./processAnalyzer renice 4242 -5  # raise priority (needs privileges)
 
 #### `affinity` Command
 
-Pin a process to a set of CPU cores. The CPU list accepts individual indices and
-inclusive `a-b` ranges; the set is sorted and de-duplicated. Read the current
-affinity with `show --pid <PID> --affinity`.
+Pin a process's main thread to a set of CPU cores. Its other threads keep theirs.
+The CPU list accepts individual indices from 0 to 1023 and inclusive `a-b` ranges;
+the set is sorted and de-duplicated. The command prints the CPUs that the kernel
+set, without those that do not exist or are not allowed. Read the current affinity
+with `show --pid <PID> --affinity`.
 
 ```bash
 ./processAnalyzer affinity 4242 0,2-3  # restrict to CPUs 0, 2, and 3
 ./processAnalyzer affinity 4242 0      # pin to a single CPU
 ```
+
+For `renice` and `affinity` Linux takes only the number. If the process ends right
+between the check and the change and its PID is reused, the new process is changed.
 
 ---
 
@@ -366,7 +376,7 @@ NDJSON, or tree output.
 | `--children` | Show direct child processes. |
 | `--descendants` | Show the full descendant subtree (children, grandchildren, ...). |
 | `--threads` | Show detailed information for each thread. |
-| `--affinity` | Show the process's CPU affinity mask (the list of CPU cores it may run on). |
+| `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
 | `--network` | Display active network connections (TCP/UDP/TCP6/UDP6). |
 | `--env`, `--environment` | List the process's environment variables. |

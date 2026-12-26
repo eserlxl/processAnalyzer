@@ -108,6 +108,33 @@ utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, p
     return {};
 }
 
+utils::Result<void> checkControlTarget(const fs::path& procPath, pid_t pid) {
+    const auto self = utils::readTextFile(procPath / "self/status");
+    const auto number = std::to_string(::getpid());
+    // NStgid lists the numbers of this process from the namespace of the mount down to its own, so a second
+    // one means an outer namespace. A kernel without PID namespaces does not have that line.
+    if (pid <= 0 || !self || !self->contains("\nTgid:\t" + number + "\n")
+        || self->contains("\nNStgid:\t" + number + "\t")) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+    return checkPidPathExistsAndPermissions(procPath, pid);
+}
+
+utils::Result<void> controlResult(long returned) {
+    if (returned == 0) return {};
+    switch (errno) {
+        case ESRCH:
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+        case EPERM:
+        case EACCES:
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+        case EINVAL:
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+        default:
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
+    }
+}
+
 std::vector<std::string_view> splitFields(std::string_view line) {
     constexpr std::string_view blanks = " \t\n";
     std::vector<std::string_view> fields;

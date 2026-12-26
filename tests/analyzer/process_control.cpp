@@ -6,34 +6,34 @@
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
+#include <array>
 #include <csignal>
-#include <filesystem>
-#include <memory>
+#include <format>
+#include <future>
+#include <sched.h>
+#include <string>
 #include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
 
-class SendSignalTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+namespace {
 
-    SendSignalTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_control_test");
-        originalProcPath = analyzer.getProcPath();
-        // Use real /proc so the PID check against getpid() succeeds.
-        // (checkPidPathExistsAndPermissions reads from procPath)
-        analyzer.setProcPath("/proc");
+void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError reason) {
+    const std::array results{
+        target.sendSignal(pid, 0),
+        target.setProcessPriority(pid, 0),
+        target.setProcessCpuAffinity(pid, CpuSet{{0}}),
+    };
+    for (const auto& result : results) {
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), utils::make_error_code(reason));
     }
+}
 
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
+} // namespace
 
-TEST_F(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
+TEST(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
+    const ProcessAnalyzer analyzer;
     ChildProcess child;
 
     auto contResult = analyzer.sendSignal(child.pid(), SIGCONT);
@@ -50,19 +50,54 @@ TEST_F(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
     EXPECT_EQ(WTERMSIG(status), SIGTERM);
 }
 
-TEST_F(SendSignalTest, InvalidSignalReturnsParsingError) {
+TEST(SendSignalTest, InvalidSignalReturnsParsingError) {
+    const ProcessAnalyzer analyzer;
     ChildProcess child;
     auto result = analyzer.sendSignal(child.pid(), -1);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerParsingError));
 }
 
-TEST_F(SendSignalTest, NonexistentPidReturnsError) {
-    // PID 1 must exist (init/systemd); use a mock-backed nonexistent PID.
-    // A PID of 0 is invalid for kill() but we need a PID path check first.
-    // Point analyzer at the mock proc so checkPidPathExistsAndPermissions fails.
-    analyzer.setProcPath(mockProc->getPath());
-    constexpr int kAbsentPid = 99999;
-    auto result = analyzer.sendSignal(kAbsentPid, SIGCONT);
-    EXPECT_FALSE(result.has_value());
+TEST(ProcessControlGuardTest, RefusesPidsWithoutProcess) {
+    const ProcessAnalyzer analyzer;
+    expectRefused(analyzer, 0, utils::UtilsError::invalidArgument);
+    expectRefused(analyzer, -1, utils::UtilsError::invalidArgument);
+    constexpr int abovePidLimit = 5000000; // no kernel gives a PID above 4194304
+    expectRefused(analyzer, abovePidLimit, utils::UtilsError::analyzerProcessNotFound);
+}
+
+TEST(ProcessControlGuardTest, RefusesProcTreeOfAnotherNamespace) {
+    const ChildProcess child;
+    MockProc mockProc("mock_proc_control_guard");
+    mockProc.buildProcess(child.pid()).create();
+    const ProcessAnalyzer foreign(mockProc.getPath());
+    expectRefused(foreign, child.pid(), utils::UtilsError::invalidArgument);
+
+    // The mount of an outer namespace: this process has another number there, or the same one by chance.
+    const auto number = std::to_string(::getpid());
+    for (const auto& outer : {std::string("4999999"), number}) {
+        mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{0}\nNStgid:\t{0}\t{1}\n", outer, number));
+        expectRefused(foreign, child.pid(), utils::UtilsError::invalidArgument);
+    }
+
+    // A kernel without PID namespaces does not have the last line.
+    mockProc.createFileAt("self/status", "Name:\ttest\nTgid:\t" + number + "\n");
+    EXPECT_TRUE(foreign.sendSignal(child.pid(), 0).has_value());
+}
+
+TEST(ProcessControlGuardTest, RefusesCpusOutsideTheMask) {
+    const ProcessAnalyzer analyzer;
+    const ChildProcess child;
+    for (const auto& cpus : {std::vector<int>{}, {0, -1}, {0, CPU_SETSIZE}}) {
+        SCOPED_TRACE(::testing::PrintToString(cpus));
+        const auto result = analyzer.setProcessCpuAffinity(child.pid(), CpuSet{cpus});
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+}
+
+TEST(ProcessControlGuardTest, SignalsWithoutPidfd) {
+    // The kernel gives no pidfd for the ID of a thread. Signal 0 changes nothing.
+    const auto result = std::async(std::launch::async, [] { return ProcessAnalyzer{}.sendSignal(::gettid(), 0); }).get();
+    EXPECT_TRUE(result.has_value());
 }

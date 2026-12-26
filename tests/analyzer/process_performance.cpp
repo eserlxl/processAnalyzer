@@ -13,28 +13,9 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-class SetProcessPriorityTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    SetProcessPriorityTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_perf_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath("/proc");
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
-
-TEST_F(SetProcessPriorityTest, SetsPriorityOnChild) {
+TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
     ChildProcess child;
+    const ProcessAnalyzer analyzer;
     errno = 0;
     const int initialNice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid()));
     ASSERT_EQ(errno, 0);
@@ -56,13 +37,6 @@ TEST_F(SetProcessPriorityTest, SetsPriorityOnChild) {
     const int updatedNice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid()));
     ASSERT_EQ(errno, 0);
     EXPECT_EQ(updatedNice, targetNice);
-}
-
-TEST_F(SetProcessPriorityTest, NonexistentPidReturnsError) {
-    analyzer.setProcPath(mockProc->getPath());
-    constexpr int kAbsentPid = 99999;
-    auto result = analyzer.setProcessPriority(kAbsentPid, 0);
-    EXPECT_FALSE(result.has_value());
 }
 
 // ── getProcessCpuAffinity ────────────────────────────────────────────────────
@@ -174,17 +148,6 @@ TEST(SetProcessCpuAffinityTest, SetsChildAffinityToAllowedCpu) {
     ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(actualMask), &actualMask), 0);
     EXPECT_EQ(CPU_COUNT(&actualMask), 1);
     EXPECT_NE(CPU_ISSET(static_cast<size_t>(targetCpu), &actualMask), 0);
-}
-
-TEST(SetProcessCpuAffinityTest, NonexistentPidReturnsError) {
-    MockProc mockProc("mock_proc_setaffinity_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-
-    constexpr int kAbsentPid = 99999;
-    CpuSet affinity;
-    affinity.cpus.push_back(0);
-    auto result = analyzer.setProcessCpuAffinity(kAbsentPid, affinity);
-    EXPECT_FALSE(result.has_value());
 }
 
 // ── getProcessCpuUsage ────────────────────────────────────────────────────────

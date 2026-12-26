@@ -62,7 +62,7 @@ int runRenice(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                   << result.error().message() << "\n";
         return 1;
     }
-    std::cout << "Set nice value of process " << *args.pid
+    std::cout << "Set nice value of the main thread of process " << *args.pid
               << " to " << *args.niceValue << ".\n";
     return 0;
 }
@@ -79,8 +79,15 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                   << ": " << result.error().message() << "\n";
         return 1;
     }
-    std::cout << "Set CPU affinity of process " << *args.pid << " to";
-    for (int cpu : desired.cpus) {
+    // The kernel leaves out CPUs that do not exist or that the process may not use.
+    const auto effective = analyzer.getProcessCpuAffinity(*args.pid);
+    if (!effective) {
+        std::cerr << "Error reading back the new CPU affinity of process " << *args.pid
+                  << ": " << effective.error().message() << "\n";
+        return 1;
+    }
+    std::cout << "Set CPU affinity of the main thread of process " << *args.pid << " to";
+    for (int cpu : effective->cpus) {
         std::cout << " " << cpu;
     }
     std::cout << ".\n";

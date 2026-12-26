@@ -3,29 +3,21 @@
 
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
+#include "utils/scoped_fd.h"
 #include "utils/types.h"
 
 #include <csignal>
-#include <cerrno>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 utils::Result<void> ProcessAnalyzer::sendSignal(int pid, int signal) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) {
-        return std::unexpected(check.error());
-    }
+    // Opened before the check, so a process that gets the PID later never receives the signal.
+    const utils::ScopedFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0U)));
+    const auto check = Internal::checkControlTarget(procPath, pid);
+    if (!check) return check;
 
-    if (::kill(static_cast<pid_t>(pid), signal) == 0) {
-        return {};
-    }
-
-    switch (errno) {
-        case ESRCH:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
-        case EPERM:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
-        case EINVAL:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-        default:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
-    }
+    // Linux before 5.3, some container filters and thread IDs give no pidfd. Then the number has to do.
+    return Internal::controlResult(pidfd.get() >= 0
+        ? ::syscall(SYS_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U)
+        : ::kill(pid, signal));
 }

@@ -1887,11 +1887,14 @@ TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
 
 TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {
     constexpr int repeats = 100;
-    std::string cpus = "4095";
+    std::string cpus = "1023";
     for (int i = 0; i < repeats; ++i) {
         cpus += ",2-4,0-3";
     }
     const auto parsed = parse({"affinity", "1", cpus});
     ASSERT_TRUE(parsed);
-    EXPECT_EQ(parsed->affinityCpus, (std::vector<int>{0, 1, 2, 3, 4, 4095}));
+    EXPECT_EQ(parsed->affinityCpus, (std::vector<int>{0, 1, 2, 3, 4, 1023}));
+    for (const std::string outside : {"1024", "0-1024", "0,-1"}) {
+        expectRejection({"affinity", "1", outside}, {"Invalid CPU list '" + outside, "at most 1023"});
+    }
 }

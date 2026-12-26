@@ -10,6 +10,7 @@
 #include <bitset>
 #include <limits>
 #include <regex>
+#include <sched.h>
 #include <csignal>
 #include <unordered_map>
 #include <utility>
@@ -175,7 +176,7 @@ namespace {
     // or nullopt for an empty token, a reversed range, or an out-of-range index.
     std::optional<std::vector<int>> parseCpuList(std::string_view spec) {
         constexpr int kMinCpu = 0;
-        constexpr int kMaxCpu = 4095; // generous upper bound on CPU index
+        constexpr int kMaxCpu = CPU_SETSIZE - 1;
         std::bitset<kMaxCpu + 1> selected;
         std::size_t start = 0;
         while (true) {
@@ -247,8 +248,8 @@ void printUsage() {
               << "  system                   Display system-wide information and statistics\n"
               << "  top                      Show processes ranked by live CPU, memory, or disk I/O\n"
               << "  signal <pid> <signal>    Send a signal to a process (name or number, e.g. TERM, KILL, 9)\n"
-              << "  renice <pid> <nice>      Set a process nice value (-20..19; lower is higher priority)\n"
-              << "  affinity <pid> <cpus>    Set a process CPU affinity (indices/ranges, e.g. 0,2-3)\n"
+              << "  renice <pid> <nice>      Set the main thread's nice value (-20..19; lower is higher priority)\n"
+              << "  affinity <pid> <cpus>    Set the main thread's CPU affinity (indices/ranges, e.g. 0,2-3)\n"
               << "  summary                  Aggregate the process population (count, by-state, zombies, thread/memory totals)\n"
               << "\nA long option can also take its value as --option=VALUE.\n"
               << "\nTop command options:\n"
@@ -437,7 +438,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                         cliArgs.erase(cliArgs.begin());
                     } else {
                         std::cerr << "Error: Invalid CPU list '" << cliArgs.front()
-                                  << "' (expected indices/ranges like 0,2-3).\n";
+                                  << "' (expected indices/ranges like 0,2-3, at most " << CPU_SETSIZE - 1 << ").\n";
                         return std::nullopt;
                     }
                 }
