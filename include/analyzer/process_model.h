@@ -29,7 +29,7 @@ struct ProcessInfo {
     std::string elapsedTime = "N/A";  // Formatted string representing uptime, e.g., "01:23:45" or "1d 2h" - NEW for Iteration 13
     std::string executablePath; // Path to the executable file (symlink /proc/<pid>/exe)
     std::string currentWorkingDirectory; // Current working directory (symlink /proc/<pid>/cwd)
-    std::vector<std::string> environmentVariables; // Environment variables (from /proc/<pid>/environ)
+    std::vector<std::string> environmentVariables; // Always empty. Use getProcessEnvironment(pid) for KEY=VALUE entries.
     long long cpuUserTimeTicks = 0; // User mode CPU time in clock ticks
     long long cpuKernelTimeTicks = 0; // Kernel mode CPU time in clock ticks
     long long ioReadBytes = 0;      // Total bytes read by the process (from /proc/<pid>/io)

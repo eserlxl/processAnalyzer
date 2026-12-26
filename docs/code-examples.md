@@ -4,38 +4,27 @@ This document provides examples of how to integrate `processAnalyzer` into your 
 
 ## Streaming, Filtering, and Sorting Processes
 
-The library uses C++23 features like `std::generator` to efficiently stream process data. The following example demonstrates how to:
-1.  Define a filter (e.g., find processes with "bash" in their name).
-2.  Lazily stream all processes that match the filter.
-3.  Sort the results by resident memory usage.
-4.  Iterate through the stream and print details.
+This query finds processes with "bash" in their name and lists them by decreasing resident memory (RSS). When iteration starts, the generator collects and sorts all matches before yielding the first one.
 
 ```cpp
 #include <iostream>
-#include <ranges>
 #include "analyzer/core.h"
 
 int main() {
     ProcessAnalyzer analyzer;
 
-    // 1. Define a filter to find processes with "bash" in their name
     ProcessFilter filter;
     filter.nameContains = "bash";
 
-    // 2. Lazily stream, filter, and sort processes by memory usage
-    // Note: The actual streaming happens when you iterate over processStream
     auto processStream = analyzer.streamQueryProcesses(
-        filter,
-        ProcessSortField::rss, // Sort by Resident Set Size (RSS)
-        SortOrder::desc        // Sort in descending order
+        filter, ProcessSortField::rss, SortOrder::desc
     );
 
-    // 3. Iterate through the stream and print details
-    std::cout << "--- Finding 'bash' processes, sorted by memory usage ---\\n";
+    std::cout << "--- Finding 'bash' processes, sorted by memory usage ---\n";
     for (const auto& proc : processStream) {
         std::cout << "PID: " << proc.pid
                   << ", Name: " << proc.name
-                  << ", Memory: " << proc.residentMemory << " KB\\n";
+                  << ", Memory: " << proc.residentMemory << " KB\n";
     }
 
     return 0;
@@ -44,28 +33,28 @@ int main() {
 
 ## Creating a System Snapshot
 
-If you prefer a static snapshot of the system state rather than a stream, you can use the `snapshot()` method.
+`snapshot()` reads processes in PID order and returns the records it could collect. Processes that disappear before their details can be read are left out.
 
 ```cpp
 #include <iostream>
+#include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer; 
-    
-    // Get a complete snapshot of all running processes
+    ProcessAnalyzer analyzer;
     auto result = analyzer.snapshot();
-    
+
     if (result) {
         const auto& processes = *result;
-        std::cout << "Total processes: " << processes.size() << "\\n";
-        
+        std::cout << "Processes read: " << processes.size() << "\n";
+
         for (const auto& proc : processes) {
             std::cout << "PID: " << proc.pid << ", Name: " << proc.name << std::endl;
         }
     } else {
         std::cerr << "Error getting processes: " << result.error().message() << std::endl;
+        return 1;
     }
-    
+
     return 0;
 }
 ```
@@ -76,7 +65,7 @@ This example shows how to retrieve and display system-wide metrics like memory u
 
 ```cpp
 #include <iostream>
-#include <iomanip>
+#include "analyzer/core.h"
 
 int main() {
     try {
@@ -114,8 +103,7 @@ For more details on the API, refer to the [API Reference](api-reference.md).
 
 ## Monitoring Process Performance
 
-This example shows how to measure CPU and disk I/O usage for a specific process over a short
-sampling interval using the delta-based performance APIs.
+`getProcessUsage(pids, duration)` samples CPU and disk I/O together. This example measures the calling process over one 500 ms interval.
 
 ```cpp
 #include <iostream>
@@ -127,29 +115,30 @@ int main() {
     ProcessAnalyzer analyzer;
     const int pid = static_cast<int>(::getpid());
 
-    // Sample CPU usage over 500 ms
-    auto cpuResult = analyzer.getProcessCpuUsage(pid, std::chrono::milliseconds(500));
-    if (cpuResult) {
-        std::cout << "CPU usage: " << cpuResult->cpuPercentage << "%\n";
-    } else {
-        std::cerr << "CPU error: " << cpuResult.error().message() << "\n";
+    auto result = analyzer.getProcessUsage({pid}, std::chrono::milliseconds(500));
+    if (!result) {
+        std::cerr << "Error sampling PID " << pid << ": " << result.error().message() << "\n";
+        return 1;
+    }
+    if (result->empty()) {
+        std::cerr << "No sample for PID " << pid << "\n";
+        return 1;
     }
 
-    // Sample disk I/O rate over 500 ms
-    auto ioResult = analyzer.getProcessDiskIoUsage(pid, std::chrono::milliseconds(500));
-    if (ioResult) {
-        std::cout << "Read:  " << ioResult->readBytesPerSec  << " bytes/s\n";
-        std::cout << "Write: " << ioResult->writeBytesPerSec << " bytes/s\n";
+    const auto& usage = result->front();
+    std::cout << "CPU usage: " << usage.cpuPercentage << "%\n";
+    if (usage.ioAvailable) {
+        std::cout << "Read:  " << usage.readBytesPerSec  << " bytes/s\n";
+        std::cout << "Write: " << usage.writeBytesPerSec << " bytes/s\n";
     } else {
-        std::cerr << "I/O error: " << ioResult.error().message() << "\n";
+        std::cout << "Disk I/O unavailable\n";
     }
 
     return 0;
 }
 ```
 
-For bulk snapshots across all processes, use `getAllProcessesCpuUsage(duration)` and
-`getAllProcessesDiskIoUsage(duration)` — both complete in a single sleep interval.
+To sample all processes over one interval, pass the PID vector from `getPids()` to `getProcessUsage`. The separate `getAllProcessesCpuUsage(duration)` and `getAllProcessesDiskIoUsage(duration)` calls each wait for their own interval.
 
 ## Monitoring Network Throughput
 
@@ -165,7 +154,7 @@ Use `getNetworkInterfaceStats()` for cumulative byte/packet counters, or
 int main() {
     ProcessAnalyzer analyzer;
 
-    // Cumulative counters (since the interface appeared)
+    // Counters accumulate until the interface resets.
     auto statsResult = analyzer.getNetworkInterfaceStats();
     if (statsResult) {
         for (const auto& iface : *statsResult) {
@@ -202,7 +191,7 @@ Use `getSystemDiskIoStats()` for cumulative block-device counters, or
 int main() {
     ProcessAnalyzer analyzer;
 
-    // Cumulative counters (since the device appeared)
+    // Counters accumulate until the device resets.
     auto statsResult = analyzer.getSystemDiskIoStats();
     if (statsResult) {
         for (const auto& dev : *statsResult) {
@@ -228,9 +217,7 @@ int main() {
 
 ## Monitoring System Activity Rates
 
-Use `getSystemActivityRates(duration)` for a live, per-second view of kernel
-scheduling activity (context switches, interrupts, and process forks), sampled
-from `/proc/stat` over the given interval.
+`getSystemActivityRates(duration)` samples `/proc/stat` to report context switches, interrupts and the number of processes and threads created per second.
 
 ```cpp
 #include "analyzer/core.h"
@@ -246,7 +233,7 @@ int main() {
         const auto& r = *ratesResult;
         std::cout << "context switches/s: " << r.contextSwitchesPerSec << "\n"
                   << "interrupts/s: "       << r.interruptsPerSec      << "\n"
-                  << "forks/s: "            << r.processForkRate       << "\n";
+                  << "processes and threads created/s: " << r.processForkRate << "\n";
     }
 
     return 0;
@@ -265,7 +252,6 @@ The C++ API allows you to integrate process and system monitoring directly into 
 int main() {
     try {
         ProcessAnalyzer analyzer;
-        // Stream all running processes and print their PID and name
         for (const auto& process : analyzer.streamProcesses()) {
             std::cout << "PID: " << process.pid
                       << ", Name: " << process.name << std::endl;

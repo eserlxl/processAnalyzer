@@ -11,7 +11,7 @@
 
 </div>
 
-**processAnalyzer** is a high-performance system diagnostics tool and C++23 library for Linux. It offers a powerful and efficient interface to the `/proc` filesystem, allowing developers and administrators to monitor, analyze, and manage processes and system metrics with precision.
+**processAnalyzer** is a Linux command-line tool and C++23 library for inspecting processes and system metrics through `/proc`.
 
 ---
 
@@ -34,12 +34,10 @@
 
 ## 🚀 Key Features
 
-`processAnalyzer` offers a robust set of functionalities for in-depth system and process analysis:
-
-*   **Lazy-Loaded Process Streaming**: Efficiently stream process data using C++23 `std::generator`.
+*   **Process Streaming** uses C++23 `std::generator`. `streamProcesses()` collects the PID list first, then reads one process at a time. Queries in any order other than ascending PID collect all matches before yielding.
 *   **Deep Process Inspection**: Access detailed process context, including CPU, memory, disk I/O, threads, open files, network connections, and more.
 *   **Process Hierarchy Traversal**: Navigate parent, child, and descendant process relationships.
-*   **Advanced Filtering & Sorting**: Query processes by name, user, resource usage, and other attributes.
+*   **Filtering and sorting** let you query processes by name, user, state, memory size and other [process attributes](docs/api-reference.md#process-query--filtering).
 *   **Comprehensive System Metrics**: Monitor global and per-CPU usage, memory statistics, load average, and network interfaces.
 *   **Real-Time Monitoring CLI**: Rank processes by live CPU or disk I/O with the `top` command (`--io`, `--count`), refresh system metrics continuously with `system --watch [SECONDS]`, and emit machine-readable metrics with `system --output json`.
 *   **Process Management CLI**: Act on processes directly — `signal <pid> <signal>` (by name or number), `renice <pid> <nice>`, and `affinity <pid> <cpus>` — backed by the same library control API.
@@ -114,7 +112,6 @@ The C++ API allows you to integrate process and system monitoring directly into 
 int main() {
     try {
         ProcessAnalyzer analyzer;
-        // Stream all running processes and print their PID and name
         for (const auto& process : analyzer.streamProcesses()) {
             std::cout << "PID: " << process.pid
                       << ", Name: " << process.name << std::endl;

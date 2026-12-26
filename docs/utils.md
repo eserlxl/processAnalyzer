@@ -1,37 +1,38 @@
 # Utils Library Documentation
 
-The `utils` namespace provides a collection of general-purpose utility functions used throughout the `processAnalyzer` project. These utilities are organized into modules with headers in `include/utils/` and implementations in `src/utils/`. They aim to simplify common tasks related to file system operations, string manipulation, numeric conversions, and system interactions.
+The `utils` namespace provides file, path, string, system and time functions. The headers are in [`include/utils/`](../include/utils/).
 
 ## Usage
 
-To use the utility functions, include the specific header file that contains the functionality you need. All utility headers are located in the `include/utils/` directory.
+Include the header for the functions you need. The compatibility header `utils/core.h` includes all utility headers except `utils/scoped_fd.h`.
 
-For example, to use file-related functions, you would include `utils/file.h`:
+This example reads `README.md` from the project root using `utils/file.h`.
 
 ```cpp
 #include "utils/file.h"
 #include <iostream>
 
 int main() {
-    auto result = utils::readTextFile("example.txt");
+    auto result = utils::readTextFile("README.md");
     if (result) {
         std::cout << "File content: " << *result << std::endl;
     } else {
         std::cerr << "Error reading file: " << result.error().message() << std::endl;
+        return 1;
     }
     return 0;
 }
 ```
 
-This modular approach ensures that you only include what is necessary, which can help reduce compilation times.
-
-You can then access the utilities via the `utils` namespace.
-
-Many functions now return `Result<T>` which is a `std::expected<T, std::error_code>`, allowing for robust error handling. Older functions using `std::optional` or out-parameters for error codes are being deprecated.
-
 ## Error Handling
 
-Functions in the `utils` namespace that can fail return a `Result<T>` type, which is an alias for `std::expected<T, std::error_code>`. This allows functions to return either a successful value `T` or an `std::error_code` on failure.
+`utils/types.h` defines `Result<T>` as `std::expected<T, std::error_code>`. For a `Result<bool>`, `if (result)` checks whether the call succeeded. Check `*result` after success to see whether the answer was true.
+
+- `std::error_code make_error_code(UtilsError e)` converts a utility error to an error code.
+- `const UtilsErrorCategory& utilsErrorCategory()` returns the shared category for these codes.
+- `const char* UtilsErrorCategory::name() const noexcept` returns `"UtilsError"`.
+- `std::string UtilsErrorCategory::message(int ev) const` describes the error.
+- `std::error_condition UtilsErrorCategory::default_error_condition(int code) const noexcept` maps a code to its standard condition when one exists.
 
 The custom error codes are defined in the `UtilsError` enum:
 - `UtilsError::none`: No error.
@@ -67,6 +68,7 @@ The custom error codes are defined in the `UtilsError` enum:
 - `UtilsError::invalidTimeFormat`: The time format is invalid.
 - `UtilsError::timeParseError`: An error occurred while parsing a time string.
 - `UtilsError::outOfRange`: A value was out of range.
+- `UtilsError::unknownError` indicates an unspecified error.
 
 Utility errors with a standard equivalent compare equal to the corresponding `std::errc` condition. For example, `UtilsError::fileNotFound` maps to `std::errc::no_such_file_or_directory`. `UtilsError::none` compares equal to a default-constructed `std::error_condition`.
 
@@ -80,37 +82,44 @@ These errors are used within the `analyzer` component.
 
 ## File System and Directory Operations
 
-These functions provide a comprehensive interface for interacting with the file system using `std::filesystem`.
-
 ### File I/O
 
-File I/O functions reject paths containing embedded NUL bytes with `UtilsError::invalidArgument`. Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permission failures (`EACCES`, `EPERM`) return `UtilsError::permissionDenied`, and other OS errors return the corresponding `std::generic_category()` error code.
+The functions in `utils/file.h` reject paths containing embedded NUL bytes with `UtilsError::invalidArgument`. Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permission failures (`EACCES`, `EPERM`) return `UtilsError::permissionDenied`, and other OS errors return the corresponding `std::generic_category()` error code.
 
 - `Result<std::string> readTextFile(const std::filesystem::path& path)`: Reads the entire content of a file into a `std::string`.
-- `readTextFileAt(int directoryFd, const std::filesystem::path& name)` reads a file relative to an open directory into a `std::string`.
+- `Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name)` reads a file relative to an open directory.
 - `Result<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path)`: Reads the entire content of a binary file (including pseudo-files such as `/proc` entries) into a `std::vector<std::byte>`.
 - `Result<void> writeTextFile(const std::filesystem::path& path, std::string_view content)`: Writes `content` to a file, overwriting it if it exists, and checks both flush and close before returning success.
-- `Result<void> writeBinaryFile(const std::filesystem::path& path, std::span<const std::byte> content)`: Writes `content` to a binary file, overwriting it if it exists.
-- `Result<void> writeTextFileAtomic(const std::filesystem::path& path, std::string_view content)`: Atomically writes content to a text file by writing to a temporary file and then renaming.
-- `Result<void> writeBinaryFileAtomic(const std::filesystem::path& path, std::span<const std::byte> content)`: Atomically writes content to a binary file.
 - `Result<void> appendToFile(const std::filesystem::path& path, std::string_view content)`: Appends `content` to the end of a file and checks both flush and close before returning success.
-- `Result<void> appendToBinaryFile(const std::filesystem::path& path, std::span<const std::byte> content)`: Appends `content` to the end of a binary file.
-- `Result<std::vector<std::string>> readLines(const std::filesystem::path& path)`: Reads all lines from a text file into a vector of strings.
+
+`utils/scoped_fd.h` defines `ScopedFd`, which owns one file descriptor and cannot be copied or moved.
+
+- `explicit ScopedFd(int fd) noexcept` takes ownership of `fd`.
+- `~ScopedFd()` closes the descriptor if still open.
+- `int ScopedFd::get() const noexcept` returns the descriptor or `-1` after closing it.
+- `int ScopedFd::close() noexcept` releases the descriptor and returns the result of closing it, or zero if already closed.
 
 ### Filesystem Manipulation
 
+Include `utils/filesystem_operations.h` for these functions and directory traversal.
+
 - `Result<void> createDirectories(const std::filesystem::path& path)`: Creates all directories in the specified path.
+- `Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath)` creates a symbolic link.
+- `Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath)` reads a symbolic link's target.
 - `Result<void> remove(const std::filesystem::path& path, bool recursive = false)`: Removes a file, symbolic link, or directory. Symbolic links (including dangling links and links to directories) are removed directly without touching their target. If `recursive` is `true` and `path` is a directory, removes it and all its contents. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
 - `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file with mode `0600` (and `O_CLOEXEC`) inside the system temporary directory. Rejects a `prefix` or `suffix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory with mode `0700` inside the system temporary directory. Rejects a `prefix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory. A missing path returns `UtilsError::fileNotFound`, and anything that is not a directory returns `UtilsError::notADirectory`.
 - `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Copies a file from `source` to `destination`.
 - `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Moves or renames a file or symbolic link from `source` to `destination`, creating any missing parent directories for `destination`. Across filesystems (`EXDEV`), regular files (with their permissions and modification time, but without set-user-ID and set-group-ID) and symbolic links are staged under a hidden name in the destination directory and renamed into place before removing `source`, so failures leave both `source` and `destination` untouched; moving directories across filesystems is refused. If only removing `source` fails after replacing `destination`, that error is returned and both copies exist. Rejects paths with embedded NUL bytes with `UtilsError::invalidArgument`.
-- `Result<uintmax_t> getFileSize(const std::filesystem::path& filePath)`: Gets the size of a file in bytes.
 
 ### Path Information and Status
 
+Include `utils/filesystem_attributes.h` for status and permissions.
+
+- `Result<uintmax_t> getFileSize(const std::filesystem::path& filePath)`: Gets the size of a file in bytes.
 - `Result<bool> exists(const std::filesystem::path& path)`: Checks if a file or directory exists. Returns an error if status cannot be determined.
+- `Result<bool> isSymlink(const std::filesystem::path& path)` checks whether the path itself is a symbolic link.
 - `Result<bool> isFile(const std::filesystem::path& path)`: Checks if a path points to a regular file. Returns `false` if the path does not exist, or an error for other failures.
 - `Result<bool> isDirectory(const std::filesystem::path& path)`: Checks if a path points to a directory. Returns `false` if the path does not exist, or an error for other failures.
 - `Result<bool> isReadable(const std::filesystem::path& path)`: Checks if the calling user may read the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
@@ -129,9 +138,7 @@ File I/O functions reject paths containing embedded NUL bytes with `UtilsError::
 
 ### Directory Traversal
 
-This powerful API allows you to recursively scan directories and act on files and subdirectories.
-
-- `enum class TraversalControl { Continue, skipDir, stop }`: Controls the flow of directory traversal from within the callback.
+- `enum class TraversalControl : std::uint8_t { Continue, skipDir, stop }` controls traversal from within the callback.
   - `Continue`: Continue traversal normally.
   - `skipDir`: If the current entry is a directory, do not traverse into it. Continue with its siblings.
   - `stop`: Stop the entire traversal immediately.
@@ -148,13 +155,11 @@ This powerful API allows you to recursively scan directories and act on files an
 
 **Example: Find all `.cpp` files in a directory**
 ```cpp
-#include "utils/File.h"
+#include "utils/filesystem_operations.h"
 #include <iostream>
 
 int main() {
     utils::TraversalOptions options;
-    options.recursive = true;
-    options.includeFiles = true;
     options.includeDirectories = false;
 
     auto callback = [](const std::filesystem::directory_entry& entry) {
@@ -164,10 +169,11 @@ int main() {
         return utils::TraversalControl::Continue;
     };
 
-    auto result = utils::traverseDirectory("/path/to/source", callback, options);
+    auto result = utils::traverseDirectory("src", callback, options);
 
-    if (!result && result.error() != utils::make_error_code(utils::UtilsError::traversalStopped)) {
+    if (!result) {
         std::cerr << "Error during traversal: " << result.error().message() << std::endl;
+        return 1;
     }
 
     return 0;
@@ -176,26 +182,22 @@ int main() {
 
 ## Path Manipulation
 
+Include `utils/path.h`.
+
 - `Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path)`: Returns the canonical path.
 - `Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base)`: Makes a path relative to a base path.
-- `bool pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2)`: Checks if two paths are equivalent.
-- `std::filesystem::path getAbsolutePath(const std::filesystem::path& path)`: Returns the absolute path for a given path.
+- `Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2)` checks whether both paths refer to the same file. Use `result && *result` to confirm equivalence.
+- `Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path)` returns an absolute path or an error.
 - `std::string getFileName(const std::filesystem::path& path)`: Extracts the file name from a path.
 - `std::string getFileNameWithoutExtension(const std::filesystem::path& path)`: Extracts the file name without its extension.
 - `std::string getFileExtension(const std::filesystem::path& path)`: Extracts the file extension from a path.
 - `std::filesystem::path getParentPath(const std::filesystem::path& path)`: Gets the parent path of a given path.
 - `std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths)`: Joins multiple path components into a single path.
 - `bool hasEmbeddedNul(const std::filesystem::path& path)`: Returns `true` if the path's native representation contains an embedded NUL byte.
-- `Result<void> createSymlink(const std::filesystem::path& target, const std::filesystem::path& link)`: Creates a symbolic link.
-- `Result<std::filesystem::path> readSymlink(const std::filesystem::path& link)`: Reads the target of a symbolic link.
-- `bool isSymlink(const std::filesystem::path& path)`: Checks if a path is a symbolic link.
-
-## File Hashing
-
-- `enum class HashAlgorithm { shA256, mD5, crC32, shA512 }`: Specifies the hashing algorithm to use.
-- `Result<std::string> calculateFileHash(const std::filesystem::path& path, HashAlgorithm algo)`: Calculates the hash of a file using the specified algorithm.
 
 ## String Manipulation
+
+Include `utils/string.h` for string operations and numeric parsing. Case conversion and case-insensitive comparisons use ASCII.
 
 - `std::string trim(std::string_view s)`: Removes leading and trailing whitespace from a string view.
 - `bool startsWith(std::string_view s, std::string_view prefix)`: Checks if a string view starts with a specified prefix.
@@ -216,19 +218,20 @@ int main() {
 
 ## Numeric Parsing/Validation
 
-Numeric conversions and checks reject multiple leading signs. Integer bases must be between 2 and 36, with base 10 used by default.
+Numeric conversions and checks reject multiple leading signs. Integer bases must be between 2 and 36. `defaultRadix` is 10.
 
-- `template<typename TInt> std::optional<TInt> parseInteger(std::string_view text, int base = 10)`: Parses an integer and returns `std::nullopt` on failure.
-- `template<typename T> bool tryParse(std::string_view s, T& out)`: Safely parses a string view and updates the output variable on success.
+- `template<typename TInt> std::optional<TInt> parseInteger(std::string_view text, int base = defaultRadix)` parses an integer and returns `std::nullopt` on failure.
 - `bool isInteger(std::string_view s)`: Checks if a string represents an integer.
 - `bool isFloatingPoint(std::string_view s)`: Checks if a string represents a floating-point number.
-- `Result<long> toLong(std::string_view s, int base = 10)`: Converts a string to a `long`.
+- `Result<long> toLong(std::string_view s, int base = defaultRadix)` converts a string to a `long`.
 - `Result<double> toDouble(std::string_view s)`: Converts a string to a `double`.
-- `Result<int> toInt(std::string_view s, int base = 10)`: Converts a string to an `int`.
+- `Result<int> toInt(std::string_view s, int base = defaultRadix)` converts a string to an `int`.
 - `Result<float> toFloat(std::string_view s)`: Converts a string to a `float`.
 - `Result<bool> parseBool(std::string_view s)`: Parses a string into a boolean (`true`, `false`, `1`, `0`).
 
 ## System Interaction
+
+Include `utils/system.h`.
 
 - `struct CommandOutput { std::string stdoutStr; std::string stderrStr; int exitCode; }`: Holds command standard output, standard error, and exit code.
 - `Result<CommandOutput> executeCommand(std::string_view command)`: Runs the text with `/bin/sh -c` and captures `stdout` and `stderr` separately. `exitCode` is the exit status of the command, or 128 plus the signal number when a signal ended it. Returns `UtilsError::invalidArgument` for an empty text or an embedded NUL byte, and the error of the operating system when the command cannot be started. The caller must escape text from outside, or it can run any command.
@@ -240,13 +243,15 @@ Numeric conversions and checks reject multiple leading signs. Integer bases must
 
 ## Time Utilities
 
+Include `utils/time.h`.
+
 - `Result<std::chrono::system_clock::time_point> getCurrentSystemTime()`: Gets the current system time.
 - `Result<std::chrono::steady_clock::time_point> getCurrentSteadyTime()`: Gets the current steady time.
 - `Result<std::string> formatTimestamp(std::chrono::system_clock::time_point tp, const std::string& formatStr)`: Formats a timestamp in UTC using `std::put_time` format specifiers.
 - `Result<std::chrono::system_clock::time_point> parseTimestamp(const std::string& timestampStr, const std::string& formatStr)`: Parses the whole input as UTC using `std::get_time` format specifiers, such as `%Y-%m-%d %H:%M:%S`. Month, day and hour can use one digit, and a format without a day means the first of the month. Invalid dates are rejected, and dates outside the range of `system_clock` return `UtilsError::outOfRange`.
-- `std::string formatElapsedTime(long long seconds)`: Formats a duration in seconds into a human-readable string.
+- `Result<std::string> formatElapsedTime(long long seconds)` formats a duration such as `1h 2m 3s`. Negative durations return `UtilsError::invalidArgument`.
 - `Result<std::string> formatTimestamp(long long unixTimestamp)`: Formats Unix seconds in UTC as `YYYY-MM-DD HH:MM:SS`. Negative seconds represent dates before 1970. The supported range is set by the platform's UTC calendar conversion.
 
 ## Unit Tests
 
-The utility functions are tested in `tests/utils/`, with specific tests such as `core.cpp`, `FileSystemTest.cpp`, and `TypesTest.cpp`. These tests cover various scenarios, including edge cases and error conditions.
+See [`tests/utils/`](../tests/utils/), including [`file.cpp`](../tests/utils/file.cpp), [`filesystem_operations.cpp`](../tests/utils/filesystem_operations.cpp) and [`types.cpp`](../tests/utils/types.cpp).
