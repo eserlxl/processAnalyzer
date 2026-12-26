@@ -7,8 +7,11 @@
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <generator>
 #include <memory>
+#include <thread>
 #include <vector>
 
 class StreamTest : public ::testing::Test {
@@ -43,6 +46,32 @@ TEST_F(StreamTest, StreamProcessesYieldsBuiltProcesses) {
     }
     std::ranges::sort(pids);
     EXPECT_EQ(pids, (std::vector<pid_t>{kPidA, kPidB}));
+}
+
+TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
+    mockProc->createFileAt("stat", "btime 1700000000\n");
+
+    const auto checkElapsedTime = [](const char* streamName, std::generator<ProcessInfo> records) {
+        SCOPED_TRACE(streamName);
+        constexpr auto pause = std::chrono::milliseconds(1100);
+        auto it = records.begin();
+        ASSERT_NE(it, records.end());
+        const auto& first = *it;
+        ASSERT_TRUE(first.startTimeKnown);
+        const auto firstStartTime = first.startTimeUnix;
+        const auto firstElapsedTime = first.elapsedTime;
+
+        std::this_thread::sleep_for(pause);
+        ++it;
+        ASSERT_NE(it, records.end());
+        const auto& second = *it;
+        ASSERT_TRUE(second.startTimeKnown);
+        ASSERT_EQ(second.startTimeUnix, firstStartTime);
+        EXPECT_NE(second.elapsedTime, firstElapsedTime);
+    };
+
+    checkElapsedTime("streamProcesses", analyzer.streamProcesses());
+    checkElapsedTime("streamQueryProcesses", analyzer.streamQueryProcesses());
 }
 
 // A filesystem error (procPath is a regular file, not a directory) must end

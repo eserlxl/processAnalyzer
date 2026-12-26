@@ -4,6 +4,7 @@
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
 #include "analyzer/internal/filter_helpers.h"
+#include <chrono>
 #include <filesystem>
 #include <queue>
 #include <stdexcept>
@@ -28,7 +29,7 @@ utils::Result<std::vector<ProcessInfo>> snapshotForParent(const ProcessAnalyzer&
 
 } // namespace
 
-ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path procPath) : procPath(std::move(procPath)) {}
+ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path path) : procPath(std::move(path)) {}
 
 void ProcessAnalyzer::setProcPath(const std::filesystem::path& newPath) {
     procPath = newPath;
@@ -135,6 +136,8 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {
     if (!pids) co_return;
     auto context = makeProcessRecordContext();
     for (int pid : *pids) {
+        context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
         auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult) {
             co_yield detailsResult.value();
@@ -172,6 +175,8 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     auto context = makeProcessRecordContext();
     Internal::SocketTableCache sockets{.procPath = procPath};
     for (int pid : *pids) {
+        context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
         auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
             co_yield *detailsResult;
