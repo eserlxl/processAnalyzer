@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <pwd.h>
+#include <ranges>
 #include <string>
 #include <unistd.h>
 #include <utility>
@@ -106,8 +107,22 @@ utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, p
     return {};
 }
 
+bool isNonLeaderThread(pid_t pid, std::string_view status) {
+    constexpr std::string_view prefix = "Tgid:";
+    for (const auto line : status | std::views::split('\n')) {
+        const std::string_view field(line);
+        if (field.starts_with(prefix)) {
+            const auto tgid = utils::parseInteger<pid_t>(utils::trim(field.substr(prefix.size())));
+            return tgid && *tgid != pid;
+        }
+    }
+    return false;
+}
+
 utils::Result<void> checkControlTarget(const fs::path& procPath, pid_t pid) {
     const auto self = utils::readTextFile(procPath / "self/status");
+    // Any other failure, such as too many open files, says nothing about the proc tree.
+    if (pid > 0 && !self && self.error() != utils::UtilsError::fileNotFound) return std::unexpected(self.error());
     const auto number = std::to_string(::getpid());
     // NStgid lists the numbers of this process from the namespace of the mount down to its own, so a second
     // one means an outer namespace. A kernel without PID namespaces does not have that line.
@@ -115,7 +130,13 @@ utils::Result<void> checkControlTarget(const fs::path& procPath, pid_t pid) {
         || self->contains("\nNStgid:\t" + number + "\t")) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
-    return checkPidPathExistsAndPermissions(procPath, pid);
+    const auto directory = ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+    const auto status = directory->readFile("status");
+    if (status ? isNonLeaderThread(pid, *status) : status.error() == std::errc::no_such_process) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    }
+    return {};
 }
 
 utils::Result<void> controlResult(long returned) {
@@ -127,7 +148,7 @@ utils::Result<void> controlResult(long returned) {
         case EACCES:
             return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
         case EINVAL:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+            return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
         default:
             return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
     }

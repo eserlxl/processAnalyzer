@@ -61,8 +61,8 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkPidPathExistsAndPermissions(const std::filesystem::path& procPath, pid_t pid);
-// The same before a call that changes the process. Refuses a PID below 1 and a proc tree of another PID
-// namespace, because the kernel looks the number up in the namespace of this process.
+bool isNonLeaderThread(pid_t pid, std::string_view status);
+// The kernel looks up the PID in our namespace, so the proc tree must use it too.
 utils::Result<void> checkControlTarget(const std::filesystem::path& procPath, pid_t pid);
 // The outcome of such a call: 0, or -1 with the reason in errno.
 utils::Result<void> controlResult(long returned);

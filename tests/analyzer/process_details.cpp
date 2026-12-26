@@ -18,6 +18,7 @@
 #include <pwd.h>
 #include <string>
 #include <sys/inotify.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -122,6 +123,14 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
 TEST_F(ProcessDetailsTest, GetProcessDetailsAbsentPidReturnsError) {
     auto result = analyzer.getProcessDetails(kAbsentPid);
     EXPECT_FALSE(result.has_value());
+}
+
+TEST(ThreadIdTest, ProcessDetailsReturnProcessNotFound) {
+    const std::jthread worker([] {
+        const auto result = ProcessAnalyzer{}.getProcessDetails(::gettid());
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    });
 }
 
 TEST_F(ProcessDetailsTest, GetProcessDetailsParsesCurrentWorkingDirectory) {

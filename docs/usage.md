@@ -187,8 +187,9 @@ option is `--output json`.
 
 ### Process Management Commands
 
-Beyond inspection, `processAnalyzer` can act on a process. These commands change
-process state and typically require sufficient privileges (run with `sudo` when
+These commands take a process ID (the main thread's ID) and report
+`Process not found` for any other thread ID. They change process state
+and typically require sufficient privileges (run with `sudo` when
 targeting a process you do not own). They refuse a `/proc` of another PID
 namespace, such as the `/proc` of the host inside a container, because the same
 PID names a different process there.
@@ -198,8 +199,9 @@ PID names a different process there.
 Supply both a PID and a signal number or name. Signal names are case-insensitive
 and the `SIG` prefix is optional.
 A successful signal 0 probe reports that the process exists and can be signaled.
-When available, `signal` uses a PID file descriptor so a process that reuses
-the PID cannot receive the signal. Otherwise it uses the numeric PID.
+A PID file descriptor keeps the signal from a process that reuses the PID. The
+command sends by PID only when the kernel lacks `pidfd_open` or a system call
+filter blocks it.
 
 ```bash
 ./processAnalyzer signal 4242 TERM     # graceful termination
@@ -404,7 +406,7 @@ NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
-| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, and every `top` mode to that PID. Other listing and ranking filters still apply. An absent process yields no matches in listings and rankings. |
+| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, and every `top` mode to that PID. Other listing and ranking filters still apply. An absent process or a thread ID that differs from the process ID yields no matches in listings and rankings. |
 
 `pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
 `system` and `summary` also reject these options.

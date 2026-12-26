@@ -6,18 +6,30 @@
 #include "utils/scoped_fd.h"
 #include "utils/types.h"
 
+#include <cerrno>
 #include <csignal>
 #include <sys/syscall.h>
 #include <unistd.h>
 
 utils::Result<void> ProcessAnalyzer::sendSignal(int pid, int signal) const {
-    // Opened before the check, so a process that gets the PID later never receives the signal.
+    // Open before the check so the descriptor still refers to the same process if the PID is reused.
     const utils::ScopedFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0U)));
+    const int openError = errno;
     const auto check = Internal::checkControlTarget(procPath, pid);
     if (!check) return check;
 
-    // Linux before 5.3, some container filters and thread IDs give no pidfd. Then the number has to do.
-    return Internal::controlResult(pidfd.get() >= 0
-        ? ::syscall(SYS_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U)
-        : ::kill(pid, signal));
+    if (pidfd.get() >= 0) {
+        return Internal::controlResult(::syscall(SYS_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U));
+    }
+    switch (openError) {
+        case ENOSYS: // Linux before 5.3
+        case EPERM:  // A system call filter can block pidfd_open.
+            return Internal::controlResult(::kill(pid, signal));
+        case ESRCH:
+        case EINVAL:
+        case ENOENT:
+            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+        default:
+            return std::unexpected(std::error_code(openError, std::generic_category()));
+    }
 }

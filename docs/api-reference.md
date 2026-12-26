@@ -26,7 +26,7 @@ ProcessAnalyzer analyzer;
 
 ### Core Process Information
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
--   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority.
+-   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority. A thread ID that differs from the process ID gives `analyzerProcessNotFound`.
 -   `utils::Result<std::vector<ProcessInfo>> snapshot() const` collects the PID list, then reads each process in ascending PID order.
 
 ### Process Hierarchy and Relationships
@@ -60,12 +60,12 @@ Each process has its own elapsed time, measured with a monotonic clock just afte
 Read and write rates use the byte increases over the same elapsed seconds. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
-The three calls that change a process may require elevated privileges. They return `invalidArgument` for a PID below 1 or a proc path in another PID namespace.
+The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace.
 
--   `utils::Result<void> sendSignal(int pid, int signal) const` sends a signal to a process. It uses a PID file descriptor when available to guard against PID reuse. Otherwise it sends the signal by PID.
+-   `utils::Result<void> sendSignal(int pid, int signal) const` sends a signal to a process. It uses a PID file descriptor to guard against PID reuse, and sends by PID only if `pidfd_open` is unavailable (`ENOSYS`) or blocked (`EPERM`). An invalid signal number gives `invalidArgument`.
 -   `utils::Result<void> setProcessPriority(int pid, int niceValue) const` sets the nice value of the process's main thread.
 -   `utils::Result<CpuSet> getProcessCpuAffinity(int pid) const` reads the main thread's logical CPU IDs from `/proc/<pid>/status`.
--   `utils::Result<void> setProcessCpuAffinity(int pid, const CpuSet& affinity) const` sets the main thread's CPU affinity. Supply at least one logical CPU ID, each in the range `[0, CPU_SETSIZE)`. The kernel leaves out CPUs that do not exist or are not allowed. Use `getProcessCpuAffinity` to read the resulting set.
+-   `utils::Result<void> setProcessCpuAffinity(int pid, const CpuSet& affinity) const` sets the main thread's CPU affinity. Supply at least one logical CPU ID, each in the range `[0, CPU_SETSIZE)`. Any other list, or one without a usable CPU, gives `invalidArgument`. The kernel leaves out CPUs that do not exist or are not allowed. Use `getProcessCpuAffinity` to read the resulting set.
 
 `setProcessPriority` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
@@ -105,7 +105,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 `ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.
 
-When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID or an absent process yields an empty result.
+When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
 With `networkConnectionFilter`, both methods read the socket tables once per network namespace for that query. If the `/proc/<pid>/ns/net` link cannot be read, the tables are kept separately for that PID. Processes whose connections cannot be read are skipped.
 

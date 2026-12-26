@@ -12,6 +12,8 @@
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 
 // Test suite for ProcessAnalyzer::queryProcesses (filtering + sorting).
@@ -139,9 +141,11 @@ TEST_F(QueryProcessesTest, PidFilterStillAppliesOtherFilters) {
     EXPECT_TRUE(result->empty());
 }
 
-TEST_F(QueryProcessesTest, PidFilterForAbsentProcessReturnsEmpty) {
+namespace {
+
+void expectEmptyPidQuery(const ProcessAnalyzer& analyzer, pid_t pid) {
     ProcessFilter filter;
-    filter.pidFilter = kPidAbsent;
+    filter.pidFilter = pid;
 
     auto result = analyzer.queryProcesses(filter);
     ASSERT_TRUE(result.has_value());
@@ -149,6 +153,16 @@ TEST_F(QueryProcessesTest, PidFilterForAbsentProcessReturnsEmpty) {
 
     auto stream = analyzer.streamQueryProcesses(filter);
     EXPECT_TRUE(stream.begin() == stream.end());
+}
+
+} // namespace
+
+TEST_F(QueryProcessesTest, PidFilterForAbsentProcessReturnsEmpty) {
+    expectEmptyPidQuery(analyzer, kPidAbsent);
+}
+
+TEST(ThreadIdTest, PidFilterReturnsNoRows) {
+    const std::jthread worker([] { expectEmptyPidQuery(ProcessAnalyzer{}, ::gettid()); });
 }
 
 TEST_F(QueryProcessesTest, FilterByPpid) {

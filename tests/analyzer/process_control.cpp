@@ -3,26 +3,34 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <format>
-#include <future>
 #include <sched.h>
 #include <string>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
+#include <system_error>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
 namespace {
 
-void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError reason) {
+void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError reason,
+                   const CpuSet& affinity = CpuSet{{0}}) {
     const std::array results{
         target.sendSignal(pid, 0),
         target.setProcessPriority(pid, 0),
-        target.setProcessCpuAffinity(pid, CpuSet{{0}}),
+        target.setProcessCpuAffinity(pid, affinity),
     };
     for (const auto& result : results) {
         ASSERT_FALSE(result.has_value());
@@ -50,12 +58,12 @@ TEST(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
     EXPECT_EQ(WTERMSIG(status), SIGTERM);
 }
 
-TEST(SendSignalTest, InvalidSignalReturnsParsingError) {
+TEST(SendSignalTest, InvalidSignalReturnsInvalidArgument) {
     const ProcessAnalyzer analyzer;
     ChildProcess child;
     auto result = analyzer.sendSignal(child.pid(), -1);
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerParsingError));
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
 }
 
 TEST(ProcessControlGuardTest, RefusesPidsWithoutProcess) {
@@ -85,10 +93,16 @@ TEST(ProcessControlGuardTest, RefusesProcTreeOfAnotherNamespace) {
     EXPECT_TRUE(foreign.sendSignal(child.pid(), 0).has_value());
 }
 
-TEST(ProcessControlGuardTest, RefusesCpusOutsideTheMask) {
+TEST(ProcessControlGuardTest, RefusesInvalidCpuLists) {
     const ProcessAnalyzer analyzer;
     const ChildProcess child;
-    for (const auto& cpus : {std::vector<int>{}, {0, -1}, {0, CPU_SETSIZE}}) {
+    std::vector<std::vector<int>> invalidLists{{}, {0, -1}, {0, CPU_SETSIZE}};
+    constexpr int lastCpu = CPU_SETSIZE - 1;
+    const auto online = analyzer.getPerCpuUsage(std::chrono::milliseconds(0)).value();
+    if (!std::ranges::contains(online.cpuUsages, lastCpu, &SingleCpuUsage::cpuId)) {
+        invalidLists.push_back({lastCpu});
+    }
+    for (const auto& cpus : invalidLists) {
         SCOPED_TRACE(::testing::PrintToString(cpus));
         const auto result = analyzer.setProcessCpuAffinity(child.pid(), CpuSet{cpus});
         ASSERT_FALSE(result.has_value());
@@ -96,8 +110,39 @@ TEST(ProcessControlGuardTest, RefusesCpusOutsideTheMask) {
     }
 }
 
-TEST(ProcessControlGuardTest, SignalsWithoutPidfd) {
-    // The kernel gives no pidfd for the ID of a thread. Signal 0 changes nothing.
-    const auto result = std::async(std::launch::async, [] { return ProcessAnalyzer{}.sendSignal(::gettid(), 0); }).get();
-    EXPECT_TRUE(result.has_value());
+TEST(ProcessControlGuardTest, RefusesThreadId) {
+    const std::jthread worker([] {
+        const ProcessAnalyzer analyzer;
+        const auto tid = ::gettid();
+        const auto affinity = analyzer.getProcessCpuAffinity(tid);
+        ASSERT_TRUE(affinity.has_value());
+        expectRefused(analyzer, tid, utils::UtilsError::analyzerProcessNotFound, *affinity);
+    });
+}
+
+TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {
+    if (utils::ScopedFd(static_cast<int>(::syscall(SYS_pidfd_open, ::getpid(), 0U))).get() < 0) {
+        GTEST_SKIP() << "pidfd_open is unavailable.";
+    }
+    const std::jthread worker([] {
+        // Without a Tgid line, only the kernel knows that this number is a thread.
+        const auto tid = ::gettid();
+        MockProc mockProc("mock_proc_control_thread");
+        mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
+        mockProc.createFileAt(std::format("{}/status", tid), "Name:\ttest\n");
+        const auto result = ProcessAnalyzer(mockProc.getPath()).sendSignal(tid, 0);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    });
+}
+
+TEST(ProcessControlGuardTest, ReportsTooManyOpenFiles) {
+    const ProcessAnalyzer analyzer;
+    const ChildProcess child;
+    EXPECT_EXIT({
+        const rlimit none{};
+        ::setrlimit(RLIMIT_NOFILE, &none);
+        const auto result = analyzer.sendSignal(child.pid(), 0);
+        ::_exit(!result && result.error() == std::errc::too_many_files_open ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
