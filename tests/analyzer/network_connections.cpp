@@ -11,12 +11,15 @@
 #include <bit>
 #include <cerrno>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
 #include <sys/inotify.h>
+#include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -347,6 +350,27 @@ TEST_F(SocketNamespaceTest, SkipsMissingIpv6TablesButRequiresUdp) {
     const auto missing = analyzer.getNetworkConnections(firstPid);
     ASSERT_FALSE(missing.has_value());
     EXPECT_EQ(missing.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+}
+
+TEST_F(SocketNamespaceTest, ProcessThatEndsDuringTheReadHidesNoIpv6Socket) {
+    mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
+    mockProc.createSocketTable(secondPid, "tcp6",
+        "header\n"
+        "0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0000 0A "
+        "00000000:00000000 00:00000000 00000000 500 0 1002\n");
+    const auto first = analyzer.getProcPath() / std::to_string(firstPid);
+    ASSERT_TRUE(fs::remove(first / "net/tcp"));
+    ASSERT_EQ(::mkfifo((first / "net/tcp").c_str(), 0600), 0);
+    const std::jthread ending([&] {
+        const std::ofstream table(first / "net/tcp"); // Opens when the first process is read and ends that read when it closes.
+        fs::remove(first / "ns/net");
+    });
+
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().pid, secondPid);
 }
 
 TEST(NetworkDescriptorAccessTest, LockedFdFolderReturnsPermissionDenied) {

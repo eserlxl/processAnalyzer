@@ -664,6 +664,32 @@ TEST_F(UsageSamplingTest, PerfWaitsOnce) {
     EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
 }
 
+TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
+    mockProc.createSystemStat(MockProc::SystemStatData{});
+    const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    mockProc.createStat(workerPid, stat);
+    ++stat.starttime;
+    mockProc.createProcFile(workerPid, "stat.next", stat.toString());
+    mockProc.createProcFile(workerPid, "io.next", "");
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showPerf = true;
+    args.perfDurationMs = 1;
+
+    // The record has the original stat by the time it opens io.
+    const std::jthread replace([&] {
+        const std::ofstream io(dir / "io");
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "io.next", dir / "io");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_FALSE(out.str().contains("Performance"));
+    EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
+}
+
 TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr int limit = 5;

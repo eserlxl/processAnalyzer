@@ -338,6 +338,21 @@ TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
     EXPECT_GT(usages->front().writeBytesPerSec, 0);
 }
 
+TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker"};
+    mockProc->createStat(samplePid, stat);
+    constexpr unsigned long hoursOfTicks = 1'000'000;
+    stat.utime = hoursOfTicks;
+    mockProc->createProcFile(samplePid, "next", stat.toString());
+    const auto dir = mockRootPath / std::to_string(samplePid);
+    const auto usage = sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); },
+                                        [&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
+    ASSERT_TRUE(usage);
+    EXPECT_EQ(usage->cpuPercentage, 100.0);
+}
+
 TEST_F(UsageSamplingTest, IoDeniedOnSecondReadIsUnavailable) {
     if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
     const ProcessAnalyzer analyzer(mockRootPath);
