@@ -521,7 +521,12 @@ TEST_F(RegexFilterTest, LongTextWithoutMatchEnds) {
     args.pid = workerPid;
     args.singleField = "pid";
 
-    for (const auto& [pattern, fill] : {std::pair{"x.*y", 'x'}, std::pair{"(a+)+$", 'a'}}) {
+    for (const auto& [pattern, fill] : {
+             std::pair{"x.*y", 'x'},
+             std::pair{"(a+)+$", 'a'},
+             std::pair{R"(\S+(?=\.war ))", 'x'},
+             std::pair{R"([^/]+(?=\.war ))", 'x'},
+         }) {
         SCOPED_TRACE(pattern);
         mockProc.createCmdline(workerPid, {std::string(textLength, fill) + '!'});
         args.cmdlineRegexPattern = pattern;

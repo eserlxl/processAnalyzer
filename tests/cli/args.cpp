@@ -1338,7 +1338,10 @@ TEST_F(ArgsTestFixture, ParseNameRegexInvalidPatternReturnsNullopt) {
 
 TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
     const std::string text = "forked worker";
-    for (const std::string pattern : {"(?=^worker)worker", "(?!^)worker", R"(k(?=\B))"}) {
+    for (const std::string pattern : {
+             "(?=^worker)worker", "(?!^)worker", R"(k(?=\B))", R"(k(?=\b))",
+             "[^f]+(?=^worker)", "work(?=er$)", "work(?!er)",
+         }) {
         SCOPED_TRACE(pattern);
         const auto regex = compileFilterRegex(pattern);
         ASSERT_TRUE(regex.has_value());
