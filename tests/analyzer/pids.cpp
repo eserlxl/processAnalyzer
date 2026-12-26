@@ -8,10 +8,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <unistd.h>
 #include <vector>
-
-// Direct coverage for ProcessAnalyzer::getPids() — success path, fileNotFound error
-// path, and the filesystem-error catch block mapping to analyzerSystemError.
 
 namespace {
 constexpr int kPidA = 101;
@@ -36,8 +34,8 @@ TEST(PidsTest, ReturnsPidListFromMockProc) {
 }
 
 TEST(PidsTest, ReturnsFileNotFoundWhenProcPathAbsent) {
-    const std::filesystem::path absent = "/tmp/pa_pids_test_nonexistent_9f3a7c";
-    ProcessAnalyzer analyzer(absent);
+    MockProc mockProc("mock_proc_missing_root");
+    ProcessAnalyzer analyzer(std::filesystem::path(mockProc.getPath()) / "missing");
 
     auto result = analyzer.getPids();
     ASSERT_FALSE(result.has_value());
@@ -46,9 +44,6 @@ TEST(PidsTest, ReturnsFileNotFoundWhenProcPathAbsent) {
 
 TEST(PidsTest, ReturnsSystemErrorWhenProcPathIsNotDirectory) {
     MockProc mockProc("mock_proc_pids_not_a_dir");
-    // procPath exists but is a regular file, so the fs::exists guard passes and
-    // directory_iterator throws fs::filesystem_error with not_a_directory (not
-    // permission_denied), exercising the catch block's analyzerSystemError branch.
     mockProc.createFileAt("not_a_dir", "x");
     const std::filesystem::path filePath =
         std::filesystem::path(mockProc.getPath()) / "not_a_dir";
@@ -57,4 +52,43 @@ TEST(PidsTest, ReturnsSystemErrorWhenProcPathIsNotDirectory) {
     auto result = analyzer.getPids();
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerSystemError));
+}
+
+TEST(PidsTest, ListsPositivePidDirectoriesInAscendingOrder) {
+    MockProc mockProc("mock_proc_numeric_pids");
+    mockProc.createDirectoryAt("202");
+    mockProc.createDirectoryAt("101");
+    mockProc.createDirectoryAt("0");
+    mockProc.createDirectoryAt("-1");
+    mockProc.createDirectoryAt("123abc");
+    mockProc.createDirectoryAt("999999999999999999999");
+    mockProc.createFileAt("303", "x");
+    mockProc.createSymlinkAt("404", "missing");
+    ProcessAnalyzer analyzer(mockProc.getPath());
+
+    auto result = analyzer.getPids();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, (std::vector<int>{kPidA, kPidB}));
+}
+
+TEST(LockedProcTest, ProcRootUnderLockedParentReturnsPermissionDenied) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    MockProc mockProc("mock_proc_locked_root");
+    const auto parent = std::filesystem::path(mockProc.getPath()) / "locked";
+    mockProc.createDirectoryAt("locked/proc");
+    std::filesystem::permissions(parent, std::filesystem::perms::none);
+    ProcessAnalyzer analyzer(parent / "proc");
+
+    const auto denied = utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
+    auto result = analyzer.getPids();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), denied);
+
+    auto details = analyzer.getProcessDetails(kPidA);
+    ASSERT_FALSE(details.has_value());
+    EXPECT_EQ(details.error(), denied);
+
+    auto stream = analyzer.streamPids();
+    EXPECT_TRUE(stream.begin() == stream.end());
 }

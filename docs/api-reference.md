@@ -22,7 +22,7 @@ ProcessAnalyzer analyzer; // Create an instance
 ```
 
 ### Core Process Information
--   `getPids()`: Returns a `std::vector<pid_t>` of all currently running Process IDs (PIDs).
+-   `getPids()` returns positive process IDs in ascending order. It returns `fileNotFound` if the proc root is missing, `analyzerPermissionDenied` if access is denied, and `analyzerSystemError` for other listing failures.
 -   `getProcessDetails(pid)`: Fetches a comprehensive `ProcessInfo` struct for a specific PID, containing static and quasi-static data.
 -   `snapshot()`: Returns a `std::vector<ProcessInfo>` containing details for all running processes at a single point in time. This is useful for creating a complete system snapshot.
 
@@ -32,7 +32,7 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getAllDescendantProcesses(pid)`: Recursively finds all descendant processes (children, grandchildren, etc.).
 
 ### Detailed Process Context
--   `getProcessThreads(pid)`: Retrieves detailed information about all threads belonging to a process.
+-   `getProcessThreads(pid)` returns thread details in ascending thread ID order. It reports denied access to the task directory as `analyzerPermissionDenied`.
 -   `getProcessEnvironment(pid)`: Returns the environment variables of a process as a key-value map.
 -   `getProcessMemoryMaps(pid)`: Fetches the memory mapping details, useful for understanding a process's address space.
 -   `getProcessResourceLimits(pid)`: Gets the `rlimit` resource limits (e.g., max open files, stack size).
@@ -75,16 +75,18 @@ ProcessAnalyzer analyzer; // Create an instance
 ### Process Query & Filtering
 -   `queryProcesses(filter, sortBy, sortOrder)`: A powerful method to find, filter, and sort processes based on flexible criteria. The `filter` is a `ProcessFilter` struct, and sorting can be done on attributes like `cpu`, `memory`, `pid`, etc.
 
-When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. A nonpositive PID or an absent process yields an empty result.
+When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID or an absent process yields an empty result.
+
+Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 
 ### C++23 Streaming API (Generators)
 These methods provide an efficient, lazy-loaded way to iterate over processes without collecting them all in memory at once. This is ideal for performance-critical applications or tools that need to handle a very large number of processes.
 
-**⚠️ Warning**: The returned `std::generator` holds a reference to the `ProcessAnalyzer` instance and its internal state. It must not be used after the `ProcessAnalyzer` is destroyed.
+The `ProcessAnalyzer` instance must outlive its generators.
 
--   `streamPids()`: Streams all running PIDs one by one.
+-   `streamPids()` yields positive PIDs in ascending order. The stream is empty if the proc root cannot be listed.
 -   `streamProcesses()`: Streams `ProcessInfo` structs for all running processes.
--   `streamQueryProcesses(filter, sortBy, sortOrder)`: Lazily streams processes that match the given filter and sort criteria.
+-   `streamQueryProcesses(filter, sortBy, sortOrder)` owns its filter, so the generator can be saved and iterated after the original filter goes out of scope.
 
 
 

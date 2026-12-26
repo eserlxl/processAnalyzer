@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -135,6 +136,34 @@ TEST_F(GetOpenFilesTest, AbsentFdDirReturnsError) {
 TEST_F(GetProcessThreadsTest, AbsentPidReturnsError) {
     auto result = analyzer.getProcessThreads(kAbsentPid);
     EXPECT_FALSE(result.has_value());
+}
+
+TEST(LockedProcTest, LockedTaskFolderReturnsPermissionDenied) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    MockProc mockProc("mock_proc_locked_task");
+    mockProc.addThread(kPid, kPid, MockProc::AddThreadOptions{});
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    const auto taskPath = analyzer.getProcPath() / std::to_string(kPid) / "task";
+    std::filesystem::permissions(taskPath, std::filesystem::perms::none);
+
+    auto result = analyzer.getProcessThreads(kPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+}
+
+TEST(LockedProcTest, LockedFdFolderReturnsPermissionDenied) {
+    if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    MockProc mockProc("mock_proc_locked_fd");
+    const auto fdDir = std::filesystem::path(std::to_string(kPid)) / "fd";
+    mockProc.createDirectoryAt(fdDir);
+    ProcessAnalyzer analyzer(mockProc.getPath());
+    std::filesystem::permissions(analyzer.getProcPath() / fdDir, std::filesystem::perms::none);
+
+    auto result = analyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
 }
 
 // Regression test: getProcessThreads must read utime/stime (fields 14–15), not

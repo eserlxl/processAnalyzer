@@ -86,12 +86,12 @@ public:
     [[nodiscard]] utils::Result<std::vector<ProcessDiskIoUsage>> getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const;
 
     //- C++23 Streaming API (Generators)
-    //- WARNING: The returned generator MUST NOT outlive the ProcessAnalyzer instance.
-    //- Using the generator after the analyzer is destroyed will result in a dangling reference and undefined behavior.
+    // The ProcessAnalyzer instance must outlive the returned generator.
     [[nodiscard]] std::generator<int> streamPids() const;
     [[nodiscard]] std::generator<ProcessInfo> streamProcesses() const;
+    // The generator owns its filter and validates it when iteration begins.
     [[nodiscard]] std::generator<ProcessInfo> streamQueryProcesses(
-        const ProcessFilter& filter = {},
+        ProcessFilter filter = {},
         ProcessSortField sortBy = ProcessSortField::pid,
         SortOrder sortOrder = SortOrder::asc
     ) const;

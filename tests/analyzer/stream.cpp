@@ -75,6 +75,8 @@ TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
     mockProc->buildProcess(kPidLow).withName("p05").withParent(1).create();
     mockProc->buildProcess(kPidMidHigh).withName("p25").withParent(1).create();
     mockProc->buildProcess(kPidMidLow).withName("p15").withParent(1).create();
+    mockProc->createDirectoryAt("0");
+    mockProc->createDirectoryAt("-1");
 
     std::vector<int> pids;
     for (int pid : analyzer.streamPids()) {

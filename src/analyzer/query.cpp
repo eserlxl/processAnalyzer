@@ -16,6 +16,10 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     ProcessSortField sortBy,
     SortOrder sortOrder
 ) const {
+    if (filter.customPredicate && !*filter.customPredicate) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+
     if (filter.pidFilter && *filter.pidFilter <= 0) {
         return std::vector<ProcessInfo>{};
     }
@@ -28,7 +32,6 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     }
 
     std::vector<ProcessInfo> filteredProcesses;
-    filteredProcesses.reserve(pidsResult.value().size());
 
     for (int pid : pidsResult.value()) {
         auto detailsResult = getProcessDetails(pid);
@@ -45,7 +48,7 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
             }
         }
 
-        filteredProcesses.push_back(pInfo);
+        filteredProcesses.push_back(std::move(*detailsResult));
     }
 
     // compareLess implements the strict ordering for the selected field. For

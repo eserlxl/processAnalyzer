@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <regex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -247,6 +248,56 @@ TEST_F(QueryProcessesTest, CustomPredicateFiltersProcesses) {
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(pids(result.value()), (std::vector<pid_t>{kPidAlphaA, kPidBravo}));
+}
+
+TEST_F(QueryProcessesTest, PredicateVisitsPidsInAscendingOrderBeforeSorting) {
+    std::vector<pid_t> visited;
+    ProcessFilter filter;
+    filter.customPredicate = [&visited](const ProcessInfo& info) {
+        visited.push_back(info.pid);
+        return true;
+    };
+
+    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::desc);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(pids(*result), (std::vector<pid_t>{kPidCharlie, kPidAlphaB, kPidBravo, kPidAlphaA}));
+    EXPECT_EQ(visited, (std::vector<pid_t>{kPidAlphaA, kPidBravo, kPidAlphaB, kPidCharlie}));
+
+    visited.clear();
+    for (const auto& info : analyzer.streamQueryProcesses(filter)) {
+        ASSERT_FALSE(visited.empty());
+        EXPECT_EQ(info.pid, visited.back());
+    }
+    EXPECT_EQ(visited, (std::vector<pid_t>{kPidAlphaA, kPidBravo, kPidAlphaB, kPidCharlie}));
+}
+
+class EmptyPredicateTest : public QueryProcessesTest {};
+
+TEST_F(EmptyPredicateTest, QueryReturnsInvalidArgument) {
+    ProcessFilter filter;
+    filter.customPredicate.emplace();
+    const auto invalid = utils::make_error_code(utils::UtilsError::invalidArgument);
+
+    auto result = analyzer.queryProcesses(filter);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), invalid);
+
+    filter.pidFilter = kPidAbsent;
+    result = analyzer.queryProcesses(filter);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), invalid);
+}
+
+TEST_F(EmptyPredicateTest, StreamThrowsInvalidArgumentWhenIterationBegins) {
+    ProcessFilter filter;
+    filter.customPredicate.emplace();
+
+    auto stream = analyzer.streamQueryProcesses(filter);
+    EXPECT_THROW(static_cast<void>(stream.begin()), std::invalid_argument);
+
+    filter.pidFilter = kPidAbsent;
+    auto pidStream = analyzer.streamQueryProcesses(filter);
+    EXPECT_THROW(static_cast<void>(pidStream.begin()), std::invalid_argument);
 }
 
 // Fixture for filter integration tests requiring specific stat values.

@@ -17,6 +17,7 @@
 #include <pwd.h>        // For getpwuid
 #include <algorithm>
 #include <chrono>       // For std::chrono
+#include <utility>
 
 namespace {
 
@@ -292,65 +293,62 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
     auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
     if (!check) return std::unexpected(check.error());
 
+    const auto taskPath = procPath / std::to_string(pid) / "task";
+    auto entries = Internal::listNumericDirectories(taskPath);
+    if (!entries) return std::unexpected(entries.error());
+
     std::vector<ThreadInfo> threads;
-    std::filesystem::path taskPath = procPath / std::to_string(pid) / "task";
+    for (const auto& [tid, name] : *entries) {
+        const auto threadPath = taskPath / name;
+        auto statContent = utils::readTextFile((threadPath / "stat").string());
+        if (!statContent) {
+            // A thread that has exited is no longer part of the process.
+            std::error_code ec;
+            if (statContent.error() == std::errc::no_such_process ||
+                (!std::filesystem::exists(threadPath, ec) && !ec)) continue;
+        }
 
-    if (!std::filesystem::exists(taskPath) || !std::filesystem::is_directory(taskPath)) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-    }
+        ThreadInfo threadInfo;
+        threadInfo.tid = tid;
+        if (statContent) {
+            std::istringstream iss(*statContent);
+            std::string token;
 
-    for (const auto& entry : std::filesystem::directory_iterator(taskPath)) {
-        if (entry.is_directory()) {
-            std::string tidStr = entry.path().filename().string();
-            auto tidOpt = utils::parseInteger<pid_t>(tidStr, parseIntegerBase);
-            if (!tidOpt) continue; // Not a valid TID directory
+            // Skip pid
+            iss >> token;
 
-            pid_t tid = *tidOpt;
-            ThreadInfo threadInfo;
-            threadInfo.tid = tid;
+            // Read comm (thread name)
+            size_t startParen = statContent->find('(');
+            size_t endParen = statContent->rfind(')');
+            bool commWellFormed = startParen != std::string::npos &&
+                                  endParen != std::string::npos && endParen > startParen;
+            if (commWellFormed) {
+                threadInfo.name = statContent->substr(startParen + 1, endParen - startParen - 1);
+            } else {
+                threadInfo.name = "Unknown";
+            }
 
-            // Read /proc/[pid]/task/[tid]/stat
-            auto statContent = utils::readTextFile((entry.path() / "stat").string());
-            if (statContent) {
-                std::istringstream iss(*statContent);
-                std::string token;
-                
-                // Skip pid
-                iss >> token;
-                
-                // Read comm (thread name)
-                size_t startParen = statContent->find('(');
-                size_t endParen = statContent->rfind(')');
-                bool commWellFormed = startParen != std::string::npos &&
-                                      endParen != std::string::npos && endParen > startParen;
-                if (commWellFormed) {
-                    threadInfo.name = statContent->substr(startParen + 1, endParen - startParen - 1);
-                } else {
-                    threadInfo.name = "Unknown";
+            // Only parse the post-comm fields when the comm parens are well formed.
+            // Otherwise endParen is std::string::npos and seekg(endParen + 1) wraps to
+            // seekg(0), rewinding the stream so a pid digit is read as the thread state.
+            if (commWellFormed) {
+                iss.seekg(static_cast<std::streamoff>(endParen + 1));
+
+                char stateChar;
+                unsigned long utimeUl;
+                unsigned long stimeUl;
+                if (iss >> stateChar) {
+                    threadInfo.state = std::string(1, stateChar);
                 }
-
-                // Only parse the post-comm fields when the comm parens are well formed.
-                // Otherwise endParen is std::string::npos and seekg(endParen + 1) wraps to
-                // seekg(0), rewinding the stream so a pid digit is read as the thread state.
-                if (commWellFormed) {
-                    iss.seekg(static_cast<std::streamoff>(endParen + 1));
-
-                    char stateChar;
-                    unsigned long utimeUl;
-                    unsigned long stimeUl;
-                    if (iss >> stateChar) {
-                        threadInfo.state = std::string(1, stateChar);
-                    }
-                    // Skip fields 4–13 (ppid through cmajflt) to reach utime (field 14).
-                    for (int i = 0; i < threadStatSkipFields; ++i) iss >> token;
-                    if (iss >> utimeUl >> stimeUl) {
-                        threadInfo.cpuUserTimeTicks = static_cast<long long>(utimeUl);
-                        threadInfo.cpuKernelTimeTicks = static_cast<long long>(stimeUl);
-                    }
+                // Skip fields 4–13 (ppid through cmajflt) to reach utime (field 14).
+                for (int i = 0; i < threadStatSkipFields; ++i) iss >> token;
+                if (iss >> utimeUl >> stimeUl) {
+                    threadInfo.cpuUserTimeTicks = static_cast<long long>(utimeUl);
+                    threadInfo.cpuKernelTimeTicks = static_cast<long long>(stimeUl);
                 }
             }
-            threads.push_back(threadInfo);
         }
+        threads.push_back(std::move(threadInfo));
     }
     return threads;
 }
@@ -365,11 +363,13 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
     std::filesystem::path fdPath = procPath / std::to_string(pid) / "fd";
 
     std::error_code ec;
-    if (!std::filesystem::exists(fdPath, ec) || !std::filesystem::is_directory(fdPath, ec)) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+    std::filesystem::directory_iterator it(fdPath, ec);
+    if (ec) {
+        return std::unexpected(Internal::directoryError(ec, utils::UtilsError::fileNotFound));
     }
 
-    for (const auto& entry : std::filesystem::directory_iterator(fdPath, ec)) {
+    for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
+        const auto& entry = *it;
         std::string fdStr = entry.path().filename().string();
         auto fdOpt = utils::parseInteger<int>(fdStr, parseIntegerBase);
         if (!fdOpt) continue;
@@ -379,6 +379,7 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
 
         std::error_code readEc;
         auto linkTarget = std::filesystem::read_symlink(entry.path(), readEc);
+        if (readEc == std::errc::no_such_file_or_directory) continue;
         if (!readEc) {
             fdInfo.path = linkTarget.string();
 
@@ -410,6 +411,9 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
             fdInfo.type = OpenFileType::unknown;
         }
         openFiles.push_back(fdInfo);
+    }
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        return std::unexpected(Internal::directoryError(ec, utils::UtilsError::fileNotFound));
     }
     return openFiles;
 }

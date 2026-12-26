@@ -51,6 +51,45 @@ TEST_F(StreamQueryProcessesTest, FilterOnlyReturnsMatchingProcesses) {
     EXPECT_EQ(names[0], "bravo_unique");
 }
 
+class StoredStreamTest : public StreamQueryProcessesTest {};
+
+TEST_F(StoredStreamTest, IteratesAfterTemporaryFilterIsDestroyed) {
+    auto stream = analyzer.streamQueryProcesses([] {
+        ProcessFilter filter;
+        filter.nameContains = "bravo";
+        return filter;
+    }());
+
+    std::vector<int> pids;
+    for (const auto& info : stream) {
+        pids.push_back(info.pid);
+    }
+    EXPECT_EQ(pids, std::vector<int>{kPidBravo});
+}
+
+TEST_F(StoredStreamTest, IteratesAfterDefaultFilterIsDestroyed) {
+    auto stream = analyzer.streamQueryProcesses();
+
+    std::vector<int> pids;
+    for (const auto& info : stream) {
+        pids.push_back(info.pid);
+    }
+    EXPECT_EQ(pids, (std::vector<int>{kPidAlpha, kPidBravo, kPidCharlie}));
+}
+
+TEST_F(StoredStreamTest, RetainsFilterValuesFromStreamCreation) {
+    ProcessFilter filter;
+    filter.nameContains = "bravo";
+    auto stream = analyzer.streamQueryProcesses(filter);
+    filter.nameContains = "alpha";
+
+    std::vector<int> pids;
+    for (const auto& info : stream) {
+        pids.push_back(info.pid);
+    }
+    EXPECT_EQ(pids, std::vector<int>{kPidBravo});
+}
+
 TEST_F(StreamQueryProcessesTest, NoFilterReturnsAllProcesses) {
     std::vector<int> pids;
     for (const auto& info : analyzer.streamQueryProcesses()) {

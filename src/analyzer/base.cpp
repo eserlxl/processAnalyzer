@@ -2,16 +2,13 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
-#include "utils/core.h"
 #include "analyzer/internal/helpers.h"
 #include "analyzer/internal/filter_helpers.h"
 #include <algorithm>
 #include <filesystem>
-#include <system_error>
+#include <stdexcept>
 #include <utility> // For std::move
 #include <vector>
-
-namespace fs = std::filesystem;
 
 ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path procPath) : procPath(std::move(procPath)) {}
 
@@ -24,57 +21,21 @@ const std::filesystem::path& ProcessAnalyzer::getProcPath() const {
 }
 
 utils::Result<std::vector<int>> ProcessAnalyzer::getPids() const {
-    std::vector<int> pids;
-    if (!fs::exists(procPath)) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::fileNotFound));
-    }
+    auto entries = Internal::listNumericDirectories(procPath);
+    if (!entries) return std::unexpected(entries.error());
 
-    try {
-        for (const auto& entry : fs::directory_iterator(procPath)) {
-            if (entry.is_directory()) {
-                std::string filename = entry.path().filename().string();
-                if (utils::isInteger(filename)) {
-                    if (auto parsedPid = utils::parseInteger<int>(filename)) {
-                        pids.push_back(*parsedPid);
-                    }
-                }
-            }
-        }
-    } catch (const fs::filesystem_error& e) {
-        // Distinguish between permission denied and other filesystem errors
-        if (e.code() == std::errc::permission_denied) {
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
-        }
-        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
+    std::vector<int> pids;
+    pids.reserve(entries->size());
+    for (const auto& [pid, name] : *entries) {
+        pids.push_back(pid);
     }
     return pids;
 }
 
 std::generator<int> ProcessAnalyzer::streamPids() const {
-    // Collect all PIDs first (just integers), sort them, then yield lazily.
-    // Buffering only the PID list keeps process-detail reads lazy while
-    // guaranteeing ascending PID order — matching real /proc behaviour on Linux
-    // where the kernel assigns PIDs sequentially.
-    std::error_code ec;
-    if (!fs::exists(procPath, ec) || ec) {
-        co_return;
-    }
-
-    std::vector<int> pids;
-    for (const auto& entry : fs::directory_iterator(procPath, ec)) {
-        if (ec) co_return;
-        std::error_code entryEc;
-        if (entry.is_directory(entryEc) && !entryEc) {
-            std::string filename = entry.path().filename().string();
-            if (utils::isInteger(filename)) {
-                if (auto parsedPid = utils::parseInteger<int>(filename)) {
-                    pids.push_back(*parsedPid);
-                }
-            }
-        }
-    }
-    std::ranges::sort(pids);
-    for (int pid : pids) {
+    auto pids = getPids();
+    if (!pids) co_return;
+    for (int pid : *pids) {
         co_yield pid;
     }
 }
@@ -188,10 +149,14 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {
 
 // Implement streamQueryProcesses
 std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
-    const ProcessFilter& filter,
+    ProcessFilter filter,
     ProcessSortField sortBy,
     SortOrder sortOrder
 ) const {
+    if (filter.customPredicate && !*filter.customPredicate) {
+        throw std::invalid_argument("customPredicate is empty");
+    }
+
     // Sorted queries require all results before ordering — fall back to queryProcesses.
     const bool needsSort =
         sortBy != ProcessSortField::pid || sortOrder != SortOrder::asc;

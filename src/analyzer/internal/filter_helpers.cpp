@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/internal/filter_helpers.h"
+#include <algorithm>
 #include <regex>
 #include <optional>
 #include <string>
@@ -48,19 +49,14 @@ bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) 
 
 bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
                          const std::vector<NetworkConnection>& conns) {
-    for (const auto& conn : conns) {
-        bool match = true;
-        if (netFilter.localPort && conn.localPort != *netFilter.localPort) match = false;
-        if (netFilter.remotePort && conn.remotePort != *netFilter.remotePort) match = false;
-        if (netFilter.protocol && conn.protocol != *netFilter.protocol) match = false;
-        if (netFilter.state && conn.state != *netFilter.state) match = false;
-        if (netFilter.remoteAddressContains &&
-            !conn.remoteAddress.contains(*netFilter.remoteAddressContains)) match = false;
-        if (netFilter.remoteAddressRegex &&
-            !std::regex_search(conn.remoteAddress, *netFilter.remoteAddressRegex)) match = false;
-        if (match) return true;
-    }
-    return false;
+    return std::ranges::any_of(conns, [&netFilter](const NetworkConnection& conn) {
+        if (netFilter.localPort && conn.localPort != *netFilter.localPort) return false;
+        if (netFilter.remotePort && conn.remotePort != *netFilter.remotePort) return false;
+        if (netFilter.protocol && conn.protocol != *netFilter.protocol) return false;
+        if (netFilter.state && conn.state != *netFilter.state) return false;
+        return applyStringFilter(netFilter.remoteAddressContains, netFilter.remoteAddressRegex,
+                                 conn.remoteAddress);
+    });
 }
 
 } // namespace Internal
