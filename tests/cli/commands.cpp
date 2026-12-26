@@ -1131,6 +1131,19 @@ protected:
     }
 };
 
+TEST_F(TerminalTextTest, OnlyTerminalFormatsEscapeDirectionControls) {
+    mockProc.buildProcess(parentPid).withName("x\u202ey").create();
+    args.selectedColumns.clear();
+    for (const auto* format : {"table", "vertical", "tree", "csv", "json"}) {
+        SCOPED_TRACE(format);
+        args.outputFormat = format;
+        out.str("");
+        expectSuccess();
+        const bool raw = args.outputFormat == "csv" || args.outputFormat == "json";
+        EXPECT_EQ(out.str().contains("\u202e"), raw) << out.str();
+    }
+}
+
 TEST_F(TerminalTextTest, ListTableEscapesProcessTextAndPreservesWideNumbers) {
     constexpr int evilPid = 300;
     constexpr int exactVmPid = 301;
@@ -1279,6 +1292,24 @@ TEST_F(TerminalTextTest, ShowEscapesAllSectionsAndSeparatesMemoryMapColumns) {
     EXPECT_NE(output.find("ffffffffffffffff-ffffffffffffffff rw-p"), std::string::npos) << output;
 }
 
+TEST_F(TerminalTextTest, TopByMemoryKeepsEqualSizesInPidOrder) {
+    constexpr int processCount = 40;
+    for (int pid = 1; pid <= processCount; ++pid) {
+        mockProc.buildProcess(pid).withStatusField("VmRSS", "400 kB").create();
+    }
+    args.command = "top";
+    args.topByMem = true;
+    args.topCount = processCount;
+    expectSuccess();
+
+    const std::string output = out.str();
+    std::size_t pos = 0;
+    for (int pid = 1; pid <= processCount; ++pid) {
+        pos = output.find("\n" + std::to_string(pid) + " ", pos);
+        ASSERT_NE(pos, std::string::npos) << output;
+    }
+}
+
 TEST_F(TerminalTextTest, TopSystemAndSummaryEscapeControlBytes) {
     constexpr int oddPid = 500;
     constexpr int topLimit = 5;
@@ -1286,28 +1317,30 @@ TEST_F(TerminalTextTest, TopSystemAndSummaryEscapeControlBytes) {
     constexpr unsigned long long txBytes = 20;
     MockProc::ProcStatData oddStat;
     oddStat.pid = oddPid;
-    oddStat.comm = "top\x1b[31m\napp";
+    oddStat.comm = "top\x1b[31m\napp\u2066";
     oddStat.state = '\x1b';
     mockProc.createStat(oddPid, oddStat);
     mockProc.createStatus(oddPid, {{"VmRSS", "500 kB"}, {"VmSize", "5000 kB"}});
 
+    populateSystemTree();
     args.command = "top";
-    args.topByMem = true;
     args.topCount = topLimit;
-    expectSuccess();
-    expectNoRawControlBytes(out.str());
-    EXPECT_NE(out.str().find("top\\x1b[31m\\napp"), std::string::npos) << out.str();
+    for (bool byMem : {true, false}) {
+        args.topByMem = byMem;
+        expectSuccess();
+        expectNoRawControlBytes(out.str());
+        EXPECT_NE(out.str().find("top\\x1b[31m\\napp"), std::string::npos) << out.str();
+        EXPECT_NE(out.str().find("\\xe2\\x81\\xa6"), std::string::npos) << out.str();
+        out.str("");
+    }
 
-    out.str("");
     args.command = "summary";
-    args.topByMem = false;
     expectSuccess();
     expectNoRawControlBytes(out.str());
     EXPECT_NE(out.str().find("\\x1b"), std::string::npos) << out.str();
 
     // System report escapes mount points, device names, interface names, and hostname.
     out.str("");
-    populateSystemTree();
     mockProc.createFileAt("sys/kernel/hostname", "host\x1b[31mname\n");
     mockProc.createDirectoryAt("mnt_a\nb");
     const std::string encodedMount = mockProc.getPath() + "/mnt_a\\012b";

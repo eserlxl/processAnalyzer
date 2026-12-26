@@ -186,8 +186,6 @@ std::string jsonEscape(std::string_view value) {
 std::string escapeForTerminal(std::string_view value) {
     constexpr unsigned char firstPrintableChar = 0x20U;
     constexpr unsigned char delChar = 0x7FU;
-    constexpr unsigned char c1Utf8Lead = 0xC2U;
-    constexpr unsigned char lastC1Utf8Second = 0x9FU;
 
     std::string out;
     out.reserve(value.size());
@@ -195,20 +193,17 @@ std::string escapeForTerminal(std::string_view value) {
         const char ch = value.front();
         const unsigned int byte = static_cast<unsigned char>(ch);
         if (byte >= firstNonAsciiByte) {
-            const auto length = validUtf8SequenceLength(value);
-            // Reject U+0080..U+009F (UTF-8 C1 controls) alongside invalid UTF-8
-            // so terminals cannot interpret them as 8-bit control sequences.
-            const bool isUtf8C1 = (length == 2 && byte == c1Utf8Lead &&
-                                   static_cast<unsigned char>(value[1]) <= lastC1Utf8Second);
-            if (length == 0 || isUtf8C1) {
-                out += "\\x";
-                appendHexByte(out, byte);
-                value.remove_prefix(1);
-            } else {
-                out += value.substr(0, length);
-                value.remove_prefix(length);
+            const auto character = value.substr(0, validUtf8SequenceLength(value));
+            // UTF-8 preserves code point order, so we can check C1 and direction controls directly.
+            const bool isControl = (character >= "\u0080" && character <= "\u009f") ||
+                character == "\u061c" || character == "\u200e" || character == "\u200f" ||
+                (character >= "\u202a" && character <= "\u202e") ||
+                (character >= "\u2066" && character <= "\u2069");
+            if (!character.empty() && !isControl) {
+                out += character;
+                value.remove_prefix(character.size());
+                continue;
             }
-            continue;
         }
         value.remove_prefix(1);
         switch (ch) {
@@ -216,7 +211,7 @@ std::string escapeForTerminal(std::string_view value) {
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
             default:
-                if (byte < firstPrintableChar || byte == delChar) {
+                if (byte < firstPrintableChar || byte >= delChar) {
                     out += "\\x";
                     appendHexByte(out, byte);
                 } else {

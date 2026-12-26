@@ -144,7 +144,8 @@ By default, `top` ranks processes by their share of the whole machine's CPU
 capacity. One fully busy CPU on a four-CPU machine accounts for 25%.
 For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
 scans and measures the time between reads for each process. It skips processes
-that exit or whose PID is reused during the scan.
+that exit or whose PID is reused during the scan. In all three rankings,
+ties stay in ascending PID order.
 
 **Syntax:**
 ```bash
@@ -299,6 +300,7 @@ Apply these options with `list`, `name`, or `user` to order the results.
 ### Sort Field Reference
 
 Use these values with `--sort-by`. Processes with equal values stay in ascending PID order.
+When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come last in both ascending and descending order.
 
 | Field | Sorts by |
 | :--- | :--- |
@@ -351,7 +353,8 @@ I/O counters.
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
 arguments, and paths as `\n`, `\t`, `\r`, or `\xNN`, so a process cannot send
-control codes to the terminal or split a row. `--field` and CSV print the raw
+control codes to the terminal or split a row. Each byte of a Unicode text
+direction control appears as `\xNN`. `--field` and CSV print the raw
 bytes. JSON and NDJSON preserve valid UTF-8 and replace each invalid byte in
 text with U+FFFD. A one-column CSV writes an empty value as `""`, so the row
 can be read as one field. At command completion, an output write failure

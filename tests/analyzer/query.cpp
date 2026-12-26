@@ -8,11 +8,13 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <regex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -747,6 +749,38 @@ TEST_F(QuerySortByStatTest, SortByIoWriteBytesAscending) {
     ASSERT_EQ(pids.size(), 2U);
     EXPECT_EQ(pids[0], kLowPid);
     EXPECT_EQ(pids[1], kHighPid);
+}
+
+using SortUnknownLastTest = QuerySortByStatTest;
+
+TEST_F(SortUnknownLastTest, UnknownIoAndOwnersFollowKnownValuesInBothOrders) {
+    constexpr int unknownPid = kLowPid - 1;
+    constexpr int rootPid = kHighPid + 1;
+    mockProc->buildProcess(unknownPid).create();
+    mockProc->buildProcess(rootPid).withStatusField("Uid", "0 0 0 0").create();
+    mockProc->createStatus(kHighPid, {{"Uid", "1 1 1 1"}});
+    mockProc->createIo(kLowPid, {});
+
+    for (const auto& [field, zeroPid, otherUnknown] : {
+             std::tuple{ProcessSortField::ioReadBytes, kLowPid, rootPid},
+             std::tuple{ProcessSortField::ioWriteBytes, kLowPid, rootPid},
+             std::tuple{ProcessSortField::uid, rootPid, kLowPid},
+             std::tuple{ProcessSortField::user, rootPid, kLowPid},
+         }) {
+        SCOPED_TRACE(testing::PrintToString(field));
+        EXPECT_EQ(sortedPids(field, SortOrder::asc), (std::vector<pid_t>{zeroPid, kHighPid, unknownPid, otherUnknown}));
+        EXPECT_EQ(sortedPids(field, SortOrder::desc), (std::vector<pid_t>{kHighPid, zeroPid, unknownPid, otherUnknown}));
+    }
+}
+
+TEST_F(SortUnknownLastTest, CpuTimeCanExceedSignedTickRange) {
+    MockProc::ProcStatData stat;
+    stat.utime = std::numeric_limits<long long>::max();
+    mockProc->buildProcess(kHighPid).withStat(stat).create();
+    stat.stime = 1;
+    mockProc->buildProcess(kLowPid).withStat(stat).create();
+
+    EXPECT_EQ(sortedPids(ProcessSortField::cpuTime), (std::vector<pid_t>{kHighPid, kLowPid}));
 }
 
 // ── Item 5: Sort by state and ppid ─────────────────────────────────────────

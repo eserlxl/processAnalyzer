@@ -108,6 +108,8 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 `ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.
 
+In both sort orders, unknown owners come last for `uid` and `user`, and unknown I/O counters come last for `ioReadBytes` and `ioWriteBytes`.
+
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
 With `networkConnectionFilter`, both methods read the socket tables once per network namespace for that query. If the `/proc/<pid>/ns/net` link cannot be read, the tables are kept separately for that PID. Processes whose connections cannot be read are skipped.

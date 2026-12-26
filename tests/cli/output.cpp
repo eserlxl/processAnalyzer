@@ -6,12 +6,14 @@
 #include "cli/args.h"
 #include "analyzer/process_model.h"
 
+#include <array>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 #include <span>
 #include <optional>
+#include <utility>
 
 namespace {
 constexpr pid_t kPid = 1234;
@@ -507,6 +509,25 @@ TEST(OutputTest, EscapeForTerminalEscapesControlsC1AndInvalidUtf8) {
     EXPECT_EQ(escapeForTerminal("\xC2\xA0" "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"),
               "\xC2\xA0" "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");
     EXPECT_EQ(escapeForTerminal("a\xFF\xE2\x82!\xC2\xA2"), "a\\xff\\xe2\\x82!\xC2\xA2");
+
+    constexpr std::array cases{
+        std::pair{"\u061c", R"(\xd8\x9c)"},
+        std::pair{"\u200e", R"(\xe2\x80\x8e)"},
+        std::pair{"\u200f", R"(\xe2\x80\x8f)"},
+        std::pair{"\u202a", R"(\xe2\x80\xaa)"},
+        std::pair{"\u202b", R"(\xe2\x80\xab)"},
+        std::pair{"\u202c", R"(\xe2\x80\xac)"},
+        std::pair{"\u202d", R"(\xe2\x80\xad)"},
+        std::pair{"\u202e", R"(\xe2\x80\xae)"},
+        std::pair{"\u2066", R"(\xe2\x81\xa6)"},
+        std::pair{"\u2067", R"(\xe2\x81\xa7)"},
+        std::pair{"\u2068", R"(\xe2\x81\xa8)"},
+        std::pair{"\u2069", R"(\xe2\x81\xa9)"},
+        std::pair{"👩\u200d💻", "👩\u200d💻"},
+    };
+    for (const auto& [text, expected] : cases) {
+        EXPECT_EQ(escapeForTerminal(text), expected);
+    }
 }
 
 TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {

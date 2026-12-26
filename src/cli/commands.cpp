@@ -591,9 +591,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     return !Internal::passesStaticFilters(filter, p);
                 });
             }
-            std::ranges::sort(procs, [](const ProcessInfo& a, const ProcessInfo& b) {
-                return a.residentMemory > b.residentMemory;
-            });
+            std::ranges::stable_sort(procs, std::ranges::greater{}, &ProcessInfo::residentMemory);
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
                 std::ostringstream out;

@@ -54,7 +54,9 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
             case ProcessSortField::rss:             return a.residentMemory < b.residentMemory;
             case ProcessSortField::vmsize:          return a.virtualMemory < b.virtualMemory;
             case ProcessSortField::startTime:       return a.startTimeTicks < b.startTimeTicks;
-            case ProcessSortField::cpuTime:         return (a.cpuUserTimeTicks + a.cpuKernelTimeTicks) < (b.cpuUserTimeTicks + b.cpuKernelTimeTicks);
+            case ProcessSortField::cpuTime:
+                return static_cast<unsigned long long>(a.cpuUserTimeTicks) + a.cpuKernelTimeTicks
+                     < static_cast<unsigned long long>(b.cpuUserTimeTicks) + b.cpuKernelTimeTicks;
             case ProcessSortField::name:            return a.name < b.name;
             case ProcessSortField::executablePath:  return a.executablePath < b.executablePath;
             case ProcessSortField::cmdline:         return a.cmdline < b.cmdline;
@@ -77,6 +79,11 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
             return (sortOrder == SortOrder::asc) ? compareLess(a, b) : compareLess(b, a);
         }
     );
+    if (sortBy == ProcessSortField::ioReadBytes || sortBy == ProcessSortField::ioWriteBytes) {
+        std::ranges::stable_partition(filteredProcesses, &ProcessInfo::ioAvailable);
+    } else if (sortBy == ProcessSortField::uid || sortBy == ProcessSortField::user) {
+        std::ranges::stable_partition(filteredProcesses, &ProcessInfo::uidKnown);
+    }
 
     return filteredProcesses;
 }
