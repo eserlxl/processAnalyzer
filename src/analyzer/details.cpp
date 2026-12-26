@@ -14,7 +14,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <linux/magic.h>
 #include <ranges>
+#include <sys/vfs.h>
 #include <type_traits>
 #include <unistd.h>
 #include <algorithm>
@@ -106,12 +108,7 @@ bool isGone(const std::error_code& error) {
 // The entry in the fd folder leads to the open file itself, also when that was
 // deleted or renamed. The text of the link may name another file by now.
 OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& ec) {
-    auto status = std::filesystem::status(entry, ec);
-    if (status.type() == std::filesystem::file_type::not_found) {
-        // A dangling link in a saved proc tree still has an fd entry. A closed descriptor has none.
-        status = std::filesystem::symlink_status(entry, ec);
-    }
-    switch (status.type()) {
+    switch (std::filesystem::status(entry, ec).type()) {
         case std::filesystem::file_type::regular:
             return OpenFileType::file;
         case std::filesystem::file_type::character:
@@ -267,6 +264,10 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
     }
     if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
 
+    // In a saved proc tree a link can dangle. Below the real /proc it leads to its file until the descriptor is closed.
+    struct statfs filesystem {};
+    const bool live = ::statfs(folder.c_str(), &filesystem) == 0 && filesystem.f_type == PROC_SUPER_MAGIC;
+
     std::vector<OpenFileDescriptorInfo> openFiles;
     openFiles.reserve(fds.size());
     for (int fd : fds) {
@@ -274,6 +275,7 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
         OpenFileDescriptorInfo fdInfo;
         fdInfo.fd = fd;
         fdInfo.path = std::filesystem::read_symlink(entry, ec).string();
+        if (isGone(ec)) continue;
         if (ec) {
             fdInfo.path = "[unknown]";
         } else if (fdInfo.path.starts_with("socket:[")) {
@@ -284,8 +286,8 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
             fdInfo.type = OpenFileType::anonInode;
         } else {
             fdInfo.type = openFileType(entry, ec);
+            if (live && isGone(ec)) continue;
         }
-        if (isGone(ec)) continue;
         openFiles.push_back(std::move(fdInfo));
     }
     return openFiles;

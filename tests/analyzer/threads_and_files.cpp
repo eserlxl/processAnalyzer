@@ -301,6 +301,7 @@ TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
         const auto result = analyzer.getProcessOpenFileDetails(::getpid());
         ASSERT_TRUE(result.has_value());
         for (const auto& file : *result) {
+            ASSERT_NE(file.path, "[unknown]") << "call " << i;
             // Closed between the read of its link and the look at the file, it had the type of nothing.
             if (file.path == "/dev/null") {
                 ASSERT_EQ(file.type, OpenFileType::device) << "call " << i;
