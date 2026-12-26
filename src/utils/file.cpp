@@ -3,6 +3,7 @@
 
 #include "utils/file.h"
 #include "utils/path.h"
+#include "utils/scoped_fd.h"
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -35,27 +36,8 @@ constexpr size_t readChunkSize = 8192;
   }
 }
 
-class ScopedFd {
-public:
-  explicit ScopedFd(int fd) noexcept : fd(fd) {}
-  ~ScopedFd() {
-    if (fd >= 0) {
-      ::close(fd);
-    }
-  }
-  ScopedFd(const ScopedFd&) = delete;
-  ScopedFd& operator=(const ScopedFd&) = delete;
-  ScopedFd(ScopedFd&&) = delete;
-  ScopedFd& operator=(ScopedFd&&) = delete;
-
-  [[nodiscard]] int get() const noexcept { return fd; }
-
-private:
-  int fd;
-};
-
 template <typename Container>
-Result<Container> readFromPath(const ::std::filesystem::path& path) {
+Result<Container> readFromPath(int directoryFd, const ::std::filesystem::path& path) {
   if (hasEmbeddedNul(path)) {
     return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
@@ -63,7 +45,7 @@ Result<Container> readFromPath(const ::std::filesystem::path& path) {
   int rawFd = -1;
   do {
     errno = 0;
-    rawFd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    rawFd = ::openat(directoryFd, path.c_str(), O_RDONLY | O_CLOEXEC);
   } while (rawFd == -1 && errno == EINTR);
   if (rawFd == -1) {
     const int err = errno;
@@ -153,11 +135,15 @@ Result<void> writeToPath(const ::std::filesystem::path& path, const void* data,
 
 Result<::std::vector<::std::byte>>
 readBinaryFile(const ::std::filesystem::path& path) {
-  return readFromPath<::std::vector<::std::byte>>(path);
+  return readFromPath<::std::vector<::std::byte>>(AT_FDCWD, path);
 }
 
 Result<::std::string> readTextFile(const ::std::filesystem::path& path) {
-  return readFromPath<::std::string>(path);
+  return readTextFileAt(AT_FDCWD, path);
+}
+
+Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::path& name) {
+  return readFromPath<::std::string>(directoryFd, name);
 }
 
 Result<void> writeTextFile(const ::std::filesystem::path& path,

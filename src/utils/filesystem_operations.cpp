@@ -3,6 +3,7 @@
 
 #include "utils/filesystem_operations.h"
 #include "utils/path.h"
+#include "utils/scoped_fd.h"
 
 #include <array>
 #include <cerrno>
@@ -56,37 +57,6 @@ std::string generateRandomString(size_t length) {
 constexpr mode_t stagedFileMode = 0600;
 // The copy can belong to another user, so set-user-ID and set-group-ID are dropped.
 constexpr mode_t preservedModeMask = 0777;
-
-class ScopedFd {
-public:
-  explicit ScopedFd(int fd) noexcept : fd(fd) {}
-  ~ScopedFd() {
-    if (fd >= 0) {
-      ::close(fd);
-    }
-  }
-  ScopedFd(const ScopedFd&) = delete;
-  ScopedFd& operator=(const ScopedFd&) = delete;
-  ScopedFd(ScopedFd&&) = delete;
-  ScopedFd& operator=(ScopedFd&&) = delete;
-
-  [[nodiscard]] int get() const noexcept { return fd; }
-
-  int close() noexcept {
-    if (fd < 0) {
-      return 0;
-    }
-    const int currentFd = fd;
-    fd = -1;
-    if (::close(currentFd) != 0) {
-      return errno;
-    }
-    return 0;
-  }
-
-private:
-  int fd;
-};
 
 class StagedPathGuard {
 public:
@@ -212,8 +182,8 @@ stageRegularFile(const std::filesystem::path& source,
     return std::unexpected(std::error_code(errno, std::generic_category()));
   }
 
-  if (const int closeErr = dstFd.close(); closeErr != 0) {
-    return std::unexpected(std::error_code(closeErr, std::generic_category()));
+  if (dstFd.close() != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
   }
 
   guard.release();

@@ -9,6 +9,7 @@
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
 #include "analyzer/internal/filter_helpers.h"
+#include "analyzer/internal/helpers.h"
 #include "utils/types.h"
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
@@ -30,11 +31,12 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     if (!pidsResult) {
         return {std::unexpected(pidsResult.error())};
     }
+    auto context = makeProcessRecordContext();
 
     std::vector<ProcessInfo> filteredProcesses;
 
     for (int pid : pidsResult.value()) {
-        auto detailsResult = getProcessDetails(pid);
+        auto detailsResult = readProcessDetails(pid, context);
         if (!detailsResult) continue;
         const ProcessInfo& pInfo = detailsResult.value();
 

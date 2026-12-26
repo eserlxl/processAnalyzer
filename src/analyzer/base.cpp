@@ -71,11 +71,12 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int p
     if (!pidsResult) {
         return std::unexpected(pidsResult.error());
     }
+    auto context = makeProcessRecordContext();
 
     for (int currentPid : pidsResult.value()) {
         if (currentPid == pid) continue; // A process is not its own child
         
-        auto processDetailsResult = getProcessDetails(currentPid);
+        auto processDetailsResult = readProcessDetails(currentPid, context);
         if (processDetailsResult) {
             if (processDetailsResult->ppid == pid) {
                 children.push_back(processDetailsResult.value());
@@ -126,9 +127,10 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::snapshot() const {
     if (!pidsResult) {
         return std::unexpected(pidsResult.error());
     }
+    auto context = makeProcessRecordContext();
 
     for (int pid : pidsResult.value()) {
-        auto detailsResult = getProcessDetails(pid);
+        auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult) {
             processList.push_back(detailsResult.value());
         }
@@ -137,10 +139,12 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::snapshot() const {
     return processList;
 }
 
-// Implement streamProcesses using streamPids and getProcessDetails
 std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {
-    for (int pid : streamPids()) {
-        auto detailsResult = getProcessDetails(pid);
+    auto pids = getPids();
+    if (!pids) co_return;
+    auto context = makeProcessRecordContext();
+    for (int pid : *pids) {
+        auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult) {
             co_yield detailsResult.value();
         }
@@ -172,8 +176,11 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     }
 
     // Filter-only path: stream lazily without buffering all processes.
-    for (int pid : streamPids()) {
-        auto detailsResult = getProcessDetails(pid);
+    auto pids = getPids();
+    if (!pids) co_return;
+    auto context = makeProcessRecordContext();
+    for (int pid : *pids) {
+        auto detailsResult = readProcessDetails(pid, context);
         if (!detailsResult) continue;
         const ProcessInfo& pInfo = detailsResult.value();
 

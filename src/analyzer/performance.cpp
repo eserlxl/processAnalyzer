@@ -155,11 +155,12 @@ utils::Result<std::vector<ProcessCpuUsage>> ProcessAnalyzer::getAllProcessesCpuU
     if (!pids) return std::unexpected(pids.error());
     auto sys1 = getSystemCpuStats();
     if (!sys1) return std::unexpected(sys1.error());
+    auto context = makeProcessRecordContext();
 
     std::vector<std::pair<int, long long>> snap1;
     snap1.reserve(pids->size());
     for (int pid : *pids) {
-        auto proc = getProcessDetails(pid);
+        auto proc = readProcessDetails(pid, context);
         if (proc) snap1.emplace_back(pid, proc->cpuUserTimeTicks + proc->cpuKernelTimeTicks);
     }
 
@@ -174,7 +175,7 @@ utils::Result<std::vector<ProcessCpuUsage>> ProcessAnalyzer::getAllProcessesCpuU
 
     std::vector<ProcessCpuUsage> result;
     for (const auto& [pid, ticks1] : snap1) {
-        auto proc2 = getProcessDetails(pid);
+        auto proc2 = readProcessDetails(pid, context);
         if (!proc2) continue;
         const auto ticks2 = proc2->cpuUserTimeTicks + proc2->cpuKernelTimeTicks;
         double pct = 0.0;
@@ -210,11 +211,12 @@ utils::Result<ProcessDiskIoUsage> ProcessAnalyzer::getProcessDiskIoUsage(int pid
 utils::Result<std::vector<ProcessDiskIoUsage>> ProcessAnalyzer::getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const {
     auto pids = getPids();
     if (!pids) return std::unexpected(pids.error());
+    auto context = makeProcessRecordContext();
 
     std::vector<std::pair<int, std::pair<long long, long long>>> snap1;
     snap1.reserve(pids->size());
     for (int pid : *pids) {
-        auto proc = getProcessDetails(pid);
+        auto proc = readProcessDetails(pid, context);
         if (proc) snap1.emplace_back(pid, std::make_pair(proc->ioReadBytes, proc->ioWriteBytes));
     }
 
@@ -223,7 +225,7 @@ utils::Result<std::vector<ProcessDiskIoUsage>> ProcessAnalyzer::getAllProcessesD
     const double durationSec = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
     std::vector<ProcessDiskIoUsage> result;
     for (const auto& [pid, io1] : snap1) {
-        auto proc2 = getProcessDetails(pid);
+        auto proc2 = readProcessDetails(pid, context);
         if (!proc2) continue;
         const auto readDelta  = proc2->ioReadBytes  - io1.first;
         const auto writeDelta = proc2->ioWriteBytes - io1.second;

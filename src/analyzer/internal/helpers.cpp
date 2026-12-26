@@ -2,15 +2,66 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/internal/helpers.h"
+#include "utils/file.h"
+#include "utils/path.h"
 #include "utils/string.h"
 #include <algorithm>
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <fcntl.h>
 #include <filesystem>
+#include <pwd.h>
 #include <string>
+#include <unistd.h>
 #include <utility>
 
 namespace fs = std::filesystem;
 
 namespace Internal {
+
+utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath, pid_t pid) {
+    const auto path = procPath / std::to_string(pid);
+    if (utils::hasEmbeddedNul(path)) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+    int fd;
+    do {
+        fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        const std::error_code ec(errno, std::generic_category());
+        constexpr auto missing = utils::UtilsError::analyzerProcessNotFound;
+        if (ec == std::errc::no_such_process) return std::unexpected(utils::make_error_code(missing));
+        return std::unexpected(directoryError(ec, missing));
+    }
+    return utils::Result<ProcessDirectory>{std::in_place, fd};
+}
+
+utils::Result<std::string> ProcessDirectory::readFile(const char* name) const {
+    return utils::readTextFileAt(fd.get(), name);
+}
+
+utils::Result<std::string> ProcessDirectory::readLink(const char* name) const {
+    std::array<char, PATH_MAX> target;
+    const auto size = ::readlinkat(fd.get(), name, target.data(), target.size());
+    if (size < 0) return std::unexpected(std::error_code(errno, std::generic_category()));
+    return std::string(target.data(), static_cast<size_t>(size));
+}
+
+std::string ProcessRecordContext::userName(uid_t uid) {
+    if (auto it = userNames.find(uid); it != userNames.end()) return it->second;
+
+    constexpr size_t initialBufferSize = 1024;
+    std::vector<char> buffer(initialBufferSize);
+    struct passwd entry{};
+    struct passwd* account = nullptr;
+    while (::getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &account) == ERANGE) {
+        buffer.resize(buffer.size() * 2);
+    }
+    // An unknown user ID is remembered too, so one scan asks for it only once.
+    return userNames.try_emplace(uid, account != nullptr ? account->pw_name : std::to_string(uid)).first->second;
+}
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError) {
     if (ec == std::errc::no_such_file_or_directory) {

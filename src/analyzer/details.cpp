@@ -13,10 +13,8 @@
 #include <string>
 #include <vector>
 #include <filesystem>
-#include <unistd.h>     // For readlink, getuid
-#include <pwd.h>        // For getpwuid
+#include <unistd.h>
 #include <algorithm>
-#include <chrono>       // For std::chrono
 #include <utility>
 
 namespace {
@@ -26,14 +24,6 @@ constexpr int parseIntegerBase = 10;
 // Fields to skip after state (field 3) to reach utime (field 14):
 // ppid, pgrp, session, tty_nr, tpgid, flags, minflt, cminflt, majflt, cmajflt
 constexpr int threadStatSkipFields = 10;
-
-// Helper to get username from UID
-std::string getUserName(uid_t uid) {
-    if (struct passwd *pw = getpwuid(uid)) {
-        return pw->pw_name;
-    }
-    return std::to_string(uid); // Fallback to UID string if name not found
-}
 
 // Helper to parse /proc/[pid]/stat
 // See man proc(5) for format details
@@ -102,16 +92,12 @@ utils::Result<ProcessInfo> parseStatFile(pid_t pid, std::string_view statContent
     info.virtualMemory = static_cast<long long>(vsizeUl) / kilobyteSize; // Convert bytes to KB
     info.residentMemory = rssL * (sysconf(_SC_PAGESIZE) / kilobyteSize); // Convert pages to KB
 
-    // startTimeUnix and elapsedTime will be calculated later in getProcessDetails,
-    // as they need system boot time.
-
     return info;
 }
 
-
 // Helper to parse /proc/[pid]/status
 // Provides uid and some memory info more clearly
-utils::Result<void> parseStatusFile(ProcessInfo& info, std::string_view statusContent) {
+void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal::ProcessRecordContext& context) {
     std::istringstream iss{std::string(statusContent)};
     std::string line;
     while (std::getline(iss, line)) {
@@ -125,7 +111,7 @@ utils::Result<void> parseStatusFile(ProcessInfo& info, std::string_view statusCo
             lineStream >> label >> ruid >> euid >> suid >> fsuid;
             if (!lineStream.fail()) {
                 info.uid = ruid;
-                info.username = getUserName(ruid);
+                info.username = context.userName(ruid);
             }
         } else if (line.starts_with("VmSize:")) {
             std::istringstream lineStream(line);
@@ -156,13 +142,10 @@ utils::Result<void> parseStatusFile(ProcessInfo& info, std::string_view statusCo
         }
         // Add more parsing for other fields as needed, e.g., Cpus_allowed_list, Mems_allowed_list, etc.
     }
-    return {};
 }
 
-
-
 // Helper to parse /proc/[pid]/io
-utils::Result<void> parseIoFile(ProcessInfo& info, std::string_view ioContent) {
+void parseIoFile(ProcessInfo& info, std::string_view ioContent) {
     std::istringstream iss{std::string(ioContent)};
     std::string line;
     while (std::getline(iss, line)) {
@@ -180,112 +163,70 @@ utils::Result<void> parseIoFile(ProcessInfo& info, std::string_view ioContent) {
             if (!lineStream.fail()) info.ioWriteBytes = value;
         }
     }
-    return {};
-}
-
-// Helper to parse /proc/[pid]/cmdline
-utils::Result<std::string> parseCmdlineFile(std::string_view cmdlineContent) {
-    // cmdline content is null-separated arguments
-    std::string cmdline{cmdlineContent};
-    std::ranges::replace(cmdline, '\0', ' ');
-    if (!cmdline.empty() && cmdline.back() == ' ') {
-        cmdline.pop_back(); // Remove trailing space
-    }
-    return cmdline;
 }
 
 } // anonymous namespace
 
-// Implementation of ProcessAnalyzer::getProcessDetails
 utils::Result<ProcessInfo> ProcessAnalyzer::getProcessDetails(int pid) const {
-    auto check = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!check) return std::unexpected(check.error());
+    auto context = makeProcessRecordContext();
+    return readProcessDetails(pid, context);
+}
 
-    std::filesystem::path pidPath = procPath / std::to_string(pid);
-    ProcessInfo info;
-    info.pid = pid;
+utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal::ProcessRecordContext& context) const {
+    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
 
-    // Read /proc/[pid]/stat
-    auto statContent = utils::readTextFile((pidPath / "stat").string());
-    if (!statContent) return std::unexpected(statContent.error());
-    
-    auto statResult = parseStatFile(pid, *statContent);
-    if (!statResult) return std::unexpected(statResult.error());
-    info = statResult.value(); // Assign parsed info
+    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    auto stat = directory->readFile("stat");
+    if (!stat) {
+        return std::unexpected(stat.error() == std::errc::no_such_process ? notFound : stat.error());
+    }
+    auto parsed = parseStatFile(pid, *stat);
+    if (!parsed) return std::unexpected(parsed.error());
+    ProcessInfo& info = *parsed;
 
-    // Read /proc/[pid]/status for Uid, more accurate memory and threads
-    auto statusContent = utils::readTextFile((pidPath / "status").string());
-    if (statusContent) { // status file might not always be readable, so proceed if available
-        auto statusResult = parseStatusFile(info, *statusContent);
-        if (!statusResult) {
-            // Log parsing error but try to continue with stat info
-            // For now, we will just return the error.
-            return std::unexpected(statusResult.error());
+    if (auto status = directory->readFile("status"); status) {
+        parseStatusFile(info, *status, context);
+    } else if (status.error() == std::errc::no_such_process) {
+        return std::unexpected(notFound);
+    }
+
+    if (auto cmdline = directory->readFile("cmdline"); cmdline) {
+        if (!cmdline->empty() && cmdline->back() == '\0') cmdline->pop_back();
+        std::ranges::replace(*cmdline, '\0', ' ');
+        info.cmdline = std::move(*cmdline);
+    } else if (cmdline.error() == std::errc::no_such_process) {
+        return std::unexpected(notFound);
+    }
+
+    if (auto exe = directory->readLink("exe"); exe) {
+        info.executablePath = std::move(*exe);
+    } else if (exe.error() == std::errc::no_such_process) {
+        return std::unexpected(notFound);
+    }
+
+    if (auto cwd = directory->readLink("cwd"); cwd) {
+        info.currentWorkingDirectory = std::move(*cwd);
+    } else if (cwd.error() == std::errc::no_such_process) {
+        return std::unexpected(notFound);
+    }
+
+    if (auto io = directory->readFile("io"); io) {
+        parseIoFile(info, *io);
+    } else if (io.error() == std::errc::no_such_process) {
+        return std::unexpected(notFound);
+    }
+
+    if (context.bootTimeUnix && context.clockTicksPerSecond > 0) {
+        info.startTimeUnix = *context.bootTimeUnix + (info.startTimeTicks / context.clockTicksPerSecond);
+        if (info.startTimeUnix > 0) {
+            // A process may start just after the time captured for the scan.
+            const auto elapsed = std::max(0LL, context.currentTimeUnix - info.startTimeUnix);
+            info.elapsedTime = utils::formatElapsedTime(elapsed).value_or("N/A");
         }
     }
 
-    // Read /proc/[pid]/cmdline
-    auto cmdlineContent = utils::readTextFile((pidPath / "cmdline").string());
-    if (cmdlineContent) {
-        auto cmdlineResult = parseCmdlineFile(*cmdlineContent);
-        if (!cmdlineResult) return std::unexpected(cmdlineResult.error());
-        info.cmdline = cmdlineResult.value();
-    }
-
-    // Read /proc/[pid]/exe (symlink)
-    std::error_code ec;
-    auto exePath = std::filesystem::read_symlink(pidPath / "exe", ec);
-    if (!ec) {
-        info.executablePath = exePath.string();
-    } else {
-        // If executable path can't be read, it's not critical.
-        // It's possible for some processes (e.g., kernel threads, or after execve)
-        info.executablePath = "";
-    }
-
-    // Read /proc/[pid]/cwd (symlink)
-    auto cwdPath = std::filesystem::read_symlink(pidPath / "cwd", ec);
-    if (!ec) {
-        info.currentWorkingDirectory = cwdPath.string();
-    } else {
-        info.currentWorkingDirectory = "";
-    }
-
-    // Read /proc/[pid]/io
-    auto ioContent = utils::readTextFile((pidPath / "io").string());
-    if (ioContent) {
-        auto ioResult = parseIoFile(info, *ioContent);
-        if (!ioResult) return std::unexpected(ioResult.error());
-    }
-
-    // Calculate start time in Unix epoch
-    auto bootTimeResult = getSystemBootTimeUnix();
-    if (bootTimeResult) {
-        long long systemBootTime = bootTimeResult.value();
-        auto clockTicksResult = getSystemClockTicksPerSecond();
-        if (clockTicksResult) {
-            long systemClockTicksPerSecond = clockTicksResult.value();
-            if (systemClockTicksPerSecond > 0) {
-                // startTimeTicks is in USER_HZ (clock ticks) since system boot.
-                // Convert to seconds since boot, then add system boot time.
-                info.startTimeUnix = systemBootTime + (info.startTimeTicks / systemClockTicksPerSecond);
-                
-                // Calculate elapsed time (uptime)
-                auto currentTime = std::chrono::system_clock::now();
-                auto durationSinceEpoch = currentTime.time_since_epoch();
-                long long currentUnixTime = std::chrono::duration_cast<std::chrono::seconds>(durationSinceEpoch).count();
-
-                if (info.startTimeUnix > 0 && currentUnixTime >= info.startTimeUnix) {
-                    long long uptimeSeconds = currentUnixTime - info.startTimeUnix;
-                    info.elapsedTime = utils::formatElapsedTime(uptimeSeconds).value_or("N/A");
-                }
-            }
-        }
-    }
-    // CPU usage and Memory percentage are usually calculated externally or require system-wide totals
-    // For now, leave as default 0.0F.
-
-    return info;
+    return parsed;
 }
 
 // Implementation of ProcessAnalyzer::getProcessThreads

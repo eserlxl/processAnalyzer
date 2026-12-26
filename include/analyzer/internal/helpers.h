@@ -3,14 +3,38 @@
 
 #pragma once
 
+#include "utils/scoped_fd.h"
 #include "utils/types.h"
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <sys/types.h>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace Internal {
+
+class ProcessDirectory {
+public:
+    explicit ProcessDirectory(int fd) noexcept : fd(fd) {}
+
+    static utils::Result<ProcessDirectory> open(const std::filesystem::path& procPath, pid_t pid);
+    [[nodiscard]] utils::Result<std::string> readFile(const char* name) const;
+    [[nodiscard]] utils::Result<std::string> readLink(const char* name) const;
+
+private:
+    utils::ScopedFd fd;
+};
+
+struct ProcessRecordContext {
+    std::optional<long long> bootTimeUnix;
+    long clockTicksPerSecond;
+    long long currentTimeUnix;
+    std::unordered_map<uid_t, std::string> userNames;
+
+    std::string userName(uid_t uid);
+};
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(

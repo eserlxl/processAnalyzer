@@ -87,6 +87,7 @@ These functions provide a comprehensive interface for interacting with the file 
 File I/O functions reject paths containing embedded NUL bytes with `UtilsError::invalidArgument`. Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permission failures (`EACCES`, `EPERM`) return `UtilsError::permissionDenied`, and other OS errors return the corresponding `std::generic_category()` error code.
 
 - `Result<std::string> readTextFile(const std::filesystem::path& path)`: Reads the entire content of a file into a `std::string`.
+- `readTextFileAt(int directoryFd, const std::filesystem::path& name)` reads a file relative to an open directory into a `std::string`.
 - `Result<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path)`: Reads the entire content of a binary file (including pseudo-files such as `/proc` entries) into a `std::vector<std::byte>`.
 - `Result<void> writeTextFile(const std::filesystem::path& path, std::string_view content)`: Writes `content` to a file, overwriting it if it exists, and checks both flush and close before returning success.
 - `Result<void> writeBinaryFile(const std::filesystem::path& path, std::span<const std::byte> content)`: Writes `content` to a binary file, overwriting it if it exists.

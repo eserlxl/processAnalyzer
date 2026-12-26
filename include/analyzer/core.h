@@ -21,6 +21,10 @@
 #include "analyzer/system_model.h"
 #include "analyzer/network_model.h"
 
+namespace Internal {
+struct ProcessRecordContext;
+}
+
 class ProcessAnalyzer {
 public:
     explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc");
@@ -97,6 +101,9 @@ public:
     ) const;
 
 private:
+    [[nodiscard]] Internal::ProcessRecordContext makeProcessRecordContext() const;
+    [[nodiscard]] utils::Result<ProcessInfo> readProcessDetails(int pid, Internal::ProcessRecordContext& context) const;
+
     std::filesystem::path procPath;
 };
 

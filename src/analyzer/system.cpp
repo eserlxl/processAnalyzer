@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "analyzer/internal/helpers.h"
 #include "utils/types.h"
 #include "utils/file.h"
 #include "utils/string.h"
@@ -90,6 +91,18 @@ utils::Result<long> ProcessAnalyzer::getSystemClockTicksPerSecond() {
         return std::unexpected(std::error_code(errno, std::system_category()));
     }
     return ticks;
+}
+
+Internal::ProcessRecordContext ProcessAnalyzer::makeProcessRecordContext() const {
+    const auto bootTime = getSystemBootTimeUnix();
+    const auto clockTicks = getSystemClockTicksPerSecond();
+    const auto now = std::chrono::system_clock::now();
+    return {
+        .bootTimeUnix = bootTime ? std::optional{*bootTime} : std::nullopt,
+        .clockTicksPerSecond = clockTicks.value_or(0),
+        .currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count(),
+        .userNames = {},
+    };
 }
 
 // Implementation of ProcessAnalyzer::getSystemMemoryInfo

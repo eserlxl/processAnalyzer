@@ -3,15 +3,43 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "analyzer/internal/helpers.h"
 #include "analyzer/process_model.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 #include "utils/types.h"             // For UtilsError / make_error_code
 
 #include <algorithm>
+#include <cerrno>
 #include <filesystem>
 #include <memory>
+#include <pwd.h>
 #include <string>
+#include <sys/inotify.h>
+#include <unistd.h>
 #include <vector>
+
+namespace {
+
+constexpr uid_t mockUid = 424242;
+constexpr size_t longUserNameSize = 2048;
+thread_local std::string mockUserName;
+
+} // namespace
+
+// Resolve accounts within the test executable so records never consult host NSS.
+extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, size_t buflen, struct passwd** result) {
+    *result = nullptr;
+    if (uid != mockUid || mockUserName.empty()) return 0;
+    if (buflen <= mockUserName.size()) return ERANGE;
+    std::ranges::copy(mockUserName, buffer);
+    buffer[mockUserName.size()] = '\0';
+    *resultbuf = {};
+    resultbuf->pw_uid = uid;
+    resultbuf->pw_name = buffer;
+    *result = resultbuf;
+    return 0;
+}
 
 // Direct coverage for getProcessDetails parsing and the hierarchy/snapshot API.
 class ProcessDetailsTest : public ::testing::Test {
@@ -278,4 +306,127 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsDoesNotParseEscapedStatusNameAsField
     auto result = analyzer.getProcessDetails(escapedNamePid);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value().residentMemory, 0LL);
+}
+
+class ProcessRecordTest : public MockProcTest {
+protected:
+    static constexpr int pid = 4242;
+    static constexpr int otherPid = 4243;
+
+    void TearDown() override {
+        mockUserName.clear();
+        MockProcTest::TearDown();
+    }
+
+    void createProcessWithMockUid(int processId) {
+        const auto uid = std::to_string(mockUid);
+        mockProc->buildProcess(processId).withName("mock-user")
+            .withStatusField("Uid", uid + " " + uid + " " + uid + " " + uid)
+            .create();
+    }
+};
+
+TEST_F(ProcessRecordTest, PreservesTrailingBlankInUnterminatedTitle) {
+    mockProc->buildProcess(pid).withName("title").create();
+    mockProc->createProcFile(pid, "cmdline", "a b ");
+
+    auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->cmdline, "a b ");
+}
+
+TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
+    mockProc->buildProcess(pid).withName("no-io").create();
+
+    auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->name, "no-io");
+    EXPECT_EQ(record->ioReadBytes, 0LL);
+    EXPECT_EQ(record->ioWriteBytes, 0LL);
+    EXPECT_EQ(record->startTimeUnix, 0LL);
+    EXPECT_EQ(record->elapsedTime, "N/A");
+}
+
+TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {
+    createProcessWithMockUid(pid);
+
+    auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->uid, mockUid);
+    EXPECT_EQ(record->username, std::to_string(mockUid));
+}
+
+TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
+    const std::string originalName(longUserNameSize, 'a');
+    mockUserName = originalName;
+    createProcessWithMockUid(pid);
+    createProcessWithMockUid(otherPid);
+
+    ProcessFilter filter;
+    filter.customPredicate = [](const ProcessInfo&) {
+        mockUserName = "renamed";
+        return true;
+    };
+    ProcessAnalyzer analyzer(mockRootPath);
+    auto records = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(records.has_value());
+    ASSERT_EQ(records->size(), 2U);
+    EXPECT_EQ(records->front().username, originalName);
+    EXPECT_EQ(records->back().username, originalName);
+
+    auto nextScan = analyzer.snapshot();
+    ASSERT_TRUE(nextScan.has_value());
+    ASSERT_EQ(nextScan->size(), 2U);
+    EXPECT_EQ(nextScan->front().username, "renamed");
+    EXPECT_EQ(nextScan->back().username, "renamed");
+}
+
+TEST_F(ProcessRecordTest, OpenDirectoryStillReadsOriginalProcessAfterPidReuse) {
+    mockProc->buildProcess(pid).withName("original").withExe("original-exe").create();
+    const auto directory = Internal::ProcessDirectory::open(mockRootPath, pid);
+    ASSERT_TRUE(directory.has_value());
+
+    std::filesystem::rename(mockRootPath / std::to_string(pid), mockRootPath / "original");
+    mockProc->buildProcess(pid).withName("replacement").withExe("replacement-exe").create();
+
+    auto comm = directory->readFile("comm");
+    ASSERT_TRUE(comm.has_value());
+    EXPECT_EQ(*comm, "original\n");
+    auto exe = directory->readLink("exe");
+    ASSERT_TRUE(exe.has_value());
+    EXPECT_EQ(*exe, "original-exe");
+
+    auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    ASSERT_TRUE(record.has_value());
+    EXPECT_EQ(record->name, "replacement");
+    EXPECT_EQ(record->executablePath, "replacement-exe");
+}
+
+TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
+    constexpr long long bootTime = 1700000000LL;
+    mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + "\n");
+    mockProc->buildProcess(pid).withName("first").create();
+    mockProc->buildProcess(otherPid).withName("second").create();
+
+    const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    ASSERT_GE(notifications.get(), 0);
+    // Close events keep consecutive opens from being coalesced into one event.
+    ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "stat").c_str(),
+                                  IN_OPEN | IN_CLOSE_NOWRITE), 0);
+
+    auto records = ProcessAnalyzer(mockRootPath).snapshot();
+    ASSERT_TRUE(records.has_value());
+    ASSERT_EQ(records->size(), 2U);
+    EXPECT_EQ(records->front().startTimeUnix, bootTime);
+    EXPECT_EQ(records->back().startTimeUnix, bootTime);
+
+    int opens = 0;
+    while (true) {
+        inotify_event event{};
+        const auto size = ::read(notifications.get(), &event, sizeof(event));
+        if (size < 0 && errno == EAGAIN) break;
+        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+        if ((event.mask & IN_OPEN) != 0U) ++opens;
+    }
+    EXPECT_EQ(opens, 1);
 }

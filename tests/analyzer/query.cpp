@@ -1046,10 +1046,8 @@ TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressContainsMatches) {
 
 // ── Items 4, 5, 7: uidFilter, userFilter integration + sort by uid/user/startTime ──
 
-// Fixture with two processes having distinct UIDs for filter and sort tests.
-// UIDs 100 and 200 are chosen because they are unlikely to appear in /etc/passwd
-// on most systems, so getpwuid falls back to the numeric string "100"/"200" —
-// making username comparisons environment-independent.
+// The test executable's account lookup leaves both UIDs unresolved so these
+// processes use numeric usernames.
 class QueryUidUserFilterTest : public ::testing::Test {
 protected:
     ProcessAnalyzer analyzer;
@@ -1103,7 +1101,6 @@ TEST_F(QueryUidUserFilterTest, FilterByUidFilterNoMatch) {
 
 // Item 4 — userFilter integration (uses username string match)
 TEST_F(QueryUidUserFilterTest, FilterByUserFilterMatches) {
-    // For uid=100 without a passwd entry, username is resolved as "100".
     ProcessFilter filter;
     filter.userFilter = "100";
 
