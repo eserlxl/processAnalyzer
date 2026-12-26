@@ -6,6 +6,7 @@
 #include "utils/types.h"
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <functional>
 
@@ -20,7 +21,13 @@ Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath)
 // directly without following or modifying their target. Rejects paths
 // containing embedded NUL bytes with UtilsError::invalidArgument.
 Result<void> remove(const std::filesystem::path& path, bool recursive = false);
+// Creates a unique temporary file with mode 0600 inside the system temporary
+// directory. Rejects a prefix or suffix containing '/' or an embedded NUL byte
+// with UtilsError::invalidArgument.
 Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "");
+// Creates a unique temporary directory with mode 0700 inside the system
+// temporary directory. Rejects a prefix containing '/' or an embedded NUL byte
+// with UtilsError::invalidArgument.
 Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "");
 Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path);
 Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination);

@@ -8,9 +8,10 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <vector>
-#include <random>
-#include <fcntl.h> // For open, O_CREAT etc.
+#include <fcntl.h> // For open, O_CLOEXEC etc.
 #include <system_error>
 
 #ifdef __linux__
@@ -21,41 +22,63 @@
 #include <grp.h>
 #endif
 
-// Fallback for non-linux
-#ifndef __linux__
-#include <io.h>
-#define open _open
-#define close _close
-#define O_CREAT _O_CREAT
-#define O_EXCL _O_EXCL
-#define O_WRONLY _O_WRONLY
-#endif
-
 namespace utils {
 
 namespace {
-constexpr size_t tempFileSuffixLen = 6;
-constexpr size_t tempCreationRetries = 10;
-constexpr size_t randomNameLen = 16;
 constexpr size_t copyBufferSize = 8192;
+constexpr std::string_view tempTemplatePlaceholder = "XXXXXX";
 
-std::string generateRandomString(size_t length) {
-  static constexpr std::string_view charset = "0123456789"
-                                                "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                                "abcdefghijklmnopqrstuvwxyz";
-  thread_local std::mt19937 rg{std::random_device{}()};
-  thread_local std::uniform_int_distribution<std::string::size_type> pick(
-      0, charset.size() - 1);
+bool isValidTempAffix(std::string_view affix) {
+  return !affix.contains('/') && !affix.contains('\0');
+}
 
-  std::string s;
-  s.reserve(length);
-  for (size_t i = 0; i < length; ++i)
-    s += charset[pick(rg)];
-  return s;
+Result<std::filesystem::path> resolveTempDirectory() {
+  std::error_code ec;
+  auto tempDir = std::filesystem::temp_directory_path(ec);
+  if (ec) {
+    return std::unexpected(ec);
+  }
+  if (!std::filesystem::exists(tempDir, ec) ||
+      !std::filesystem::is_directory(tempDir, ec)) {
+    if (ec) {
+      return std::unexpected(ec);
+    }
+    return std::unexpected(make_error_code(UtilsError::tempDirectoryError));
+  }
+  return tempDir;
+}
+
+struct OpenTempFile {
+  std::filesystem::path path;
+  int fd = -1;
+};
+
+Result<OpenTempFile> createTempFileIn(const std::filesystem::path& dir,
+                                      std::string_view prefix,
+                                      std::string_view suffix) {
+  if (!isValidTempAffix(prefix) || !isValidTempAffix(suffix) ||
+      suffix.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return std::unexpected(make_error_code(UtilsError::invalidArgument));
+  }
+
+  std::string name;
+  name.reserve(prefix.size() + tempTemplatePlaceholder.size() + suffix.size());
+  name.append(prefix);
+  name.append(tempTemplatePlaceholder);
+  name.append(suffix);
+
+  std::string tmpl = (dir / name).native();
+  const int fd =
+      ::mkostemps(tmpl.data(), static_cast<int>(suffix.size()), O_CLOEXEC);
+  if (fd < 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  return OpenTempFile{.path = std::filesystem::path(std::move(tmpl)), .fd = fd};
 }
 
 #ifdef __linux__
-constexpr mode_t stagedFileMode = 0600;
+constexpr std::string_view stagedPrefix = ".moveFile.";
+constexpr std::string_view stagedSuffix = ".tmp";
 // The copy can belong to another user, so set-user-ID and set-group-ID are dropped.
 constexpr mode_t preservedModeMask = 0777;
 
@@ -79,17 +102,6 @@ private:
   std::filesystem::path stagedPath;
 };
 
-std::filesystem::path makeStagedPath(const std::filesystem::path& destDir) {
-  static constexpr std::string_view stagedPrefix = ".moveFile.";
-  static constexpr std::string_view stagedSuffix = ".tmp";
-  std::string name;
-  name.reserve(stagedPrefix.size() + randomNameLen + stagedSuffix.size());
-  name.append(stagedPrefix);
-  name.append(generateRandomString(randomNameLen));
-  name.append(stagedSuffix);
-  return destDir / name;
-}
-
 Result<std::filesystem::path>
 stageRegularFile(const std::filesystem::path& source,
                  const std::filesystem::path& destDir) {
@@ -110,29 +122,14 @@ stageRegularFile(const std::filesystem::path& source,
     return std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
 
-  std::filesystem::path stagedPath;
-  int rawDstFd = -1;
-  for (size_t i = 0; i < tempCreationRetries; ++i) {
-    stagedPath = makeStagedPath(destDir);
-    do {
-      rawDstFd = ::open(stagedPath.c_str(),
-                        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                        stagedFileMode);
-    } while (rawDstFd < 0 && errno == EINTR);
-    if (rawDstFd >= 0) {
-      break;
-    }
-    if (errno == EEXIST) {
-      continue;
-    }
-    return std::unexpected(std::error_code(errno, std::generic_category()));
-  }
-  if (rawDstFd < 0) {
-    return std::unexpected(make_error_code(UtilsError::ioError));
+  auto staged = createTempFileIn(destDir, stagedPrefix, stagedSuffix);
+  if (!staged) {
+    return std::unexpected(staged.error());
   }
 
+  ScopedFd dstFd(staged->fd);
+  std::filesystem::path stagedPath = std::move(staged->path);
   StagedPathGuard guard(stagedPath);
-  ScopedFd dstFd(rawDstFd);
 
   std::array<char, copyBufferSize> buffer{};
   while (true) {
@@ -200,17 +197,20 @@ stageSymlink(const std::filesystem::path& source,
     return std::unexpected(ec);
   }
 
-  for (size_t i = 0; i < tempCreationRetries; ++i) {
-    auto stagedPath = makeStagedPath(destDir);
-    if (::symlink(linkTarget.c_str(), stagedPath.c_str()) == 0) {
-      return stagedPath;
-    }
-    if (errno == EEXIST) {
-      continue;
-    }
+  auto reserved = createTempFileIn(destDir, stagedPrefix, stagedSuffix);
+  if (!reserved) {
+    return std::unexpected(reserved.error());
+  }
+  ScopedFd fd(reserved->fd);
+  fd.close();
+
+  if (::unlink(reserved->path.c_str()) != 0) {
     return std::unexpected(std::error_code(errno, std::generic_category()));
   }
-  return std::unexpected(make_error_code(UtilsError::ioError));
+  if (::symlink(linkTarget.c_str(), reserved->path.c_str()) != 0) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
+  }
+  return std::move(reserved->path);
 }
 #endif
 
@@ -519,81 +519,44 @@ Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath)
 
 Result<std::filesystem::path>
 createTemporaryFile(std::string_view prefix, std::string_view suffix) {
-  std::error_code ec;
-  auto tempDir = std::filesystem::temp_directory_path(ec);
-  if (ec) {
-    return std::unexpected(ec); // Error getting temp path itself
+  auto tempDir = resolveTempDirectory();
+  if (!tempDir) {
+    return std::unexpected(tempDir.error());
   }
-  if (!std::filesystem::exists(tempDir, ec) ||
-      !std::filesystem::is_directory(tempDir, ec)) {
-    if (ec)
-      return std::unexpected(ec); // Error checking existence or type
-    return std::unexpected(make_error_code(UtilsError::tempDirectoryError));
+
+  auto created = createTempFileIn(*tempDir, prefix, suffix);
+  if (!created) {
+    return std::unexpected(created.error());
   }
-  std::filesystem::path tempPath;
-
-  // Try a few times to generate a unique name and create atomically.
-  for (size_t i = 0; i < tempCreationRetries; ++i) {
-    std::string name;
-    name.reserve(prefix.size() + randomNameLen + suffix.size());
-    name.append(prefix);
-    name.append(generateRandomString(randomNameLen));
-    name.append(suffix);
-    tempPath = tempDir / name;
-
-    const int fd = ::open(tempPath.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
-    if (fd >= 0) {
-      ::close(fd);
-      return tempPath;
-    }
-
-    if (errno == EEXIST) {
-      continue;
-    }
-
-    return std::unexpected(std::error_code(errno, std::generic_category()));
+  ScopedFd fd(created->fd);
+  if (fd.close() != 0) {
+    const int err = errno;
+    ::unlink(created->path.c_str());
+    return std::unexpected(std::error_code(err, std::generic_category()));
   }
-  return std::unexpected(make_error_code(UtilsError::ioError));
+  return std::move(created->path);
 }
 
 Result<std::filesystem::path>
 createTemporaryDirectory(std::string_view prefix) {
-  std::error_code ec;
-  auto tempDir = std::filesystem::temp_directory_path(ec);
-  if (ec) {
-    return std::unexpected(ec); // Error getting temp path itself
+  if (!isValidTempAffix(prefix)) {
+    return std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
-  if (!std::filesystem::exists(tempDir, ec) ||
-      !std::filesystem::is_directory(tempDir, ec)) {
-    if (ec)
-      return std::unexpected(ec); // Error checking existence or type
-    return std::unexpected(make_error_code(UtilsError::tempDirectoryError));
+  auto tempDir = resolveTempDirectory();
+  if (!tempDir) {
+    return std::unexpected(tempDir.error());
   }
-  std::filesystem::path path;
 
-  for (size_t i = 0; i < tempCreationRetries; ++i) {
-    std::string name;
-    name.reserve(prefix.size() + randomNameLen);
-    name.append(prefix);
-    name.append(generateRandomString(randomNameLen));
-    path = tempDir / name;
-    if (std::filesystem::create_directory(path, ec)) {
-      return path;
-    }
-    // If creation failed and it's not due to file_exists (which implies a
-    // race on name) then it's a persistent error, so return it immediately.
-    if (ec && ec != std::make_error_code(std::errc::file_exists)) {
-      return std::unexpected(ec);
-    }
-    // If ec is set to file_exists, we continue the loop to try another name.
-    // If ec is not set, it means create_directory returned false for some
-    // other reason but didn't set a specific error (unlikely for
-    // create_directory but possible for generic errors or custom filesystem
-    // implementations), in which case we continue trying.
+  std::string name;
+  name.reserve(prefix.size() + tempTemplatePlaceholder.size());
+  name.append(prefix);
+  name.append(tempTemplatePlaceholder);
+
+  std::string tmpl = (*tempDir / name).native();
+  if (::mkdtemp(tmpl.data()) == nullptr) {
+    return std::unexpected(std::error_code(errno, std::generic_category()));
   }
-  return std::unexpected(
-      make_error_code(UtilsError::ioError)); // All retries failed or
-                                             // unspecified error
+  return std::filesystem::path(std::move(tmpl));
 }
 
 } // namespace utils

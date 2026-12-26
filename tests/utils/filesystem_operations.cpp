@@ -11,7 +11,9 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,6 +28,9 @@ constexpr size_t crossFsPayloadSize = 16384;
 constexpr size_t crossFsByteModulus = 256;
 constexpr mode_t customFileMode = 0750;
 constexpr mode_t modeMask = 07777;
+constexpr mode_t expectedTempFileMode = 0600;
+constexpr mode_t expectedTempDirMode = 0700;
+constexpr mode_t testUmask = 0022;
 constexpr time_t fixedMtimeSec = 1700000000;
 constexpr size_t fsizeLimitBytes = 4096;
 constexpr size_t truncatedMovePayloadSize = 8192;
@@ -1172,4 +1177,215 @@ TEST_F(TraversalRobustnessTest, FolderRemovedDuringWalkIsSkipped) {
         EXPECT_TRUE(res.has_value()) << res.error().message();
         EXPECT_TRUE(fileVisited);
     }
+}
+
+namespace {
+
+class ScopedUmask {
+public:
+    explicit ScopedUmask(mode_t mask) noexcept : previousMask(::umask(mask)) {}
+    ~ScopedUmask() { ::umask(previousMask); }
+
+    ScopedUmask(const ScopedUmask&) = delete;
+    ScopedUmask& operator=(const ScopedUmask&) = delete;
+    ScopedUmask(ScopedUmask&&) = delete;
+    ScopedUmask& operator=(ScopedUmask&&) = delete;
+
+private:
+    mode_t previousMask;
+};
+
+} // namespace
+
+class TemporaryPathTest : public TempDirTest {
+protected:
+    fs::path tmpRoot;
+    std::optional<std::string> savedTmpDir;
+
+    void SetUp() override {
+        TempDirTest::SetUp();
+        tmpRoot = testDir / "tmpdir";
+        ASSERT_TRUE(fs::create_directory(tmpRoot));
+        if (const char* current = std::getenv("TMPDIR"); current != nullptr) {
+            savedTmpDir = current;
+        }
+        ASSERT_EQ(::setenv("TMPDIR", tmpRoot.c_str(), 1), 0);
+    }
+
+    void TearDown() override {
+        if (savedTmpDir.has_value()) {
+            ::setenv("TMPDIR", savedTmpDir->c_str(), 1);
+        } else {
+            ::unsetenv("TMPDIR");
+        }
+        TempDirTest::TearDown();
+    }
+};
+
+TEST_F(TemporaryPathTest, RejectsSeparatorsAndNulInFilePrefixAndSuffix) {
+    const fs::path nested = tmpRoot / "sub";
+    ASSERT_TRUE(fs::create_directory(nested));
+
+    const std::string absPrefix = (testDir / "abs_escape_").string();
+    const std::string nulPrefix("pre\0fix", 7);
+    const std::string singleNul("\0", 1);
+    const std::array<std::string_view, 6> badPrefixes = {
+        "../escape_",
+        "sub/nested_",
+        absPrefix,
+        "/",
+        nulPrefix,
+        singleNul,
+    };
+    for (const std::string_view badPrefix : badPrefixes) {
+        auto res = utils::createTemporaryFile(badPrefix, ".tmp");
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+
+    const std::string nulSuffix(".tmp\0extra", 10);
+    const std::array<std::string_view, 5> badSuffixes = {
+        "/suf",
+        "sub/suf",
+        "../suf",
+        nulSuffix,
+        singleNul,
+    };
+    for (const std::string_view badSuffix : badSuffixes) {
+        auto res = utils::createTemporaryFile("ok_", badSuffix);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+
+    EXPECT_EQ(countDirectoryEntries(nested), 0U);
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 1U);
+    EXPECT_EQ(countDirectoryEntries(testDir), 1U);
+
+    ASSERT_TRUE(fs::remove(nested));
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
+}
+
+TEST_F(TemporaryPathTest, RejectsSeparatorsAndNulInDirectoryPrefix) {
+    const fs::path nested = tmpRoot / "sub";
+    ASSERT_TRUE(fs::create_directory(nested));
+
+    const std::string absPrefix = (testDir / "abs_dir_escape_").string();
+    const std::string nulPrefix("dir\0pre", 7);
+    const std::string singleNul("\0", 1);
+    const std::array<std::string_view, 6> badPrefixes = {
+        "../escape_",
+        "sub/nested_",
+        absPrefix,
+        "/",
+        nulPrefix,
+        singleNul,
+    };
+    for (const std::string_view badPrefix : badPrefixes) {
+        auto res = utils::createTemporaryDirectory(badPrefix);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    }
+
+    EXPECT_EQ(countDirectoryEntries(nested), 0U);
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 1U);
+    EXPECT_EQ(countDirectoryEntries(testDir), 1U);
+
+    ASSERT_TRUE(fs::remove(nested));
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
+}
+
+TEST_F(TemporaryPathTest, CreatesPrivateFileWithMode0600InsideTempDir) {
+    const ScopedUmask umaskGuard(testUmask);
+
+    auto res = utils::createTemporaryFile("priv_", ".dat");
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+
+    EXPECT_EQ(res->parent_path(), tmpRoot);
+    const std::string name = res->filename().string();
+    EXPECT_TRUE(name.starts_with("priv_"));
+    EXPECT_TRUE(name.ends_with(".dat"));
+
+    struct stat st {};
+    ASSERT_EQ(::lstat(res->c_str(), &st), 0);
+    EXPECT_TRUE(S_ISREG(st.st_mode));
+    EXPECT_EQ(st.st_mode & modeMask, expectedTempFileMode);
+
+    ASSERT_TRUE(fs::remove(*res));
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
+}
+
+TEST_F(TemporaryPathTest, CreatesPrivateDirectoryWithMode0700InsideTempDir) {
+    const ScopedUmask umaskGuard(testUmask);
+
+    auto res = utils::createTemporaryDirectory("priv_dir_");
+    ASSERT_TRUE(res.has_value()) << res.error().message();
+
+    EXPECT_EQ(res->parent_path(), tmpRoot);
+    const std::string name = res->filename().string();
+    EXPECT_TRUE(name.starts_with("priv_dir_"));
+
+    struct stat st {};
+    ASSERT_EQ(::lstat(res->c_str(), &st), 0);
+    EXPECT_TRUE(S_ISDIR(st.st_mode));
+    EXPECT_EQ(st.st_mode & modeMask, expectedTempDirMode);
+
+    ASSERT_TRUE(fs::remove(*res));
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
+}
+
+TEST_F(TemporaryPathTest, RepeatedCallsWithSamePrefixReturnDistinctNames) {
+    auto file1 = utils::createTemporaryFile("dup_", ".tmp");
+    ASSERT_TRUE(file1.has_value()) << file1.error().message();
+    auto file2 = utils::createTemporaryFile("dup_", ".tmp");
+    ASSERT_TRUE(file2.has_value()) << file2.error().message();
+
+    EXPECT_NE(*file1, *file2);
+    EXPECT_EQ(file1->parent_path(), tmpRoot);
+    EXPECT_EQ(file2->parent_path(), tmpRoot);
+    EXPECT_TRUE(fs::is_regular_file(*file1));
+    EXPECT_TRUE(fs::is_regular_file(*file2));
+
+    auto dir1 = utils::createTemporaryDirectory("dup_dir_");
+    ASSERT_TRUE(dir1.has_value()) << dir1.error().message();
+    auto dir2 = utils::createTemporaryDirectory("dup_dir_");
+    ASSERT_TRUE(dir2.has_value()) << dir2.error().message();
+
+    EXPECT_NE(*dir1, *dir2);
+    EXPECT_EQ(dir1->parent_path(), tmpRoot);
+    EXPECT_EQ(dir2->parent_path(), tmpRoot);
+    EXPECT_TRUE(fs::is_directory(*dir1));
+    EXPECT_TRUE(fs::is_directory(*dir2));
+
+    ASSERT_TRUE(fs::remove(*file1));
+    ASSERT_TRUE(fs::remove(*file2));
+    ASSERT_TRUE(fs::remove(*dir1));
+    ASSERT_TRUE(fs::remove(*dir2));
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
+}
+
+TEST_F(TemporaryPathTest, FailsWhenTempDirectoryIsMissingOrNotADirectory) {
+    const fs::path missingTmp = testDir / "missing_tmp";
+    ASSERT_EQ(::setenv("TMPDIR", missingTmp.c_str(), 1), 0);
+
+    auto missingFileRes = utils::createTemporaryFile("p_", ".tmp");
+    ASSERT_FALSE(missingFileRes.has_value());
+    EXPECT_TRUE(missingFileRes.error());
+
+    auto missingDirRes = utils::createTemporaryDirectory("p_");
+    ASSERT_FALSE(missingDirRes.has_value());
+    EXPECT_TRUE(missingDirRes.error());
+
+    const fs::path fileTmp = testDir / "not_a_dir";
+    ASSERT_TRUE(utils::writeTextFile(fileTmp, "x").has_value());
+    ASSERT_EQ(::setenv("TMPDIR", fileTmp.c_str(), 1), 0);
+
+    auto notDirFileRes = utils::createTemporaryFile("p_", ".tmp");
+    ASSERT_FALSE(notDirFileRes.has_value());
+    EXPECT_TRUE(notDirFileRes.error());
+
+    auto notDirDirRes = utils::createTemporaryDirectory("p_");
+    ASSERT_FALSE(notDirDirRes.has_value());
+    EXPECT_TRUE(notDirDirRes.error());
+
+    EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
 }

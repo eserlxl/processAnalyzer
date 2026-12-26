@@ -6,7 +6,6 @@
 #include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -15,21 +14,6 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-
-// Helper function to generate a random string
-inline std::string generateRandomString(size_t length) {
-    const std::string characters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    std::random_device rd;
-    std::mt19937 generator(rd());
-    std::uniform_int_distribution<> distribution(0, static_cast<int>(characters.size() - 1));
-    std::string randomString;
-    for (size_t i = 0; i < length; ++i) {
-        randomString += characters[distribution(generator)];
-    }
-    return randomString;
-}
-
-constexpr size_t randomNameLen = 10;
 
 namespace {
     const std::vector<std::byte> testData = {std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
@@ -99,20 +83,6 @@ TEST_F(UtilsNewApiTest, WriteFunctionsFileTooLarge) {
 
     ASSERT_FALSE(writeResultPerm.has_value());
     EXPECT_EQ(writeResultPerm.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
-}
-
-TEST_F(UtilsNewApiTest, CreateTemporaryDirectoryValidation) {
-    // Test createTemporaryFile when a race condition creates a file with the same name before it tries
-    // This is hard to perfectly simulate a race, but we can pre-create it.
-    auto preExistingTempFile = fs::temp_directory_path() / ("test_prefix_" + generateRandomString(randomNameLen) + ".tmp");
-    std::ofstream(preExistingTempFile) << "pre-existing";
-
-    auto tempFileResult = utils::createTemporaryFile("test_prefix_", ".tmp");
-    fs::remove(preExistingTempFile); // Cleanup
-    ASSERT_TRUE(tempFileResult.has_value()); // Should find another name, or overwrite if exists() returns false due to error
-    EXPECT_NE(tempFileResult.value(), preExistingTempFile); // Should be a different path
-
-    fs::remove(tempFileResult.value()); // Cleanup
 }
 
 TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
