@@ -234,6 +234,9 @@ Result<std::filesystem::file_type> entryType(const std::filesystem::path& path,
   std::error_code ec;
   const auto status = followSymlinks ? std::filesystem::status(path, ec)
                                      : std::filesystem::symlink_status(path, ec);
+  if (ec == std::errc::not_a_directory) {
+    return std::unexpected(make_error_code(UtilsError::notADirectory));
+  }
   if (status.type() == std::filesystem::file_type::not_found) {
     return std::unexpected(make_error_code(UtilsError::fileNotFound));
   }
@@ -255,6 +258,9 @@ Result<void> checkIsDirectory(const std::filesystem::path& path) {
 }
 
 Result<std::filesystem::path> createParentDirectory(const std::filesystem::path& path) {
+  if (!path.has_filename()) {
+    return std::unexpected(make_error_code(UtilsError::invalidArgument));
+  }
   auto parent = path.parent_path();
   if (parent.empty()) {
     return std::filesystem::path(".");
@@ -386,12 +392,21 @@ Result<void> createDirectories(const std::filesystem::path& path) {
 
 Result<void> remove(const std::filesystem::path& path, bool recursive) {
     // A trailing slash makes the kernel follow a final directory symlink.
-    const auto entry = path.has_filename() ? path : path.parent_path();
+    const bool trailingSlash = !path.has_filename();
+    const auto entry = trailingSlash ? path.parent_path() : path;
+    const auto name = entry.filename();
+    if (name == "." || name == ".." || (name.empty() && entry.is_absolute())) {
+        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    }
+
     const auto type = entryType(entry, false);
     std::error_code ec;
     bool removed = false;
     if (!type) {
         ec = type.error();
+    } else if (trailingSlash && *type != std::filesystem::file_type::directory &&
+               *type != std::filesystem::file_type::symlink) {
+        return std::unexpected(make_error_code(UtilsError::notADirectory));
     } else if (recursive && *type == std::filesystem::file_type::directory) {
         removed = std::filesystem::remove_all(entry, ec) > 0;
     } else {

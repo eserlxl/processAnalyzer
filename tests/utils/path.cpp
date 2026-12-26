@@ -11,6 +11,19 @@
 
 namespace fs = std::filesystem;
 
+using PathSpellingTest = TempDirTest;
+
+TEST_F(PathSpellingTest, MakeRelativeHandlesMissingPathsWithOrWithoutLeadingDot) {
+    ASSERT_TRUE(fs::create_directory(testDir / "base"));
+    const auto original = fs::current_path();
+    fs::current_path(testDir);
+    for (const auto* path : {"future/out", "./future/out"}) {
+        EXPECT_EQ(utils::makeRelative(path, "base"), "../future/out") << path;
+        EXPECT_EQ(utils::makeRelative("base", path), "../../base") << path;
+    }
+    fs::current_path(original);
+}
+
 using EmbeddedNulTest = TempDirTest;
 
 TEST_F(EmbeddedNulTest, RejectsInvalidPathInEitherPosition) {

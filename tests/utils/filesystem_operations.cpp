@@ -364,6 +364,63 @@ TEST_F(FilesystemOperationsTest, MoveAndRemoveRejectEmbeddedNulPaths) {
     EXPECT_TRUE(fs::exists(otherFile));
 }
 
+using PathSpellingTest = TempDirTest;
+
+TEST_F(PathSpellingTest, RemoveChecksTheLastComponentBeforeDeleting) {
+    const fs::path folder = testDir / "folder";
+    ASSERT_TRUE(fs::create_directories(folder / "child"));
+    ASSERT_TRUE(utils::writeTextFile(folder / "report", "keep"));
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+    const auto notDir = std::unexpected(utils::make_error_code(utils::UtilsError::notADirectory));
+
+    for (const auto& [name, expected] : {
+             std::pair{".", invalid}, std::pair{"./", invalid},
+             std::pair{"child/..", invalid}, std::pair{"child/..///", invalid},
+             std::pair{"report/", notDir},
+         }) {
+        for (const bool recursive : {false, true}) {
+            EXPECT_EQ(utils::remove(folder / name, recursive), expected) << name;
+            EXPECT_EQ(utils::readTextFile(folder / "report"), "keep");
+        }
+    }
+
+    EXPECT_TRUE(utils::remove(folder / "child/"));
+    EXPECT_FALSE(fs::exists(folder / "child"));
+    EXPECT_TRUE(utils::remove(testDir / "folder/", true));
+    EXPECT_FALSE(fs::exists(folder));
+}
+
+TEST_F(PathSpellingTest, DestinationsRequireAFilenameBeforeCreatingParents) {
+    const fs::path source = testDir / "source";
+    ASSERT_TRUE(utils::writeTextFile(source, "keep"));
+    ASSERT_TRUE(fs::create_directory(testDir / "existing"));
+    const auto invalid = std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    for (const auto& [name, operation] : {
+             std::pair{"copy", utils::copyFile}, std::pair{"move", utils::moveFile},
+             std::pair{"link", utils::createSymlink},
+         }) {
+        const fs::path missing = testDir / name;
+        EXPECT_EQ(operation(source, missing / "nested/"), invalid) << name;
+        EXPECT_FALSE(fs::exists(missing));
+        EXPECT_EQ(operation(source, testDir / "existing/"), invalid) << name;
+        EXPECT_TRUE(fs::is_empty(testDir / "existing"));
+        EXPECT_EQ(utils::readTextFile(source), "keep");
+    }
+}
+
+TEST_F(PathSpellingTest, RegularFileUsedAsDirectoryReturnsNotADirectory) {
+    ASSERT_TRUE(utils::writeTextFile(testDir / "plain", "keep"));
+    const auto notDir = std::unexpected(utils::make_error_code(utils::UtilsError::notADirectory));
+    for (const auto* name : {"plain/child", "plain/"}) {
+        const fs::path source = testDir / name;
+        EXPECT_EQ(utils::listDirectory(source), notDir) << name;
+        EXPECT_EQ(utils::moveFile(source, testDir / "new/output"), notDir) << name;
+        EXPECT_FALSE(fs::exists(testDir / "new"));
+        EXPECT_EQ(utils::readTextFile(testDir / "plain"), "keep");
+    }
+}
+
 using EmbeddedNulTest = TempDirTest;
 
 TEST_F(EmbeddedNulTest, RejectsDirectoryAndFileOperationsBeforeCreatingParents) {

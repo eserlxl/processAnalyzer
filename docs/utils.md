@@ -114,15 +114,20 @@ Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permissio
 
 Include `utils/filesystem_operations.h` for these functions and directory traversal.
 
+`copyFile`, `moveFile` and `createSymlink` return `UtilsError::invalidArgument` without creating directories if the destination is empty or ends in a slash.
+
 - `Result<void> createDirectories(const std::filesystem::path& path)`: Creates all directories in the specified path.
 - `Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath)` creates a symbolic link.
 - `Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath)` reads a symbolic link's target.
-- `Result<void> remove(const std::filesystem::path& path, bool recursive = false)` removes a file, symbolic link, or directory. It ignores trailing slashes and removes only the link itself, even for a dangling link or a link to a directory. If `recursive` is `true` and `path` is a directory, it removes the directory and its contents.
+- `Result<void> remove(const std::filesystem::path& path, bool recursive = false)` removes a file, symbolic link, or directory. With `recursive` set to `true`, it also removes the contents of a directory.
+  - A final `.` or `..` returns `UtilsError::invalidArgument` without deleting anything, even with trailing slashes.
+  - A trailing slash requires a directory or a symbolic link. Other entries return `UtilsError::notADirectory`. Removing `link/` removes only the link, even if it dangles or points to a directory.
 - `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file with mode `0600` (and `O_CLOEXEC`) inside the system temporary directory. Rejects a `prefix` or `suffix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory with mode `0700` inside the system temporary directory. Rejects a `prefix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
 - `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory. A missing path returns `UtilsError::fileNotFound`, and anything that is not a directory returns `UtilsError::notADirectory`.
 - `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)`: Copies a file from `source` to `destination`.
 - `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)` moves or renames a file or symbolic link. It checks `source` without following links before creating destination directories, so a missing source returns `UtilsError::fileNotFound` and creates nothing.
+  - If `report` is a regular file, passing `report/` or `report/child` as `source` returns `UtilsError::notADirectory`.
   - Across filesystems, `moveFile` copies a regular file or symbolic link to a hidden name in the destination directory and refuses to move directories. It preserves regular file permissions and modification time but drops the set-user-ID and set-group-ID bits.
   - If `source` has a different device, inode, size, or modification time after the copy, `moveFile` returns `std::errc::device_or_resource_busy` and leaves both paths untouched.
   - The staged copy replaces `destination` before `moveFile` removes `source`. If that removal fails, `moveFile` returns the error and both copies remain.
@@ -199,7 +204,7 @@ int main() {
 Include `utils/path.h`.
 
 - `Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path)`: Returns the canonical path.
-- `Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base)`: Makes a path relative to a base path.
+- `Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base)` makes `path` relative to `base`. A leading `./` on either argument leaves the result unchanged, even for missing paths.
 - `Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2)` checks whether both paths refer to the same file. Use `result && *result` to confirm equivalence.
 - `Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path)` returns an absolute path or an error.
 - `std::string getFileName(const std::filesystem::path& path)`: Extracts the file name from a path.

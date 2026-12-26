@@ -18,11 +18,16 @@ Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path) {
 }
 
 Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base) {
-    if (hasEmbeddedNul(path) || hasEmbeddedNul(base)) {
-        return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    auto absolutePath = getAbsolutePath(path);
+    if (!absolutePath) {
+        return absolutePath;
+    }
+    auto absoluteBase = getAbsolutePath(base);
+    if (!absoluteBase) {
+        return absoluteBase;
     }
     std::error_code ec;
-    auto relativePath = std::filesystem::relative(path, base, ec);
+    auto relativePath = std::filesystem::relative(*absolutePath, *absoluteBase, ec);
     if (ec) {
         return std::unexpected(ec);
     }

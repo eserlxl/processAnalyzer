@@ -18,8 +18,9 @@ namespace utils {
 Result<void> createDirectories(const std::filesystem::path& path);
 Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath);
 Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath);
-// Removes a file, symbolic link, or directory. Trailing slashes are ignored
-// so removing a symbolic link never touches its target.
+// Rejects a final "." or ".." with UtilsError::invalidArgument before removal.
+// A trailing slash is valid only for directories and symbolic links. Other
+// entries return UtilsError::notADirectory. A link's target stays intact.
 Result<void> remove(const std::filesystem::path& path, bool recursive = false);
 // Creates a unique temporary file with mode 0600 inside the system temporary
 // directory. Rejects a prefix or suffix containing '/' or an embedded NUL byte
