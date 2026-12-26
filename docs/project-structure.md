@@ -9,7 +9,7 @@ processAnalyzer/
 ├───.gitignore                  # Specifies intentionally untracked files for Git to ignore.
 ├───CMakeLists.txt              # Primary CMake build configuration for the project.
 ├───CMakePresets.json           # Defines presets for CMake configuration and builds.
-├───LICENSE                     # Project license information (GNU General Public License v3.0).
+├───LICENSE                     # Project license text (GNU General Public License, version 3 or later).
 ├───MISSION.yaml                # Project mission statement or high-level goals.
 ├───README.md                   # Main project documentation and quick-start guide.
 ├───.git/                       # Internal Git directory for version control.

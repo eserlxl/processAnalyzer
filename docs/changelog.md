@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added direct unit tests for the `Internal` process filter helpers and the JSON string escaper.
 
 ### Changed
+- License changed from GPL-3.0-only to GPL-3.0-or-later.
 - Refactored `Utils` library to use `std::expected` (as `Result<T>`) for robust error handling.
 - Deprecated older utility functions using `std::optional` or out-parameters for errors.
 - Enhanced `docs/utils.md` to reflect the new API and error handling patterns.
