@@ -82,7 +82,7 @@ protected:
             .withCmdline({"myproc", "--flag"})
             .withExe("/usr/bin/myproc")
             .withCwd(std::filesystem::temp_directory_path())
-            .withStatusField("Uid", "1000 1000 1000 1000")
+            .withStatusField("Uid", "1000\t1001\t1002\t1003")
             .withStatusField("VmRSS", "2048 kB")
             .withStatusField("Threads", "4")
             .create();
@@ -119,6 +119,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_EQ(info.name, "myproc");
     EXPECT_EQ(info.ppid, kInitPpid);
     EXPECT_EQ(info.state, "R"); // default stat state
+    EXPECT_TRUE(info.uidKnown);
     EXPECT_EQ(info.uid, kUid);
     EXPECT_EQ(info.residentMemory, kRssKb);
     EXPECT_EQ(info.threadCount, kThreads);
@@ -366,9 +367,8 @@ protected:
     }
 
     void createProcessWithMockUid(int processId) {
-        const auto uid = std::to_string(mockUid);
         mockProc->buildProcess(processId).withName("mock-user")
-            .withStatusField("Uid", uid + " " + uid + " " + uid + " " + uid)
+            .withStatusField("Uid", std::to_string(mockUid) + "\t1\t2\t3")
             .create();
     }
 };
@@ -379,7 +379,7 @@ TEST_F(RecordNumbersTest, IgnoresDigitGroupingInTheGlobalLocale) {
     constexpr int pid = 4242;
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->buildProcess(pid).withName("main")
-        .withStatusField("Uid", "4294967295 0 0 0")
+        .withStatusField("Uid", "4294967295\t0\t1\t2")
         .withStatusField("VmRSS", "2048 kB")
         .withStatusField("Threads", "3")
         .withIoStats({.readBytes = 1, .writeBytes = 2}).create();
@@ -467,7 +467,7 @@ TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
     for (const std::string value : {"-1", "100abc", "18446744073709551616"}) {
         SCOPED_TRACE(value);
         mockProc->createStatus(pid, {
-            {"Uid", "1 2 3 " + value}, {"VmSize", value + " kB"}, {"VmRSS", value + " kB"}, {"Threads", value},
+            {"Uid", "1\t2\t3\t" + value}, {"VmSize", value + " kB"}, {"VmRSS", value + " kB"}, {"Threads", value},
         });
         mockProc->createProcFile(pid, "io", "read_bytes: 1\nwrite_bytes: " + value + '\n');
         const auto record = analyzer.getProcessDetails(pid);
@@ -541,14 +541,14 @@ TEST_F(NiceAndUnknownTest, UnknownOwnerMatchesNoUserFilter) {
     mockProc->buildProcess(pid).create();
     const ProcessAnalyzer analyzer(mockRootPath);
 
-    for (const auto* status : {"Name:\tworker\n", "Uid:\t0 0 0\n"}) {
+    for (const auto* status : {"Name:\tworker\n", "Uid:\t0\t1\t2\n"}) {
         SCOPED_TRACE(status);
         mockProc->createProcFile(pid, "status", status);
         EXPECT_TRUE(analyzer.queryProcesses(byUid).value().empty());
         EXPECT_TRUE(analyzer.queryProcesses(byName).value().empty());
     }
 
-    mockProc->createProcFile(pid, "status", "Uid:\t0 0 0 0\n");
+    mockProc->createProcFile(pid, "status", "Uid:\t0\t1\t2\t3\n");
     EXPECT_EQ(analyzer.queryProcesses(byUid).value().size(), 1U);
 }
 
@@ -659,7 +659,7 @@ TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     ASSERT_GT(ticksPerSecond, 0);
     mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + "\n");
     mockProc->buildProcess(pid).withStat({.comm = "first", .starttime = startTicks, .rss = pages})
-        .withStatusField("Uid", "100 101 102 103").create();
+        .withStatusField("Uid", "100\t101\t102\t103").create();
     mockProc->buildProcess(otherPid).withName("second").create();
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));

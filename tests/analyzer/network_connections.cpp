@@ -24,6 +24,19 @@
 #include <utility>
 #include <vector>
 
+namespace {
+
+constexpr bool littleEndian = std::endian::native == std::endian::little;
+
+std::string loopbackTcpTable() {
+    const std::string loopback = littleEndian ? "0100007F" : "7F000001";
+    return "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+           "   0: " + loopback + ":1F90 " + loopback + ":0050 01 00000000:00000000 00:00000000 00000000 "
+           " 1000        0 12345 1 0000000000000000 100 0 0 10 0\n";
+}
+
+} // namespace
+
 // Test suite for ProcessAnalyzer::getNetworkConnections. The analyzer collects
 // the socket inodes referenced by a process's open fds, then matches them
 // against the inode column of /proc/<pid>/net/{tcp,tcp6,udp,udp6}.
@@ -53,11 +66,7 @@ protected:
         mockProc->buildProcess(kNonMatchingPid).withName("lonely").withParent(1)
             .withFd(kSocketFd, "socket:[99999]").create();
 
-        // A header line followed by one ESTABLISHED connection
-        // (local 127.0.0.1:8080, remote 127.0.0.1:80) owned by inode 12345.
-        const std::string tcpContent =
-            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-            "   0: 0100007F:1F90 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n";
+        const auto tcpContent = loopbackTcpTable();
         mockProc->createSocketTable(kMatchingPid, "tcp", tcpContent);
         mockProc->createSocketTable(kNonMatchingPid, "tcp", tcpContent);
     }
@@ -75,6 +84,7 @@ TEST_F(GetNetworkConnectionsTest, ParsesMatchingTcpConnection) {
 
     const NetworkConnection& conn = result.value().front();
     EXPECT_EQ(conn.protocol, "TCP");
+    EXPECT_EQ(conn.socketType, SocketType::tcp);
     EXPECT_EQ(conn.localAddress, "127.0.0.1");
     EXPECT_EQ(conn.localPort, kExpectedLocalPort);
     EXPECT_EQ(conn.remoteAddress, "127.0.0.1");
@@ -111,6 +121,7 @@ TEST(GetNetworkConnectionsUdp, ParsesMatchingUdpConnection) {
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().protocol, "UDP");
+    EXPECT_EQ(result.value().front().socketType, SocketType::udp);
     EXPECT_EQ(result.value().front().localPort, kUdpLocalPort);
 }
 
@@ -128,16 +139,19 @@ TEST(GetNetworkConnectionsTcp6, ParsesTcp6Connection) {
         .withFd(kTcp6SocketFd, "socket:[88888]").create();
 
     // ::1:9000 in LISTEN state, inode 88888.
-    // IPv6 ::1 encodes as 00000000000000000000000001000000 (4 LE uint32 words).
+    const std::string loopback = littleEndian ? "00000000000000000000000001000000"
+                                              : "00000000000000000000000000000001";
     const std::string tcp6Content =
         "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-        "   0: 00000000000000000000000001000000:2328 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 88888 1 0000000000000000 100 0 0 10 0\n";
+        "   0: " + loopback + ":2328 00000000000000000000000000000000:0000 0A "
+        "00000000:00000000 00:00000000 00000000  1000        0 88888 1 0000000000000000 100 0 0 10 0\n";
     mockProc.createSocketTable(kTcp6Pid, "tcp6", tcp6Content);
 
     auto result = analyzer.getNetworkConnections(kTcp6Pid);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().protocol, "TCP6");
+    EXPECT_EQ(result.value().front().socketType, SocketType::tcp);
     EXPECT_EQ(result.value().front().localPort, kTcp6LocalPort);
 }
 
@@ -193,7 +207,6 @@ TEST_F(SocketTableTest, DropsBrokenRowsAndKeepsValidRow) {
 }
 
 TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
-    constexpr bool littleEndian = std::endian::native == std::endian::little;
     constexpr const char* localEndpoint = littleEndian ? "B80D012078563412EFCDAB9004030201:01BB"
                                                       : "20010DB81234567890ABCDEF01020304:01BB";
     constexpr const char* remoteEndpoint = littleEndian ? "0000000000000000FFFF0000010200C0:0050"
@@ -211,8 +224,7 @@ TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
 }
 
 TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
-    constexpr const char* peer = std::endian::native == std::endian::little ? "010200C0:0050"
-                                                                         : "C0000201:0050";
+    constexpr const char* peer = littleEndian ? "010200C0:0050" : "C0000201:0050";
     mockProc.createFdDir(pid, {{socketFd + 1, "socket:[1001]"}});
     mockProc.createSocketTable(pid, "udp", std::string(header) +
         "   0: 00000000:14E9 " + peer + " 01 00000000:00000000 00:00000000 00000000 500 0 1000\n"
@@ -226,6 +238,43 @@ TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
     EXPECT_EQ(result->back().state, "UNCONN");
     EXPECT_EQ(result->back().remoteAddress, "*");
     EXPECT_EQ(result->back().remotePort, 0U);
+}
+
+TEST_F(SocketTableTest, DecodesUdp6WithItsKind) {
+    constexpr const char* local = littleEndian ? "B80D0120000000000000000001000000"
+                                               : "20010DB8000000000000000000000001";
+    constexpr const char* peer = littleEndian ? "B80D0120000000000000000002000000"
+                                              : "20010DB8000000000000000000000002";
+    mockProc.createFdDir(pid, {{socketFd + 1, "socket:[1001]"}});
+    mockProc.createSocketTable(pid, "udp6", std::string(header) +
+        "   0: " + local + ":14E9 00000000000000000000000000000000:0000 07 "
+        "00000000:00000000 00:00000000 00000000 500 0 1000\n"
+        "   1: " + local + ":14EA " + peer + ":0050 01 00000000:00000000 00:00000000 00000000 500 0 1001\n");
+
+    const auto result = analyzer.getNetworkConnections(pid);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 2U);
+    for (const auto& conn : *result) {
+        EXPECT_EQ(conn.protocol, "UDP6");
+        EXPECT_EQ(conn.addressFamily, AddressFamily::iPv6);
+        EXPECT_EQ(conn.socketType, SocketType::udp);
+        EXPECT_EQ(conn.localAddress, "2001:db8::1");
+    }
+    EXPECT_EQ(result->front().localPort, 5353U);
+    EXPECT_EQ(result->front().remoteAddress, "*");
+    EXPECT_EQ(result->front().remotePort, 0U);
+    EXPECT_EQ(result->front().state, "UNCONN");
+    EXPECT_EQ(result->back().localPort, 5354U);
+    EXPECT_EQ(result->back().remoteAddress, "2001:db8::2");
+    EXPECT_EQ(result->back().remotePort, 80U);
+    EXPECT_EQ(result->back().state, "ESTABLISHED");
+
+    ProcessFilter filter;
+    filter.networkConnectionFilter.emplace().protocol = "UDP6";
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().pid, pid);
 }
 
 class SocketNamespaceTest : public ::testing::Test {
@@ -427,9 +476,7 @@ TEST(NetworkDescriptorAccessTest, NetworkFilterSkipsProcessWithLockedFdFolder) {
 
     mockProc.buildProcess(kMatchPid).withName("match").withParent(1)
         .withFd(kSocketFd, "socket:[12345]").create();
-    mockProc.createSocketTable(kMatchPid, "tcp",
-        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-        "   0: 0100007F:1F90 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n");
+    mockProc.createSocketTable(kMatchPid, "tcp", loopbackTcpTable());
 
     ProcessAnalyzer analyzer(mockProc.getPath());
     ProcessFilter filter;

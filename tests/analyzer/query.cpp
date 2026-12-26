@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -718,7 +719,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .pid = 1, .comm = "c", .state = 'R', .ppid = 2, .utime = 3, .stime = 4,
                 .priority = 4, .num_threads = 3, .starttime = 2, .vsize = 3 * kb, .rss = 4,
             },
-            .io = {.readBytes = 4, .writeBytes = 2}, .uids = "20 20 20 20",
+            .io = {.readBytes = 4, .writeBytes = 2}, .uids = "20\t3\t100\t4",
             .exe = "/bin/b", .cmdline = "cmd-c", .cwd = "/work/a",
         },
         {
@@ -726,7 +727,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .pid = 2, .comm = "d", .state = 'T', .ppid = 4, .utime = 1, .stime = 3,
                 .priority = 2, .num_threads = 2, .starttime = 1, .vsize = 2 * kb, .rss = 1,
             },
-            .io = {.readBytes = 1, .writeBytes = 3}, .uids = "3 3 3 3",
+            .io = {.readBytes = 1, .writeBytes = 3}, .uids = "3\t100\t4\t20",
             .exe = "/bin/a", .cmdline = "cmd-d", .cwd = "/work/d",
         },
         {
@@ -734,7 +735,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .pid = 3, .comm = "a", .state = 'S', .ppid = 1, .utime = 2, .stime = 1,
                 .priority = 3, .num_threads = 1, .starttime = 3, .vsize = 4 * kb, .rss = 3,
             },
-            .io = {.readBytes = 2, .writeBytes = 4}, .uids = "100 100 100 100",
+            .io = {.readBytes = 2, .writeBytes = 4}, .uids = "100\t4\t20\t3",
             .exe = "/bin/d", .cmdline = "cmd-b", .cwd = "/work/c",
         },
         {
@@ -742,7 +743,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .pid = 4, .comm = "b", .state = 'D', .ppid = 3, .utime = 4, .stime = 2,
                 .priority = 1, .num_threads = 4, .starttime = 4, .vsize = kb, .rss = 2,
             },
-            .io = {.readBytes = 3, .writeBytes = 1}, .uids = "4 4 4 4",
+            .io = {.readBytes = 3, .writeBytes = 1}, .uids = "4\t20\t3\t100",
             .exe = "/bin/c", .cmdline = "cmd-a", .cwd = "/work/b",
         },
     });
@@ -786,8 +787,8 @@ TEST_F(SortUnknownLastTest, UnknownIoAndOwnersFollowKnownValuesInBothOrders) {
     constexpr int unknownPid = kLowPid - 1;
     constexpr int rootPid = kHighPid + 1;
     mockProc->buildProcess(unknownPid).create();
-    mockProc->buildProcess(rootPid).withStatusField("Uid", "0 0 0 0").create();
-    mockProc->buildProcess(kHighPid).withStatusField("Uid", "1 1 1 1")
+    mockProc->buildProcess(rootPid).withStatusField("Uid", "0\t1\t2\t3").create();
+    mockProc->buildProcess(kHighPid).withStatusField("Uid", "1\t0\t3\t2")
         .withIoStats({.readBytes = 1, .writeBytes = 1}).create();
     mockProc->buildProcess(kLowPid).create();
     mockProc->createIo(kLowPid, {});
@@ -899,8 +900,6 @@ TEST(QueryExecPathRegexFilter, FilterByExecPathRegexNoMatch) {
 // The fixture has two processes:
 //   kListenPid — LISTEN on 0.0.0.0:8080 (state 0A), inode 22001
 //   kEstabPid  — ESTABLISHED from 0.0.0.0:8080 to 10.2.3.4:443 (state 01), inode 22002
-//
-// IPv4 hex encoding (little-endian 32-bit): 10.2.3.4 → 0403020A, port 443 → 01BB.
 
 class QueryNetworkRemoteFilterTest : public ::testing::Test {
 protected:
@@ -927,10 +926,11 @@ protected:
             .withFd(kSocketFdRemote, "socket:[22002]").create();
 
         // net/tcp: LISTEN (inode 22001) + ESTABLISHED to 10.2.3.4:443 (inode 22002).
+        const std::string peer = std::endian::native == std::endian::little ? "0403020A:01BB" : "0A020304:01BB";
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 22001 1 0000000000000000 100 0 0 10 0\n"
-            "   1: 00000000:1F90 0403020A:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 22002 1 0000000000000000 100 0 0 10 0\n";
+            "   1: 00000000:1F90 " + peer + " 01 00000000:00000000 00:00000000 00000000  1000        0 22002 1 0000000000000000 100 0 0 10 0\n";
         mockProc->createSocketTable(kListenPid, "tcp", tcpContent);
         mockProc->createSocketTable(kEstabPid, "tcp", tcpContent);
     }
@@ -1024,9 +1024,9 @@ protected:
         analyzer.setProcPath(mockProc->getPath());
 
         mockProc->buildProcess(kLowUidPid).withName("low-uid").withParent(1)
-            .withStatusField("Uid", "100 100 100 100").create();
+            .withStatusField("Uid", "100\t200\t300\t400").create();
         mockProc->buildProcess(kHighUidPid).withName("high-uid").withParent(1)
-            .withStatusField("Uid", "200 200 200 200").create();
+            .withStatusField("Uid", "200\t100\t300\t400").create();
     }
 
     void TearDown() override {
@@ -1035,8 +1035,7 @@ protected:
     }
 };
 
-// Item 4 — uidFilter integration
-TEST_F(QueryUidUserFilterTest, FilterByUidFilterMatches) {
+TEST_F(QueryUidUserFilterTest, UidFilterMatchesRealUid) {
     ProcessFilter filter;
     filter.uidFilter = kLowUid;
 
@@ -1044,6 +1043,7 @@ TEST_F(QueryUidUserFilterTest, FilterByUidFilterMatches) {
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().pid, kLowUidPid);
+    EXPECT_EQ(result.value().front().uid, kLowUid);
 }
 
 TEST_F(QueryUidUserFilterTest, FilterByUidFilterNoMatch) {

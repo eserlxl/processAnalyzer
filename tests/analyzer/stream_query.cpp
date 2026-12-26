@@ -7,6 +7,7 @@
 #include "utils/testing_framework.h"
 
 #include <algorithm>
+#include <bit>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -160,9 +161,10 @@ protected:
         // kNoNetPid has no matching socket inode.
         mockProc->buildProcess(kNoNetPid).withName("plain").withParent(1).create();
 
+        const std::string loopback = std::endian::native == std::endian::little ? "0100007F" : "7F000001";
         const std::string tcpContent =
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-            "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 77001 1 0000000000000000 100 0 0 10 0\n";
+            "   0: " + loopback + ":1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 77001 1 0000000000000000 100 0 0 10 0\n";
         mockProc->createSocketTable(kNetPid, "tcp", tcpContent);
     }
 

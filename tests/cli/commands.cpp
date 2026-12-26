@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -888,10 +889,13 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
 TEST_F(CliCommandsTest, PortsAreShown) {
     mockProc.createFdDir(parentPid, {{2, "socket:[10001]"}, {3, "socket:[10002]"}, {4, "socket:[10003]"}});
     mockProc.createSymlinkAt("net", "100/net"); // on Linux a link to self/net
+    constexpr bool littleEndian = std::endian::native == std::endian::little;
+    const std::string loopback4 = littleEndian ? "0100007F" : "7F000001";
+    const std::string loopback6 = littleEndian ? "00000000000000000000000001000000" : "00000000000000000000000000000001";
     const std::string rest = " 00000000:00000000 00:00000000 00000000 1000 0 ";
-    mockProc.createFileAt("100/net/tcp", "header\n0: 0100007F:1F90 0100007F:0050 01" + rest + "10001\n");
+    mockProc.createFileAt("100/net/tcp", "header\n0: " + loopback4 + ":1F90 " + loopback4 + ":0050 01" + rest + "10001\n");
     mockProc.createFileAt("100/net/tcp6",
-        "header\n0: 00000000000000000000000001000000:1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
+        "header\n0: " + loopback6 + ":1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
         "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF 01" + rest + "10003\n");
     args.command = "show";
     args.pid = parentPid;
