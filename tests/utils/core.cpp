@@ -4,11 +4,11 @@
 #include "gtest/gtest.h"
 #include "utils/core.h"
 #include "utils/string.h"
+#include "utils/testing_framework.h"
 #include <string>
 #include <vector>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <stdexcept>
 #include <cstdlib>
 #include <system_error>
@@ -33,37 +33,8 @@ utils::Result<std::vector<std::string>> readLines(const fs::path& path) {
     return lines;
 }
 
-class UtilsTest : public ::testing::Test {
+class UtilsTest : public TempDirTest {
 protected:
-    fs::path testDir;
-    std::mt19937 generator;
-
-    UtilsTest() : generator(std::random_device{}()) {}
-
-    void SetUp() override {
-        // Create a unique temporary directory for this test instance to ensure isolation
-        constexpr int maxTempDirRetries = 10;
-        for (int i = 0; i < maxTempDirRetries; ++i) {
-             std::uniform_int_distribution<uint64_t> dist;
-             fs::path tempPath = fs::temp_directory_path() / ("test_utils_" + std::to_string(dist(generator)));
-             if (!fs::exists(tempPath)) {
-                 std::error_code ec;
-                 if (fs::create_directories(tempPath, ec)) {
-                     testDir = tempPath;
-                     return;
-                 }
-             }
-        }
-        throw std::runtime_error("Failed to create unique temporary directory for test");
-    }
-
-    void TearDown() override {
-        if (!testDir.empty() && fs::exists(testDir)) {
-            std::error_code ec;
-            fs::remove_all(testDir, ec);
-        }
-    }
-
     fs::path createTestFile(const std::string& filename, const std::string& content) {
         fs::path filePath = testDir / filename;
         std::ofstream ofs(filePath, std::ios::binary);

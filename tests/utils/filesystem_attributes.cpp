@@ -3,12 +3,11 @@
 
 #include "gtest/gtest.h"
 #include "utils/filesystem_attributes.h"
+#include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
-#include <thread>
-#include <chrono>
 
 #ifdef __linux__
 #include <unistd.h>
@@ -18,36 +17,6 @@
 #endif
 
 namespace fs = std::filesystem;
-
-namespace {
-    constexpr int cleanupRetryCount = 3;
-    constexpr int cleanupRetryDelayMs = 50;
-
-    class TempDirTest : public ::testing::Test {
-    protected:
-        fs::path testDir;
-
-        void SetUp() override {
-            const ::testing::TestInfo* const testInfo = ::testing::UnitTest::GetInstance()->current_test_info();
-            testDir = fs::temp_directory_path() / (std::string(testInfo->test_suite_name()) + "_" + testInfo->name());
-            std::error_code ec;
-            fs::remove_all(testDir, ec); 
-            fs::create_directories(testDir, ec);
-        }
-
-        void TearDown() override {
-            std::error_code ec;
-            fs::remove_all(testDir, ec);
-            if (ec) {
-                for (int i = 0; i < cleanupRetryCount; ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(cleanupRetryDelayMs));
-                    fs::remove_all(testDir, ec);
-                    if (!ec) break;
-                }
-            }
-        }
-    };
-}
 
 class FilesystemAttributesTest : public TempDirTest {
 protected:

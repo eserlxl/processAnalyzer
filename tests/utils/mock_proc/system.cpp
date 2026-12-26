@@ -4,7 +4,6 @@
 #include "gtest/gtest.h"
 #include "utils/testing_framework.h" // Assuming MockProc is defined here
 #include <sstream>
-#include <memory>
 #include <optional>
 #include <vector>
 #include <string>
@@ -61,32 +60,6 @@ std::optional<std::string> readFileContent(const fs::path& filePath) {
 }
 
 } // namespace
-
-// Test fixture for MockProc tests
-class MockProcTest : public ::testing::Test {
-protected:
-    std::unique_ptr<MockProc> mockProc;
-    fs::path mockRootPath;
-
-    void SetUp() override {
-        const auto* testInfo = ::testing::UnitTest::GetInstance()->current_test_info();
-        fs::path basePath = fs::temp_directory_path() / "ProcAnalyzerTest" / 
-                            (std::string(testInfo->test_case_name()) + "_" + std::string(testInfo->name()));
-        
-        if (fs::exists(basePath)) {
-            fs::remove_all(basePath);
-        }
-        
-        mockProc = std::make_unique<MockProc>(basePath.string());
-        mockRootPath = mockProc->getPath();
-    }
-
-    void TearDown() override {
-        if (fs::exists(mockRootPath)) {
-            fs::remove_all(mockRootPath);
-        }
-    }
-};
 
 TEST_F(MockProcTest, MeminfoDataToString) {
     MockProc::MeminfoData data;

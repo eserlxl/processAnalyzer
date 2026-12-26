@@ -3,13 +3,12 @@
 
 #include "gtest/gtest.h"
 #include "utils/core.h"
+#include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <span>
 #include <vector>
-#include <thread>
-#include <chrono>
 #include <random>
 
 namespace fs = std::filesystem;
@@ -30,42 +29,8 @@ inline std::string generateRandomString(size_t length) {
 constexpr size_t randomNameLen = 10;
 
 namespace {
-    constexpr int cleanupRetryCount = 3;
-    constexpr int cleanupRetryDelayMs = 50;
     const std::vector<std::byte> testData = {std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
     const std::vector<std::byte> appendData = {std::byte{0x00}, std::byte{0xFF}};
-
-// Base fixture for tests requiring a temporary directory
-class TempDirTest : public ::testing::Test {
-protected:
-    fs::path testDir;
-
-    void SetUp() override {
-        // Use a robust naming convention for temp directories
-            const ::testing::TestInfo* const testInfo =
-                ::testing::UnitTest::GetInstance()->current_test_info();
-            testDir = fs::temp_directory_path() / (std::string(testInfo->test_suite_name()) + "_" + testInfo->name());
-            
-            // Clean up any previous run debris
-            std::error_code ec;
-            fs::remove_all(testDir, ec); 
-            
-            fs::create_directories(testDir);
-        }
-        
-        void TearDown() override {
-            std::error_code ec;
-            fs::remove_all(testDir, ec);
-            if (ec) {
-                // Retry a few times if cleanup failed (e.g. Windows file locking)
-                for (int i = 0; i < cleanupRetryCount; ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(cleanupRetryDelayMs));
-                    fs::remove_all(testDir, ec);
-                    if (!ec) break;
-                }
-            }
-        }
-};
 }
         
 // Test fixture for new API tests
@@ -130,10 +95,11 @@ TEST_F(UtilsNewApiTest, CreateTemporaryDirectoryValidation) {
     std::ofstream(preExistingTempFile) << "pre-existing";
 
     auto tempFileResult = utils::createTemporaryFile("test_prefix_", ".tmp");
+    fs::remove(preExistingTempFile); // Cleanup
     ASSERT_TRUE(tempFileResult.has_value()); // Should find another name, or overwrite if exists() returns false due to error
     EXPECT_NE(tempFileResult.value(), preExistingTempFile); // Should be a different path
 
-    fs::remove(preExistingTempFile); // Cleanup
+    fs::remove(tempFileResult.value()); // Cleanup
 }
 
 TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {

@@ -3,17 +3,158 @@
 
 #include "testing_framework.h"
 
-#include <sstream>
-#include <iomanip>
-#include <string>
-#include <vector>
-#include <map>
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
-#include <iostream>
 #include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <system_error>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
+
+namespace {
+
+constexpr size_t maxTempLabelLength = 64;
+
+[[noreturn]] void throwFixtureError(const char* action, const fs::path& path, const std::string& detail = {}) {
+    std::string message = std::string("MockProc: failed to ") + action + " '" + path.string() + "'";
+    if (!detail.empty()) {
+        message += ": " + detail;
+    }
+    throw std::runtime_error(message);
+}
+
+std::string sanitizeTempLabel(const std::string& raw, const std::string& fallback) {
+    std::string label;
+    label.reserve(std::min(raw.size(), maxTempLabelLength));
+    bool prevUnderscore = true;
+    for (unsigned char ch : raw) {
+        if (label.size() >= maxTempLabelLength) {
+            break;
+        }
+        if (std::isalnum(ch) != 0 || ch == '-') {
+            label.push_back(static_cast<char>(ch));
+            prevUnderscore = false;
+        } else if (!prevUnderscore) {
+            label.push_back('_');
+            prevUnderscore = true;
+        }
+    }
+    while (!label.empty() && label.back() == '_') {
+        label.pop_back();
+    }
+    return label.empty() ? fallback : label;
+}
+
+fs::path createUniqueTempDir(const std::string& label, const std::string& fallback) {
+    const std::string cleanLabel = sanitizeTempLabel(label, fallback);
+    std::string tmpl = (fs::temp_directory_path() / ("pa_" + cleanLabel + "_XXXXXX")).string();
+    char* created = ::mkdtemp(tmpl.data());
+    if (created == nullptr) {
+        const int err = errno;
+        throwFixtureError("create temporary directory", tmpl,
+                          std::error_code(err, std::generic_category()).message());
+    }
+    return {created};
+}
+
+void restoreDirectoryPermissions(const fs::path& rootDir) {
+    std::error_code ec;
+    const auto rootStatus = fs::symlink_status(rootDir, ec);
+    if (ec || !fs::is_directory(rootStatus)) {
+        return;
+    }
+    std::vector<fs::path> stack;
+    stack.push_back(rootDir);
+    while (!stack.empty()) {
+        fs::path current = std::move(stack.back());
+        stack.pop_back();
+
+        ec.clear();
+        fs::permissions(current, fs::perms::owner_all, fs::perm_options::add, ec);
+
+        ec.clear();
+        for (auto it = fs::directory_iterator(current, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            std::error_code statusEc;
+            const auto entryStatus = it->symlink_status(statusEc);
+            if (!statusEc && fs::is_directory(entryStatus)) {
+                stack.push_back(it->path());
+            }
+        }
+    }
+}
+
+void removeTreeWithPermissions(const fs::path& targetDir) {
+    if (targetDir.empty()) {
+        return;
+    }
+    std::error_code ec;
+    if (fs::symlink_status(targetDir, ec).type() == fs::file_type::not_found) {
+        return;
+    }
+    restoreDirectoryPermissions(targetDir);
+    ec.clear();
+    fs::remove_all(targetDir, ec);
+    if (ec) {
+        std::cerr << "MockProc: Failed to clean up directory '" << targetDir.string()
+                  << "'. Error: " << ec.message() << '\n';
+    }
+}
+
+void ensureDirectory(const fs::path& dirPath) {
+    if (dirPath.empty()) {
+        return;
+    }
+    std::error_code ec;
+    fs::create_directories(dirPath, ec);
+    if (ec) {
+        throwFixtureError("create directory", dirPath, ec.message());
+    }
+    std::error_code statusEc;
+    if (!fs::is_directory(dirPath, statusEc) || statusEc) {
+        throwFixtureError("create directory", dirPath,
+                          statusEc ? statusEc.message() : "path exists and is not a directory");
+    }
+}
+
+void writeFileChecked(const fs::path& fullPath, const std::string& content) {
+    ensureDirectory(fullPath.parent_path());
+    std::ofstream out(fullPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        const int err = errno;
+        throwFixtureError("open file", fullPath,
+                          err != 0 ? std::error_code(err, std::generic_category()).message() : std::string{});
+    }
+    if (!content.empty()) {
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    }
+    out.flush();
+    out.close();
+    if (!out) {
+        const int err = errno;
+        throwFixtureError("write file", fullPath,
+                          err != 0 ? std::error_code(err, std::generic_category()).message() : std::string{});
+    }
+}
+
+std::string currentTestLabel(const std::string& fallback) {
+    if (const auto* testInfo = ::testing::UnitTest::GetInstance()->current_test_info(); testInfo != nullptr) {
+        return std::string(testInfo->test_suite_name()) + "_" + testInfo->name();
+    }
+    return fallback;
+}
+
+} // namespace
 
 constexpr int flagsWidth = 16;
 constexpr int addressPartWidth = 16;
@@ -39,23 +180,14 @@ constexpr int netDevTxCarrierWidth = 8;
 constexpr int netDevTxCompressedWidth = 11;
 
 MockProc::MockProc(const std::string& basePath)
-    : root(fs::temp_directory_path() / ("pa_" + std::to_string(getpid())) / basePath) {
-    fs::create_directories(root);
+    : root(createUniqueTempDir(basePath, "mock_proc")) {
 }
 
 MockProc::~MockProc() {
-    if (fs::exists(root)) {
-        std::error_code ec;
-        // Attempt to remove the directory and its contents.
-        // If this fails, it will set `ec`.
-        fs::remove_all(root, ec);
-
-        if (ec) {
-            // Log the error to stderr for visibility during tests.
-            std::cerr << "MockProc: Failed to clean up mock directory '" << root.string() << "'. Error: " << ec.message() << std::endl;
-            // No further attempts to fix permissions and retry, as this was brittle.
-            // The test environment might be in a bad state if this happens.
-        }
+    try {
+        removeTreeWithPermissions(root);
+    } catch (...) { // NOLINT(bugprone-empty-catch)
+        // Destructors must not throw.
     }
 }
 
@@ -67,105 +199,80 @@ void MockProc::createProcFile(int pid, const std::string& filename, const std::s
     createFileAt(fs::path(std::to_string(pid)) / filename, content);
 }
 
-
-
-
-
-
-
 void MockProc::createFileAt(const std::filesystem::path& relativePath, const std::string& content) {
-    fs::path fullPath = root / relativePath;
-    fs::create_directories(fullPath.parent_path());
-    std::ofstream(fullPath) << content;
+    writeFileChecked(root / relativePath, content);
 }
 
 void MockProc::createDirectoryAt(const std::filesystem::path& relativePath) {
-    fs::create_directories(root / relativePath);
+    ensureDirectory(root / relativePath);
 }
 
 void MockProc::createSymlinkAt(const std::filesystem::path& relativeLinkPath, const std::filesystem::path& targetPath) {
-    fs::path fullLinkPath = root / relativeLinkPath;
+    if (relativeLinkPath.empty()) {
+        throwFixtureError("create symlink", root, "empty link path");
+    }
+    const fs::path fullLinkPath = root / relativeLinkPath;
+    ensureDirectory(fullLinkPath.parent_path());
+
     std::error_code ec;
-    
-    // Create parent directories if they don't exist, handling errors
-    fs::create_directories(fullLinkPath.parent_path(), ec);
-    if (ec) {
-        std::cerr << "MockProc: Failed to create parent directories for " << fullLinkPath.string() << ". Error: " << ec.message() << std::endl;
-        return;
+    const auto status = fs::symlink_status(fullLinkPath, ec);
+    if (ec && status.type() != fs::file_type::not_found) {
+        throwFixtureError("inspect symlink path", fullLinkPath, ec.message());
     }
-
-    // Remove existing symlink if it exists
-    if (fs::exists(fullLinkPath, ec)) {
+    if (status.type() != fs::file_type::not_found) {
+        ec.clear();
+        fs::remove(fullLinkPath, ec);
         if (ec) {
-            std::cerr << "MockProc: Error checking existence of " << fullLinkPath.string() << ": " << ec.message() << std::endl;
-            ec.clear();
-        } else {
-            fs::remove(fullLinkPath, ec);
-            if (ec) {
-                std::cerr << "MockProc: Error removing existing symlink " << fullLinkPath.string() << ": " << ec.message() << std::endl;
-                return;
-            }
+            throwFixtureError("remove existing entry", fullLinkPath, ec.message());
         }
-    } else if (ec) {
-        std::cerr << "MockProc: Error checking existence of " << fullLinkPath.string() << ": " << ec.message() << std::endl;
-        return;
     }
 
-    // Create the new symlink
+    ec.clear();
     fs::create_symlink(targetPath, fullLinkPath, ec);
     if (ec) {
-        std::cerr << "MockProc: Failed to create symlink '" << fullLinkPath.string() << "' to '" << targetPath.string() << "'. Error: " << ec.message() << std::endl;
+        throwFixtureError("create symlink", fullLinkPath, ec.message());
     }
 }
 
 void MockProc::createCmdline(int pid, const std::vector<std::string>& args) {
-    fs::path pidPath = root / std::to_string(pid);
-    fs::create_directory(pidPath);
-    std::ofstream cmdlineFile(pidPath / "cmdline");
+    std::string content;
     for (size_t i = 0; i < args.size(); ++i) {
-        cmdlineFile << args[i];
+        content += args[i];
         if (i < args.size() - 1) {
-            cmdlineFile << '\0';
+            content.push_back('\0');
         }
     }
+    createProcFile(pid, "cmdline", content);
 }
 
 void MockProc::createStatus(int pid, const std::map<std::string, std::string>& data) {
-    fs::path pidPath = root / std::to_string(pid);
-    fs::create_directory(pidPath);
-    std::ofstream statusFile(pidPath / "status");
+    std::string content;
     for (const auto& pair : data) {
-        statusFile << pair.first << ": " << pair.second << '\n';
+        content += pair.first + ": " + pair.second + '\n';
     }
+    createProcFile(pid, "status", content);
 }
 
 void MockProc::createEnviron(int pid, const std::map<std::string, std::string>& envVars) {
-    fs::path pidPath = root / std::to_string(pid);
-    fs::create_directory(pidPath);
-    std::ofstream environFile(pidPath / "environ");
+    std::string content;
     bool first = true;
     for (const auto& pair : envVars) {
-        if (!first) environFile << '\0';
-        environFile << pair.first << "=" << pair.second;
+        if (!first) {
+            content.push_back('\0');
+        }
+        content += pair.first + "=" + pair.second;
         first = false;
     }
+    createProcFile(pid, "environ", content);
 }
 
 void MockProc::createFdDir(int pid, const std::vector<std::pair<int, std::string>>& fds) {
-    fs::path fdPath = root / std::to_string(pid) / "fd";
-    fs::create_directories(fdPath);
+    const fs::path fdRelPath = fs::path(std::to_string(pid)) / "fd";
+    createDirectoryAt(fdRelPath);
     for (const auto& fdPair : fds) {
-        fs::create_symlink(fdPair.second, fdPath / std::to_string(fdPair.first));
+        createSymlinkAt(fdRelPath / std::to_string(fdPair.first), fdPair.second);
     }
 }
-
-
-
-
-
-
-
-
 
 void MockProc::createComm(int pid, const std::string& commName) {
     createProcFile(pid, "comm", commName + "\n");
@@ -293,12 +400,11 @@ void MockProc::createIo(int pid, const ProcIoStats& stats) {
 }
 
 void MockProc::createMaps(int pid, const std::vector<ProcMapEntry>& entries) {
-    fs::path pidPath = root / std::to_string(pid);
-    fs::create_directory(pidPath);
-    std::ofstream mapsFile(pidPath / "maps");
+    std::string content;
     for (const auto& entry : entries) {
-        mapsFile << entry.toString() << '\n';
+        content += entry.toString() + '\n';
     }
+    createProcFile(pid, "maps", content);
 }
 
 void MockProc::createMeminfo(const MeminfoData& data) {
@@ -306,10 +412,11 @@ void MockProc::createMeminfo(const MeminfoData& data) {
 }
 
 void MockProc::createCpuinfo(const std::vector<CpuinfoData>& cores) {
-    std::ofstream cpuinfoFile(root / "cpuinfo");
+    std::string content;
     for (const auto& core : cores) {
-        cpuinfoFile << core.toString();
+        content += core.toString();
     }
+    createFileAt("cpuinfo", content);
 }
 
 void MockProc::createSystemStat(const SystemStatData& data) {
@@ -358,20 +465,15 @@ void MockProc::createNetDev(const std::vector<NetDevStats>& devices) {
     for (const auto& dev : devices) {
         ss << dev.toString() << "\n";
     }
-    // Check if "net" directory exists, if not create it
-    fs::path netPath = root / "net";
-    if (!fs::exists(netPath)) {
-        fs::create_directory(netPath);
-    }
     createFileAt("net/dev", ss.str());
 }
 
 void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& options) {
-    fs::path taskPath = root / std::to_string(parentPid) / "task" / std::to_string(threadId);
-    fs::create_directories(taskPath);
+    const fs::path taskRelPath = fs::path(std::to_string(parentPid)) / "task" / std::to_string(threadId);
+    createDirectoryAt(taskRelPath);
 
-    fs::path threadPath = root / std::to_string(threadId);
-    fs::create_directories(threadPath);
+    const fs::path threadRelPath = fs::path(std::to_string(threadId));
+    createDirectoryAt(threadRelPath);
 
     ProcStatData stat = options.statData;
     if (options.populateDefaultStat) {
@@ -380,18 +482,17 @@ void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& op
         if (stat.ppid == 0) stat.ppid = parentPid;
         if (stat.state == '\0') stat.state = 'R';
     }
-    
-    std::ofstream(taskPath / "stat") << stat.toString();
-    std::ofstream(threadPath / "stat") << stat.toString();
+
+    const std::string statContent = stat.toString();
+    createFileAt(taskRelPath / "stat", statContent);
+    createFileAt(threadRelPath / "stat", statContent);
 
     auto createLinkToParent = [&](const std::string& name) {
-        fs::path target = fs::path("..") / std::to_string(parentPid) / name;
-        try {
-            fs::create_symlink(target, threadPath / name);
-            fs::create_symlink(target, taskPath / name); 
-        } catch(...) { // NOLINT
-            // ignore
+        const fs::path target = fs::path("..") / std::to_string(parentPid) / name;
+        if (threadId != parentPid) {
+            createSymlinkAt(threadRelPath / name, target);
         }
+        createSymlinkAt(taskRelPath / name, target);
     };
 
     createLinkToParent("exe");
@@ -401,14 +502,13 @@ void MockProc::addThread(int parentPid, int threadId, const AddThreadOptions& op
     createLinkToParent("environ");
 
     if (!options.name.empty()) {
-        std::ofstream(taskPath / "comm") << options.name << "\n";
-        std::ofstream(threadPath / "comm") << options.name << "\n";
+        createFileAt(taskRelPath / "comm", options.name + "\n");
+        createFileAt(threadRelPath / "comm", options.name + "\n");
     }
 }
 
 void MockProc::addProcess(int pid, const AddProcessOptions& options) {
-    fs::path pidPath = root / std::to_string(pid);
-    fs::create_directories(pidPath);
+    createDirectoryAt(std::to_string(pid));
 
     std::map<std::string, std::string> statusData;
     statusData["Name"] = options.name;
@@ -532,4 +632,39 @@ ProcessBuilder& ProcessBuilder::withMaps(const std::vector<MockProc::ProcMapEntr
 }
 void ProcessBuilder::create() {
     mockProc_.addProcess(pid_, options_);
+}
+
+void MockProcTest::SetUp() {
+    mockProc = std::make_unique<MockProc>(currentTestLabel("mock_proc"));
+    mockRootPath = mockProc->getPath();
+}
+
+void MockProcTest::TearDown() {
+    mockProc.reset();
+}
+
+void TempDirTest::SetUp() {
+    testDir = createUniqueTempDir(currentTestLabel("temp_dir"), "temp_dir");
+}
+
+void TempDirTest::TearDown() {
+    removeTreeWithPermissions(testDir);
+    testDir.clear();
+}
+
+bool TempDirTest::canCreateSymlinks() const {
+    std::error_code ec;
+    const fs::path target = testDir / "symlink_test_target";
+    const fs::path link = testDir / "symlink_test_link";
+
+    if (!fs::exists(target, ec)) {
+        std::ofstream(target) << "test";
+    }
+
+    ec.clear();
+    fs::create_symlink(target, link, ec);
+    const bool ok = !ec;
+    fs::remove(link, ec);
+    fs::remove(target, ec);
+    return ok;
 }

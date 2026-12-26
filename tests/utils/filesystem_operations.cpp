@@ -4,68 +4,14 @@
 #include "gtest/gtest.h"
 #include "utils/filesystem_operations.h"
 #include "utils/file.h" // For readTextFile
+#include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
-#include <thread>
-#include <chrono>
 #include <algorithm> // For std::ranges::find / std::ranges::any_of
 
 namespace fs = std::filesystem;
-
-namespace {
-    constexpr int cleanupRetryCount = 3;
-    constexpr int cleanupRetryDelayMs = 50;
-
-    class TempDirTest : public ::testing::Test {
-    protected:
-        fs::path testDir;
-        fs::path originalPath;
-
-        void SetUp() override {
-                const ::testing::TestInfo* const testInfo =
-                    ::testing::UnitTest::GetInstance()->current_test_info();
-                testDir = fs::temp_directory_path() / (std::string(testInfo->test_suite_name()) + "_" + testInfo->name());
-                
-                std::error_code ec;
-                fs::remove_all(testDir, ec); 
-                
-                fs::create_directories(testDir);
-                originalPath = fs::current_path();
-            }
-            
-            void TearDown() override {
-                fs::current_path(originalPath);
-                std::error_code ec;
-                fs::remove_all(testDir, ec);
-                if (ec) {
-                    for (int i = 0; i < cleanupRetryCount; ++i) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(cleanupRetryDelayMs));
-                        fs::remove_all(testDir, ec);
-                        if (!ec) break;
-                    }
-                }
-            }
-            
-            bool canCreateSymlinks() {
-                std::error_code ec;
-                auto target = testDir / "symlink_test_target";
-                auto link = testDir / "symlink_test_link";
-                
-                if (!fs::exists(target)) {
-                    std::ofstream(target) << "test";
-                }
-                
-                fs::create_symlink(target, link, ec);
-                if (!ec) {
-                    fs::remove(link, ec);
-                    return true;
-                }
-                return false;
-            }
-    };
-}
 
 class FilesystemOperationsTest : public TempDirTest {};
 

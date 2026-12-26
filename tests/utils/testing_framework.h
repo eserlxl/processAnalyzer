@@ -4,6 +4,9 @@
 #ifndef TESTING_FRAMEWORK_H
 #define TESTING_FRAMEWORK_H
 
+#include "gtest/gtest.h"
+
+#include <memory>
 #include <string>
 #include <filesystem>
 #include <vector>
@@ -20,6 +23,10 @@ class MockProc {
 public:
     explicit MockProc(const std::string& basePath = "mock_proc");
     ~MockProc();
+    MockProc(const MockProc&) = delete;
+    MockProc& operator=(const MockProc&) = delete;
+    MockProc(MockProc&&) = delete;
+    MockProc& operator=(MockProc&&) = delete;
 
     [[nodiscard]] std::string getPath() const;
 
@@ -212,6 +219,24 @@ private:
     MockProc& mockProc_;
     int pid_;
     MockProc::AddProcessOptions options_;
+};
+
+class MockProcTest : public ::testing::Test {
+protected:
+    std::unique_ptr<MockProc> mockProc;
+    fs::path mockRootPath;
+
+    void SetUp() override;
+    void TearDown() override;
+};
+
+class TempDirTest : public ::testing::Test {
+protected:
+    fs::path testDir;
+
+    void SetUp() override;
+    void TearDown() override;
+    [[nodiscard]] bool canCreateSymlinks() const;
 };
 
 #endif // TESTING_FRAMEWORK_H
