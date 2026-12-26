@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <array>
 #include <optional>
+#include <regex>
 #include <span>
 #include <csignal>
 #include <iostream>
@@ -1325,6 +1326,16 @@ TEST_F(ArgsTestFixture, ParseCmdlineRegexValidPattern) {
 TEST_F(ArgsTestFixture, ParseNameRegexInvalidPatternReturnsNullopt) {
     auto argv = makeArgv({"processAnalyzer", "list", "--name-regex", "["});
     EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
+}
+
+TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
+    const std::string text = "forked worker";
+    for (const std::string pattern : {"(?=^worker)worker", "(?!^)worker", R"(k(?=\B))"}) {
+        SCOPED_TRACE(pattern);
+        const auto regex = compileFilterRegex(pattern);
+        ASSERT_TRUE(regex.has_value());
+        EXPECT_EQ(std::regex_search(text, *regex), std::regex_search(text, std::regex(pattern)));
+    }
 }
 
 TEST_F(ArgsTestFixture, ParseExecPathSubstring) {

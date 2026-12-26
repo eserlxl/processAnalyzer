@@ -225,8 +225,10 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
         // First the pattern by itself, so that the group cannot complete a broken one like "a)(b".
         regex = std::regex(pattern);
         // The polynomial matcher of libstdc++ cannot run away on a long text, and the
-        // prefix lets it look at every start position in one pass.
-        regex = std::regex(R"(^[\s\S]*(?:)" + pattern + ')',
+        // prefix lets it look at every start position in one pass. Behind the prefix,
+        // anchors in a lookahead would take the place where it begins for the start of the text.
+        const bool lookahead = pattern.contains("(?=") || pattern.contains("(?!");
+        regex = std::regex(lookahead ? pattern : R"(^[\s\S]*(?:)" + pattern + ')',
                            std::regex::ECMAScript | std::regex_constants::__polynomial);
     } catch (const std::regex_error& error) {
         // Only that matcher refuses back-references; they keep the plain pattern.
