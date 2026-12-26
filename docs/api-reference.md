@@ -57,7 +57,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 ### Process Performance Metrics
 
--   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` samples the requested PIDs over one interval. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
+-   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
 -   `utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const` samples one process's CPU usage.
 -   `utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const` samples CPU usage for all listed PIDs over one interval.
 -   `utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const` samples one process's read and write rates.
@@ -65,9 +65,9 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 The two reads must agree on PID and start ticks. If a process exits or its PID is reused, the single-process calls return `analyzerProcessNotFound` and the vector calls omit it.
 
-Each process has its own elapsed time, measured with a monotonic clock just after each read of `/proc/<pid>/stat`. CPU usage is the increase in user and kernel ticks divided by elapsed seconds, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
+For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
 
-Read and write rates use the byte increases over the same elapsed seconds. When a parent collects an exited child's status, the kernel adds the child's I/O to the parent's counters, so the parent's rates can jump. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
+Read and write rates are the increases in bytes divided by the seconds between the two `io` reads. When a parent collects an exited child's status, the kernel adds the child's I/O to the parent's counters, so the parent's rates can jump. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
 The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.

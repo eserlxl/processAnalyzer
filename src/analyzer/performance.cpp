@@ -40,21 +40,24 @@ struct ProcessSample {
     long long readBytes;
     long long writeBytes;
     bool ioAvailable;
-    std::chrono::steady_clock::time_point time;
+    std::chrono::steady_clock::time_point statTime;
+    std::chrono::steady_clock::time_point ioTime;
 };
 
 utils::Result<ProcessSample> readSample(const std::filesystem::path& procPath, int pid, ProcessUsageMode mode) {
     const auto directory = Internal::ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());
 
-    std::chrono::steady_clock::time_point time;
-    auto info = directory->readStat(&time);
+    std::chrono::steady_clock::time_point statTime;
+    auto info = directory->readStat(&statTime);
     if (!info) {
         const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
         return std::unexpected(info.error() == std::errc::no_such_file_or_directory ? notFound : info.error());
     }
+    std::chrono::steady_clock::time_point ioTime;
     if (mode != ProcessUsageMode::cpu) {
         if (const auto io = directory->readIo(*info); !io) return std::unexpected(io.error());
+        ioTime = std::chrono::steady_clock::now();
     }
     return ProcessSample{
         .pid = pid,
@@ -64,7 +67,8 @@ utils::Result<ProcessSample> readSample(const std::filesystem::path& procPath, i
         .readBytes = info->ioReadBytes,
         .writeBytes = info->ioWriteBytes,
         .ioAvailable = info->ioAvailable,
-        .time = time,
+        .statTime = statTime,
+        .ioTime = ioTime,
     };
 }
 
@@ -91,9 +95,9 @@ long long byteRate(long long before, long long after, std::chrono::steady_clock:
 }
 
 ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& after, double ticksPerSecond) {
-    const auto elapsed = after.time - before.time;
     ProcessUsage usage{.pid = after.pid, .startTimeTicks = after.startTimeTicks};
     if (ticksPerSecond > 0.0) {
+        const auto elapsed = after.statTime - before.statTime;
         const auto ticks = Internal::counterRate(before.userTicks, after.userTicks, elapsed)
                          + Internal::counterRate(before.kernelTicks, after.kernelTicks, elapsed);
         constexpr double percent = 100.0;
@@ -101,6 +105,7 @@ ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& afte
     }
     usage.ioAvailable = before.ioAvailable && after.ioAvailable;
     if (usage.ioAvailable) {
+        const auto elapsed = after.ioTime - before.ioTime;
         usage.readBytesPerSec = byteRate(before.readBytes, after.readBytes, elapsed);
         usage.writeBytesPerSec = byteRate(before.writeBytes, after.writeBytes, elapsed);
     }

@@ -195,13 +195,15 @@ protected:
             mockProc->createDirectoryAt(relativePath.parent_path());
         }
         constexpr mode_t fifoMode = 0600;
+        const auto nextFifo = fifoPath.string() + ".next";
         EXPECT_EQ(::mkfifo(fifoPath.c_str(), fifoMode), 0);
+        EXPECT_EQ(::mkfifo(nextFifo.c_str(), fifoMode), 0);
 
         std::latch ready{1};
         std::atomic<bool> stop{false};
         std::atomic<bool> finished{false};
 
-        auto writeOnce = [&](const std::string& content) -> bool {
+        auto writeOnce = [&](const std::string& content, bool first) -> bool {
             while (!stop.load(std::memory_order_acquire)) {
                 const int rawFd = ::open(fifoPath.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
                 if (rawFd < 0) {
@@ -212,6 +214,13 @@ protected:
                     return false;
                 }
                 utils::ScopedFd fd(rawFd);
+                if (first) {
+                    // The first reader may still be open when the second write starts.
+                    std::filesystem::rename(nextFifo, fifoPath);
+                } else {
+                    // Only the second reader is guaranteed to be inside the measured interval.
+                    std::this_thread::sleep_for(betweenReadsDelay);
+                }
                 size_t written = 0;
                 while (written < content.size()) {
                     const ssize_t n = ::write(fd.get(), content.data() + written, content.size() - written);
@@ -230,11 +239,7 @@ protected:
 
         std::thread writer([&] {
             ready.count_down();
-            if (!writeOnce(firstContent)) {
-                return;
-            }
-            std::this_thread::sleep_for(betweenReadsDelay);
-            if (writeOnce(secondContent)) {
+            if (writeOnce(firstContent, true) && writeOnce(secondContent, false)) {
                 finished.store(true, std::memory_order_release);
             }
         });

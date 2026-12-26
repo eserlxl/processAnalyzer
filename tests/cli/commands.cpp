@@ -14,6 +14,8 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -981,6 +983,59 @@ TEST_F(CliCommandsTest, WatchFramesAreEqual) {
     expectSuccess();
     EXPECT_EQ(std::cout.flags(), savedFlags);
     EXPECT_EQ(std::cout.precision(), savedPrecision);
+}
+
+class WatchFrameTest : public CliCommandsTest {
+    utils::ScopedFd terminal{::posix_openpt(O_RDWR | O_NOCTTY)};
+
+    void SetUp() override {
+        CliCommandsTest::SetUp();
+        if (terminal.get() < 0) GTEST_SKIP() << "No pseudoterminal is available";
+        args.watchIntervalSeconds = 0;
+    }
+
+protected:
+    // Gives stdout back before the assertions, so that the terminal does not swallow their messages.
+    int runOnTerminal() {
+        const StdoutFdCapture captureFd;
+        EXPECT_EQ(::dup2(terminal.get(), STDOUT_FILENO), STDOUT_FILENO);
+        return runCommand(args, analyzer);
+    }
+};
+
+TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
+    // An early clear would take stat away from the sample still to come.
+    class FrameBuffer : public StopOnSecondMarkerBuf {
+    public:
+        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("\n"), stat(std::move(path)) {}
+
+        int_type overflow(int_type ch) override {
+            if (str().empty()) fs::remove(stat);
+            return StopOnSecondMarkerBuf::overflow(ch);
+        }
+
+    private:
+        fs::path stat;
+    };
+
+    for (const auto* command : {"top", "system"}) {
+        SCOPED_TRACE(command);
+        populateSystemTree();
+        args.command = command;
+        err.str("");
+        FrameBuffer buffer(analyzer.getProcPath() / "stat");
+        const ScopedCoutBuf redirect(&buffer);
+        EXPECT_EQ(runOnTerminal(), 1);
+        EXPECT_TRUE(buffer.str().starts_with("\033[2J\033[H=== ")) << buffer.str();
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+    }
+}
+
+TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
+    args.command = "top";
+    EXPECT_EQ(runOnTerminal(), 1);
+    EXPECT_TRUE(err.str().starts_with("Error sampling process CPU usage: ")) << err.str();
+    EXPECT_TRUE(out.str().empty()) << out.str();
 }
 
 TEST_F(CliCommandsTest, NoScreenCodesInFiles) {

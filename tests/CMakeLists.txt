@@ -19,6 +19,5 @@ target_link_libraries(ProcessAnalyzerTests PRIVATE
 
 set_target_properties(ProcessAnalyzerTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
-# Add a single test to CTest
 include(GoogleTest)
-gtest_discover_tests(ProcessAnalyzerTests)
+gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)

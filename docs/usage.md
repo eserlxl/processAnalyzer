@@ -127,11 +127,13 @@ still prints the sections that succeeded (in both text and JSON output). It
 exits with status 1 only when no section could be read. Sections absent on the
 machine (such as swap when disabled) are omitted without error.
 
-**Live monitoring:** pass `--watch [SECONDS]` to refresh the report continuously
-until interrupted with Ctrl-C. When standard output is a terminal the screen is
-cleared before each frame; otherwise frames are separated by an empty line with
-no terminal escape codes. The interval defaults to 2 seconds. Use `--output json`
-for a single JSON snapshot. Choose either `--watch` or `--output json`.
+For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
+interrupted with Ctrl-C.
+The interval is a pause after each frame and defaults to 2 seconds. On a terminal,
+the previous report stays visible during sampling. The screen clears just before
+the new report appears. Redirected output separates frames with an empty line
+and contains no terminal escape codes. Use `--output json` for a single JSON
+snapshot. Choose either `--watch` or `--output json`.
 ```bash
 ./processAnalyzer system --watch 1
 ```
@@ -160,7 +162,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--io` — rank by disk I/O (read + write bytes per second) instead of CPU. Processes whose counters you may not read come last, with `N/A` in the table and `null` in JSON.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
-- `--watch [SECONDS]` — refresh the ranking continuously until interrupted with Ctrl-C. When standard output is a terminal the screen is cleared before each frame; otherwise frames are separated by an empty line with no terminal escape codes. The interval defaults to 2 seconds. Choose either `--watch` or `--output json`.
+- `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause after each frame and defaults to 2 seconds. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
 ```bash
@@ -405,7 +407,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [ms]` | Wait once (default 200 ms) and show the process's share of total CPU capacity and disk bytes read and written per second over the same measured interval. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once between scans (default 200 ms). The process's share of total CPU capacity uses the time between `stat` reads. Disk read and write rates in bytes per second use the time between `io` reads. I/O shows `N/A` if either read fails. |
 
 ### General Options
 

@@ -295,7 +295,7 @@ TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-TEST_F(UsageSamplingTest, CpuAndIoUseTheSameElapsedTimeBetweenStatReads) {
+TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
     constexpr unsigned int cpuCount = 2;
     mockProc->createSystemStat(std::vector<MockProc::SystemStatData>(cpuCount + 1));
@@ -305,29 +305,44 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheSameElapsedTimeBetweenStatReads) {
     mockProc->createProcFile(samplePid, "stat.next", stat.toString());
     constexpr unsigned long bytes = 10000;
     mockProc->createIo(samplePid, {});
-    mockProc->createProcFile(samplePid, "io.next", MockProc::ProcIoStats{.readBytes = bytes}.toString());
 
-    // Holding the first I/O read open makes the measured interval longer than the requested wait.
-    constexpr std::chrono::milliseconds delay{100};
     const auto dir = mockRootPath / std::to_string(samplePid);
+    const auto nextIo = dir / "io.next";
+    ASSERT_EQ(::mkfifo(nextIo.c_str(), 0600), 0);
+    using Clock = std::chrono::steady_clock;
+    constexpr std::chrono::milliseconds firstDelay{20};
+    const auto start = Clock::now();
+    Clock::time_point firstIo;
+    std::chrono::duration<double> maxCpuTime{};
+    std::jthread writer([&] {
+        std::ofstream second(nextIo);
+        // Both stat reads are complete. Keep the I/O interval longer even under load.
+        maxCpuTime = Clock::now() - start;
+        std::this_thread::sleep_for(2 * maxCpuTime);
+        second << MockProc::ProcIoStats{.readBytes = bytes, .writeBytes = bytes}.toString();
+    });
     const auto usages = sampleWithChange(dir / "io", [&] {
         fs::rename(dir / "stat.next", dir / "stat");
-        fs::rename(dir / "io.next", dir / "io");
-        std::this_thread::sleep_for(delay);
+        fs::remove(dir / "io");
+        fs::create_hard_link(nextIo, dir / "io");
+        std::this_thread::sleep_for(firstDelay);
+        firstIo = Clock::now();
     }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+    writer.join();
+    const std::chrono::duration<double> maxIoTime = Clock::now() - firstIo;
 
     ASSERT_TRUE(usages);
     ASSERT_EQ(usages->size(), 1U);
     const auto& usage = usages->front();
     EXPECT_EQ(usage.startTimeTicks, stat.starttime);
-    EXPECT_GT(usage.cpuPercentage, 0.0);
-    ASSERT_TRUE(usage.ioAvailable);
-    EXPECT_GT(usage.readBytesPerSec, 0);
-    EXPECT_LE(usage.readBytesPerSec, bytes / std::chrono::duration<double>(delay).count());
-    // Both rates describe one tick and the same byte increment, to within integer truncation.
     const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
-    const double bytesPerPercent = bytes * static_cast<double>(ticks) * cpuCount / 100.0;
-    EXPECT_NEAR(usage.cpuPercentage * bytesPerPercent, static_cast<double>(usage.readBytesPerSec), 1.0);
+    const double percentPerTick = 100.0 / (static_cast<double>(ticks) * cpuCount);
+    EXPECT_GE(usage.cpuPercentage, percentPerTick / maxCpuTime.count());
+    EXPECT_LE(usage.cpuPercentage, percentPerTick / std::chrono::duration<double>(firstDelay).count());
+    ASSERT_TRUE(usage.ioAvailable);
+    EXPECT_GE(usage.readBytesPerSec, static_cast<long long>(bytes / maxIoTime.count()));
+    EXPECT_LE(usage.readBytesPerSec, bytes / (2 * maxCpuTime.count()));
+    EXPECT_EQ(usage.writeBytesPerSec, usage.readBytesPerSec);
 }
 
 TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
