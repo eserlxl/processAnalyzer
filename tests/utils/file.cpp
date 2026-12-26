@@ -6,10 +6,13 @@
 #include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
-#include <string>
-#include <span>
-#include <vector>
 #include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unistd.h>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -48,19 +51,24 @@ TEST_F(UtilsNewApiTest, ReadBinaryFileErrorHandling) {
     // Path is a directory
     auto resultDir = utils::readBinaryFile(testDir);
     ASSERT_FALSE(resultDir.has_value());
-    EXPECT_EQ(resultDir.error(), utils::make_error_code(utils::UtilsError::ioError)); // tellg() on a directory returns -1
+    EXPECT_EQ(resultDir.error(), std::make_error_code(std::errc::is_a_directory));
     
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     // Permission denied (assuming we can make a file unreadable)
     fs::path unreadableFile = testDir / "unreadable.bin";
     std::ofstream(unreadableFile) << "secret";
     fs::permissions(unreadableFile, fs::perms::none, fs::perm_options::replace);
     
     auto resultUnreadable = utils::readBinaryFile(unreadableFile);
-    ASSERT_FALSE(resultUnreadable.has_value());
-    EXPECT_EQ(resultUnreadable.error(), utils::make_error_code(utils::UtilsError::ioError));
 
     // Restore permissions for cleanup
     fs::permissions(unreadableFile, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::add);
+
+    ASSERT_FALSE(resultUnreadable.has_value());
+    EXPECT_EQ(resultUnreadable.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
         
 TEST_F(UtilsNewApiTest, WriteFunctionsFileTooLarge) {
@@ -74,6 +82,10 @@ TEST_F(UtilsNewApiTest, WriteFunctionsFileTooLarge) {
     auto resultWb = utils::writeTextFile(testFilePath, std::string_view(reinterpret_cast<const char*>(dummyContent.data()), dummyContent.size()));
     ASSERT_TRUE(resultWb.has_value()); // Should succeed with small content
 
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     // Simulate permission denied for write operations
     fs::path noWriteDir = testDir / "no_write";
     fs::create_directory(noWriteDir);
@@ -81,11 +93,12 @@ TEST_F(UtilsNewApiTest, WriteFunctionsFileTooLarge) {
 
     fs::path noWriteFile = noWriteDir / "file.txt";
     auto writeResultPerm = utils::writeTextFile(noWriteFile, "test");
-    ASSERT_FALSE(writeResultPerm.has_value());
-    EXPECT_EQ(writeResultPerm.error(), utils::make_error_code(utils::UtilsError::ioError));
 
     // Restore permissions for cleanup
     fs::permissions(noWriteDir, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
+
+    ASSERT_FALSE(writeResultPerm.has_value());
+    EXPECT_EQ(writeResultPerm.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 TEST_F(UtilsNewApiTest, CreateTemporaryDirectoryValidation) {
@@ -109,6 +122,10 @@ TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
     ASSERT_FALSE(resultRead.has_value());
     EXPECT_EQ(resultRead.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
     // Test write with permission denied
     fs::path noWriteDir = testDir / "no_write_text_dir";
     fs::create_directory(noWriteDir);
@@ -116,11 +133,12 @@ TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
 
     fs::path noWriteFile = noWriteDir / "output.txt";
     auto resultWrite = utils::writeTextFile(noWriteFile, "hello");
-    ASSERT_FALSE(resultWrite.has_value());
-    EXPECT_EQ(resultWrite.error(), utils::make_error_code(utils::UtilsError::ioError));
 
     // Restore permissions for cleanup
     fs::permissions(noWriteDir, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec, fs::perm_options::replace);
+
+    ASSERT_FALSE(resultWrite.has_value());
+    EXPECT_EQ(resultWrite.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 // --------------------------------------------------------------------------
@@ -169,4 +187,135 @@ TEST_F(UtilsNewApiTest, TemporaryFiles) {
     fs::remove(tempFile.value());
     fs::remove(tempFile2.value());
     fs::remove_all(tempDir.value());
+}
+
+class FileResultTest : public TempDirTest {
+};
+
+TEST_F(FileResultTest, WriteTextFileToDevFullFailsWithNoSpace) {
+    const fs::path devFull{"/dev/full"};
+    if (!fs::exists(devFull)) {
+        GTEST_SKIP() << "/dev/full is not available";
+    }
+
+    auto result = utils::writeTextFile(devFull, "short write");
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), std::make_error_code(std::errc::no_space_on_device));
+}
+
+TEST_F(FileResultTest, AppendToFileToDevFullFailsWithNoSpace) {
+    const fs::path devFull{"/dev/full"};
+    if (!fs::exists(devFull)) {
+        GTEST_SKIP() << "/dev/full is not available";
+    }
+
+    auto result = utils::appendToFile(devFull, "short append");
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), std::make_error_code(std::errc::no_space_on_device));
+}
+
+TEST_F(FileResultTest, ReadDeniedFileReturnsPermissionDenied) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
+    const fs::path deniedFile = testDir / "mode_000.txt";
+    ASSERT_TRUE(utils::writeTextFile(deniedFile, "secret").has_value());
+    fs::permissions(deniedFile, fs::perms::none, fs::perm_options::replace);
+
+    auto textResult = utils::readTextFile(deniedFile);
+    auto binaryResult = utils::readBinaryFile(deniedFile);
+
+    fs::permissions(deniedFile, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+
+    ASSERT_FALSE(textResult.has_value());
+    EXPECT_EQ(textResult.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
+    EXPECT_EQ(textResult.error(), std::errc::permission_denied);
+
+    ASSERT_FALSE(binaryResult.has_value());
+    EXPECT_EQ(binaryResult.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
+    EXPECT_EQ(binaryResult.error(), std::errc::permission_denied);
+}
+
+TEST_F(FileResultTest, ReadBinaryFileReadsProcPseudoFile) {
+    const fs::path procStatus{"/proc/self/status"};
+    if (!fs::exists(procStatus)) {
+        GTEST_SKIP() << "/proc/self/status is not available";
+    }
+
+    auto result = utils::readBinaryFile(procStatus);
+    ASSERT_TRUE(result.has_value());
+    ASSERT_FALSE(result.value().empty());
+
+    const std::string_view text(reinterpret_cast<const char*>(result.value().data()), result.value().size());
+    EXPECT_NE(text.find("Name:"), std::string_view::npos);
+    EXPECT_NE(text.find("Pid:"), std::string_view::npos);
+}
+
+TEST_F(FileResultTest, EmbeddedNulPathIsRejected) {
+    const fs::path prefixFile = testDir / "report";
+    const std::string originalContent = "keep intact";
+    ASSERT_TRUE(utils::writeTextFile(prefixFile, originalContent).has_value());
+
+    std::string rawWithNul = prefixFile.native();
+    rawWithNul.push_back('\0');
+    rawWithNul.append(".old");
+    const fs::path badPath(rawWithNul);
+
+    auto writeRes = utils::writeTextFile(badPath, "clobbered");
+    ASSERT_FALSE(writeRes.has_value());
+    EXPECT_EQ(writeRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto appendRes = utils::appendToFile(badPath, "extra");
+    ASSERT_FALSE(appendRes.has_value());
+    EXPECT_EQ(appendRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto readTextRes = utils::readTextFile(badPath);
+    ASSERT_FALSE(readTextRes.has_value());
+    EXPECT_EQ(readTextRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto readBinRes = utils::readBinaryFile(badPath);
+    ASSERT_FALSE(readBinRes.has_value());
+    EXPECT_EQ(readBinRes.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+
+    auto verifyRes = utils::readTextFile(prefixFile);
+    ASSERT_TRUE(verifyRes.has_value());
+    EXPECT_EQ(verifyRes.value(), originalContent);
+}
+
+TEST_F(FileResultTest, ReadThroughRegularFileReturnsFileNotFound) {
+    const fs::path regularFile = testDir / "regular.txt";
+    ASSERT_TRUE(utils::writeTextFile(regularFile, "data").has_value());
+
+    const fs::path invalidChild = regularFile / "child";
+    auto textRes = utils::readTextFile(invalidChild);
+    ASSERT_FALSE(textRes.has_value());
+    EXPECT_EQ(textRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+
+    auto binRes = utils::readBinaryFile(invalidChild);
+    ASSERT_FALSE(binRes.has_value());
+    EXPECT_EQ(binRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+}
+
+TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
+    constexpr size_t payloadSize = 20000;
+    constexpr size_t byteModulus = 256;
+    std::string payload;
+    payload.reserve(payloadSize);
+    for (size_t i = 0; i < payloadSize; ++i) {
+        payload.push_back(static_cast<char>(i % byteModulus));
+    }
+
+    const fs::path filePath = testDir / "multi_chunk.bin";
+    ASSERT_TRUE(utils::writeTextFile(filePath, payload).has_value());
+
+    auto textRes = utils::readTextFile(filePath);
+    ASSERT_TRUE(textRes.has_value());
+    EXPECT_EQ(textRes.value(), payload);
+
+    auto binRes = utils::readBinaryFile(filePath);
+    ASSERT_TRUE(binRes.has_value());
+    ASSERT_EQ(binRes.value().size(), payload.size());
+    const std::string_view binView(reinterpret_cast<const char*>(binRes.value().data()), binRes.value().size());
+    EXPECT_EQ(binView, payload);
 }

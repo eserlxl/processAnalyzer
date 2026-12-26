@@ -2,91 +2,162 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/file.h"
+#include "utils/path.h"
+#include <array>
 #include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <fstream>
-#include <iterator>
+#include <limits>
+#include <type_traits>
+#include <unistd.h>
 #include <vector>
 
 namespace utils {
 
-// Helper to generate random string for temp files
 namespace {
+
+constexpr size_t readChunkSize = 8192;
+
+::std::error_code errorFromErrno(int err) {
+  switch (err) {
+    case ENOENT:
+    case ENOTDIR:
+      return make_error_code(UtilsError::fileNotFound);
+    case EACCES:
+    case EPERM:
+      return make_error_code(UtilsError::permissionDenied);
+    default:
+      if (err == 0) {
+        return make_error_code(UtilsError::ioError);
+      }
+      return {err, ::std::generic_category()};
+  }
+}
+
+class ScopedFd {
+public:
+  explicit ScopedFd(int fd) noexcept : fd(fd) {}
+  ~ScopedFd() {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
+  ScopedFd(const ScopedFd&) = delete;
+  ScopedFd& operator=(const ScopedFd&) = delete;
+  ScopedFd(ScopedFd&&) = delete;
+  ScopedFd& operator=(ScopedFd&&) = delete;
+
+  [[nodiscard]] int get() const noexcept { return fd; }
+
+private:
+  int fd;
+};
+
+template <typename Container>
+Result<Container> readFromPath(const ::std::filesystem::path& path) {
+  if (hasEmbeddedNul(path)) {
+    return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
+  }
+
+  int rawFd = -1;
+  do {
+    errno = 0;
+    rawFd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  } while (rawFd == -1 && errno == EINTR);
+  if (rawFd == -1) {
+    const int err = errno;
+    return ::std::unexpected(errorFromErrno(err));
+  }
+  ScopedFd fd(rawFd);
+
+  Container content;
+  ::std::array<char, readChunkSize> chunk{};
+
+  while (true) {
+    errno = 0;
+    const ssize_t bytesRead = ::read(fd.get(), chunk.data(), chunk.size());
+    if (bytesRead < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      const int err = errno;
+      return ::std::unexpected(errorFromErrno(err));
+    }
+    if (bytesRead == 0) {
+      break;
+    }
+
+    const auto count = static_cast<size_t>(bytesRead);
+    if (count > content.max_size() || content.size() > content.max_size() - count) {
+      return ::std::unexpected(make_error_code(UtilsError::fileTooLarge));
+    }
+
+    if constexpr (::std::is_same_v<Container, ::std::string>) {
+      content.append(chunk.data(), count);
+    } else {
+      const auto oldSize = content.size();
+      content.resize(oldSize + count);
+      ::std::memcpy(content.data() + oldSize, chunk.data(), count);
+    }
+  }
+
+  return content;
+}
 
 Result<void> writeToPath(const ::std::filesystem::path& path, const void* data,
                          size_t size, ::std::ios_base::openmode mode) {
-  ::std::ofstream file(path, mode);
-  if (!file.is_open()) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
+  if (hasEmbeddedNul(path)) {
+    return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
   if (size >
       static_cast<size_t>(::std::numeric_limits<::std::streamsize>::max())) {
     return ::std::unexpected(make_error_code(UtilsError::fileTooLarge));
   }
-  if (file.write(static_cast<const char*>(data),
-                 static_cast<::std::streamsize>(size))) {
-    return {};
+
+  errno = 0;
+  ::std::ofstream file(path, mode);
+  if (!file.is_open()) {
+    const int err = errno;
+    return ::std::unexpected(errorFromErrno(err));
   }
-  return ::std::unexpected(make_error_code(UtilsError::ioError));
+
+  if (size > 0) {
+    errno = 0;
+    file.write(static_cast<const char*>(data),
+               static_cast<::std::streamsize>(size));
+    if (!file) {
+      const int err = errno;
+      return ::std::unexpected(errorFromErrno(err));
+    }
+  }
+
+  errno = 0;
+  file.flush();
+  if (!file) {
+    const int err = errno;
+    return ::std::unexpected(errorFromErrno(err));
+  }
+
+  errno = 0;
+  file.close();
+  if (!file) {
+    const int err = errno;
+    return ::std::unexpected(errorFromErrno(err));
+  }
+
+  return {};
 }
 
 } // namespace
 
 Result<::std::vector<::std::byte>>
 readBinaryFile(const ::std::filesystem::path& path) {
-  ::std::error_code ec;
-  if (!::std::filesystem::exists(path, ec)) {
-    if (ec)
-      return ::std::unexpected(ec);
-    return ::std::unexpected(make_error_code(UtilsError::fileNotFound));
-  }
-
-  ::std::ifstream file(path, ::std::ios::binary | ::std::ios::ate);
-  if (!file.is_open()) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
-  }
-
-  auto fileSize = file.tellg();
-  if (fileSize < 0) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
-  }
-  if (static_cast<uintmax_t>(fileSize) >
-      ::std::numeric_limits<size_t>::max()) {
-    return ::std::unexpected(make_error_code(UtilsError::fileTooLarge));
-  }
-
-  ::std::vector<::std::byte> buffer(static_cast<size_t>(fileSize));
-  file.seekg(0, ::std::ios::beg);
-
-  if (!file.read(reinterpret_cast<char*>(buffer.data()), fileSize)) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
-  }
-
-  return buffer;
+  return readFromPath<::std::vector<::std::byte>>(path);
 }
 
 Result<::std::string> readTextFile(const ::std::filesystem::path& path) {
-  ::std::error_code ec;
-  if (!::std::filesystem::exists(path, ec)) {
-    if (ec)
-      return ::std::unexpected(ec);
-    return ::std::unexpected(make_error_code(UtilsError::fileNotFound));
-  }
-
-  ::std::ifstream file(path);
-  if (!file.is_open()) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
-  }
-
-  try {
-    ::std::string content((::std::istreambuf_iterator<char>(file)),
-                          ::std::istreambuf_iterator<char>());
-    if (file.bad()) {
-      return ::std::unexpected(make_error_code(UtilsError::ioError));
-    }
-    return content;
-  } catch (const ::std::ios_base::failure&) {
-    return ::std::unexpected(make_error_code(UtilsError::ioError));
-  }
+  return readFromPath<::std::string>(path);
 }
 
 Result<void> writeTextFile(const ::std::filesystem::path& path,

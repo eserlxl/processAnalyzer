@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 class GetProcessEnvironmentTest : public ::testing::Test {
@@ -49,6 +50,24 @@ TEST_F(GetProcessEnvironmentTest, ReturnsEnvironmentEntries) {
 TEST_F(GetProcessEnvironmentTest, AbsentPidReturnsError) {
     auto result = analyzer.getProcessEnvironment(kAbsentPid);
     EXPECT_FALSE(result.has_value());
+}
+
+TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "Permission checks are bypassed when running as root";
+    }
+
+    const auto environPath = std::filesystem::path(mockProc->getPath()) / std::to_string(kPid) / "environ";
+    std::filesystem::permissions(environPath, std::filesystem::perms::none, std::filesystem::perm_options::replace);
+
+    auto result = analyzer.getProcessEnvironment(kPid);
+
+    std::filesystem::permissions(environPath,
+                                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::replace);
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 TEST(GetProcessEnvironmentEdgeCases, EntryWithEqualsInValuePreserved) {

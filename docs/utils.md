@@ -84,13 +84,15 @@ These functions provide a comprehensive interface for interacting with the file 
 
 ### File I/O
 
-- `Result<std::string> readTextFile(const std::filesystem::path& path)`: Reads the entire content of a text file into a `std::string`.
-- `Result<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path)`: Reads the entire content of a binary file into a `std::vector<std::byte>`.
-- `Result<void> writeTextFile(const std::filesystem::path& path, std::string_view content)`: Writes `content` to a text file, overwriting it if it exists.
+File I/O functions reject paths containing embedded NUL bytes with `UtilsError::invalidArgument`. Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permission failures (`EACCES`, `EPERM`) return `UtilsError::permissionDenied`, and other OS errors return the corresponding `std::generic_category()` error code.
+
+- `Result<std::string> readTextFile(const std::filesystem::path& path)`: Reads the entire content of a file into a `std::string`.
+- `Result<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path)`: Reads the entire content of a binary file (including pseudo-files such as `/proc` entries) into a `std::vector<std::byte>`.
+- `Result<void> writeTextFile(const std::filesystem::path& path, std::string_view content)`: Writes `content` to a file, overwriting it if it exists, and checks both flush and close before returning success.
 - `Result<void> writeBinaryFile(const std::filesystem::path& path, std::span<const std::byte> content)`: Writes `content` to a binary file, overwriting it if it exists.
 - `Result<void> writeTextFileAtomic(const std::filesystem::path& path, std::string_view content)`: Atomically writes content to a text file by writing to a temporary file and then renaming.
 - `Result<void> writeBinaryFileAtomic(const std::filesystem::path& path, std::span<const std::byte> content)`: Atomically writes content to a binary file.
-- `Result<void> appendToFile(const std::filesystem::path& path, std::string_view content)`: Appends `content` to the end of a text file.
+- `Result<void> appendToFile(const std::filesystem::path& path, std::string_view content)`: Appends `content` to the end of a file and checks both flush and close before returning success.
 - `Result<void> appendToBinaryFile(const std::filesystem::path& path, std::span<const std::byte> content)`: Appends `content` to the end of a binary file.
 - `Result<std::vector<std::string>> readLines(const std::filesystem::path& path)`: Reads all lines from a text file into a vector of strings.
 
@@ -180,6 +182,7 @@ int main() {
 - `std::string getFileExtension(const std::filesystem::path& path)`: Extracts the file extension from a path.
 - `std::filesystem::path getParentPath(const std::filesystem::path& path)`: Gets the parent path of a given path.
 - `std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths)`: Joins multiple path components into a single path.
+- `bool hasEmbeddedNul(const std::filesystem::path& path)`: Returns `true` if the path's native representation contains an embedded NUL byte.
 - `Result<void> createSymlink(const std::filesystem::path& target, const std::filesystem::path& link)`: Creates a symbolic link.
 - `Result<std::filesystem::path> readSymlink(const std::filesystem::path& link)`: Reads the target of a symbolic link.
 - `bool isSymlink(const std::filesystem::path& path)`: Checks if a path is a symbolic link.

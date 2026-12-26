@@ -69,4 +69,8 @@ std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths)
     return result;
 }
 
+bool hasEmbeddedNul(const std::filesystem::path& path) {
+    return path.native().contains(static_cast<std::filesystem::path::value_type>('\0'));
+}
+
 } // namespace utils
