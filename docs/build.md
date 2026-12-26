@@ -110,3 +110,4 @@ target_link_libraries(my_app PRIVATE processAnalyzerLib)
 ```
 
 With `add_subdirectory`, the parent project gets only the library targets and no install rules.
+To link these targets into a shared library, set `CMAKE_POSITION_INDEPENDENT_CODE` to `ON` in the parent project before calling `add_subdirectory`.

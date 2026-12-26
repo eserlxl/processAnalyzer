@@ -670,7 +670,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             const auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
             if (value && (!interval || *interval <= 0)) {
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value
-                          << "'. Use a positive integer.\n";
+                          << "'. Use a positive integer up to 2147483647.\n";
                 return std::nullopt;
             }
             if (arg == "--perf") {

@@ -1947,9 +1947,21 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     for (const auto* port : {"65536", "-1", "abc"}) {
         expectRejection({"list", "--network", port}, {"Invalid port", port, "--network", "1-65535"});
     }
-    expectRejection({"system", "--watch", "0"}, {"--watch", "'0'", "positive integer"});
-    expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", "positive integer"});
-    expectRejection({"top", "--watch", "99999999999999999999"}, {"--watch", "positive integer"});
+    constexpr std::string_view intervalRange = "Use a positive integer up to 2147483647.";
+    for (const auto* value : {"0", "2147483648"}) {
+        const auto quotedValue = "'" + std::string(value) + "'";
+        expectRejection({"system", "--watch", value}, {"--watch", quotedValue, intervalRange});
+        expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, intervalRange});
+    }
+    expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", intervalRange});
+    expectRejection({"top", "--watch", "99999999999999999999"}, {"--watch", intervalRange});
+
+    const auto watch = parse({"system", "--watch", "2147483647"});
+    ASSERT_TRUE(watch);
+    EXPECT_EQ(watch->watchIntervalSeconds, 2147483647);
+    const auto perf = parse({"pid", "42", "--perf", "2147483647"});
+    ASSERT_TRUE(perf);
+    EXPECT_EQ(perf->perfDurationMs, 2147483647);
 }
 
 TEST_F(NetworkOptionTest, LeavesOptionsAndWordsAfterOptionalNumbers) {

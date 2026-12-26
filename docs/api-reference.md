@@ -65,7 +65,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 -   `utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const` samples one process's read and write rates.
 -   `utils::Result<std::vector<ProcessDiskIoUsage>> getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const` samples read and write rates for all listed PIDs over one interval.
 
-The two reads must agree on PID and start ticks. If a process exits or its PID is reused, the single-process calls return `analyzerProcessNotFound` and the vector calls omit it.
+The two reads must agree on PID and start ticks. If the process's directory in `/proc` is gone or now belongs to another process, the single-process calls return `analyzerProcessNotFound` and the vector calls omit it. A zombie can still appear in the results until its parent collects it.
 
 For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
 

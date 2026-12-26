@@ -124,8 +124,8 @@ The `system` command prints a snapshot of system-wide resource usage.
 
 If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
-exits with status 1 only when no section could be read. Sections absent on the
-machine (such as swap when disabled) are omitted without error.
+exits with status 1 only when no section could be read. When swap is disabled,
+the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0.
 
 For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
 interrupted with Ctrl-C.
@@ -145,8 +145,9 @@ snapshot. Choose either `--watch` or `--output json`.
 By default, `top` ranks processes by their share of the whole machine's CPU
 capacity. One fully busy CPU on a four-CPU machine accounts for 25%.
 For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
-scans and measures the time between reads for each process. It skips processes
-that exit or whose PID is reused during the scan. In all three rankings,
+scans and measures the time between reads for each process. It skips a process
+if its directory in `/proc` disappears or now belongs to another process.
+A zombie can still appear until its parent collects it. In all three rankings,
 ties stay in ascending PID order.
 
 **Syntax:**

@@ -170,7 +170,7 @@ Include `utils/filesystem_attributes.h` for status and permissions.
   - `int maxDepth = -1`: Maximum recursion depth (`-1` for unlimited).
 - `Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {})`: Traverses a directory, invoking the callback for each entry that matches the options.
   - **Links:** without `followSymlinks` every link is passed to the callback as a file and never entered. With it, links to directories are entered, links that lead nowhere are passed as files, and a directory that is already on the current path is passed to the callback but not entered again.
-  - **Errors:** a missing root returns `UtilsError::fileNotFound`, a root that is not a directory `UtilsError::notADirectory`, and an empty callback or a `maxDepth` below `-1` `UtilsError::invalidArgument`. When the callback returns `TraversalControl::stop`, the result is `UtilsError::traversalStopped`. A directory that cannot be opened ends the walk with the operating system's error. A directory removed during the walk is skipped.
+  - **Errors:** a missing root returns `UtilsError::fileNotFound`, a root that is not a directory `UtilsError::notADirectory`, and an empty callback or a `maxDepth` below `-1` `UtilsError::invalidArgument`. When the callback returns `TraversalControl::stop`, the result is `UtilsError::traversalStopped`. A directory that cannot be opened ends the walk with the operating system's error. Removing a subdirectory during the walk causes no error. The callback may still receive its entry.
 
 **Example: Find all `.cpp` files in a directory**
 ```cpp
