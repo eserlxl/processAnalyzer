@@ -108,6 +108,24 @@ TEST_F(CliCommandsTest, ListFieldWithNoMatches) {
     EXPECT_TRUE(out.str().empty());
 }
 
+TEST_F(CliCommandsTest, ListFiltersByPid) {
+    args.pid = workerPid;
+    args.outputFormat = "json";
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "[\n  {\n    \"pid\": 200,\n    \"name\": \"worker\"\n  }\n]\n");
+}
+
+TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
+    args.pid = absentPid;
+    args.singleField = "pid";
+
+    expectSuccess();
+
+    EXPECT_TRUE(out.str().empty());
+}
+
 TEST_F(CliCommandsTest, ListTree) {
     args.outputFormat = "tree";
 
@@ -212,6 +230,18 @@ TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}]\n");
+}
+
+TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
+    args.command = "top";
+    args.outputFormat = "json";
+    args.topByMem = true;
+    args.topCount = 1;
+    args.pid = parentPid;
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
 }
 
 TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {

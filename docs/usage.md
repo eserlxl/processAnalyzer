@@ -335,7 +335,10 @@ Use these options with the `show` command to include additional details. May req
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
-| `--pid <pid>`, `-p <pid>` | Target Process ID for the `show` command. |
+| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, and every `top` mode to that PID. Other listing and ranking filters still apply. An absent process yields no matches in listings and rankings. |
+
+`pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
+`system` and `summary` also reject these options.
 
 ---
 

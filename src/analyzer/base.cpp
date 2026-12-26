@@ -195,7 +195,8 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     // Sorted queries require all results before ordering — fall back to queryProcesses.
     const bool needsSort =
         sortBy != ProcessSortField::pid || sortOrder != SortOrder::asc;
-    if (needsSort) {
+    // A PID lookup also uses queryProcesses to avoid enumerating all processes.
+    if (filter.pidFilter || needsSort) {
         auto queryResult = queryProcesses(filter, sortBy, sortOrder);
         if (queryResult) {
             for (const auto& pInfo : queryResult.value()) {

@@ -168,7 +168,7 @@ void printUsage() {
               << "\nOptions:\n"
               << "  -h, --help               Show this help message\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
-              << "  -p, --pid <pid>          Filter or show details for a specific Process ID\n"
+              << "  -p, --pid <pid>          Select a positive PID for show, list, name, user, or top\n"
               << "  --name <name>            Filter processes by name (contains)\n"
               << "  -u, --user <username>    Filter processes by username\n"
               << "  -s, --state <char>       Filter processes by state (e.g., 'R', 'S', 'Z')\n"
@@ -240,7 +240,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                         std::cerr << "Error: 'pid' command requires a PID value.\n";
                         return std::nullopt;
                     }
-                    if (auto pid = parseIntWithinRange(cliArgs.front())) {
+                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
                         args.pid = pid;
                         cliArgs.erase(cliArgs.begin());
                     } else {
@@ -266,7 +266,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                         std::cerr << "Error: 'signal' command requires a PID value.\n";
                         return std::nullopt;
                     }
-                    if (auto pid = parseIntWithinRange(cliArgs.front())) {
+                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
                         args.pid = pid;
                         cliArgs.erase(cliArgs.begin());
                     } else {
@@ -289,7 +289,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                         std::cerr << "Error: 'renice' command requires a PID value.\n";
                         return std::nullopt;
                     }
-                    if (auto pid = parseIntWithinRange(cliArgs.front())) {
+                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
                         args.pid = pid;
                         cliArgs.erase(cliArgs.begin());
                     } else {
@@ -315,7 +315,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                         std::cerr << "Error: 'affinity' command requires a PID value.\n";
                         return std::nullopt;
                     }
-                    if (auto pid = parseIntWithinRange(cliArgs.front())) {
+                    if (auto pid = parseIntWithinRange(cliArgs.front()); pid && *pid > 0) {
                         args.pid = pid;
                         cliArgs.erase(cliArgs.begin());
                     } else {
@@ -362,11 +362,16 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             return args;
         }
         if (arg == "--pid" || arg == "-p") {
+            if (args.command != "show" && args.command != "list" && args.command != "name" &&
+                args.command != "user" && args.command != "top") {
+                std::cerr << "Error: " << arg << " cannot be used with '" << args.command << "'.\n";
+                return std::nullopt;
+            }
             if (i + 1 >= cliArgs.size()) {
                 std::cerr << "Error: --pid requires an argument.\n";
                 return std::nullopt;
             }
-            if (auto pid = parseIntWithinRange(cliArgs[++i])) {
+            if (auto pid = parseIntWithinRange(cliArgs[++i]); pid && *pid > 0) {
                 args.pid = pid;
             } else {
                 std::cerr << "Error: Invalid PID '" << cliArgs[i] << "'.\n";
@@ -791,12 +796,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 }
 
 bool hasStaticProcessFilter(const ParsedArguments& args) {
-    // Must list every args field that populates a ProcessFilter static criterion in
-    // main.cpp (name/cmdline substring + regex, user, state, uid, ppid, and the
-    // thread/memory/priority ranges). The name and cmdline regex patterns were
-    // historically missing here, so `top --name-regex`/`--cmdline-regex` set a filter
-    // that was never applied.
-    return args.name || args.nameRegexPattern || args.cmdlineFilter ||
+    // Keep in sync with makeProcessFilter so top applies every static criterion.
+    return args.pid || args.name || args.nameRegexPattern || args.cmdlineFilter ||
            args.cmdlineRegexPattern || args.executablePathFilter ||
            args.executablePathRegexPattern || args.user || args.stateFilter ||
            args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||

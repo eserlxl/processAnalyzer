@@ -30,6 +30,7 @@ bool applyRangeFilter(const std::optional<T>& minVal,
 namespace Internal {
 
 bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) {
+    if (filter.pidFilter && pInfo.pid != *filter.pidFilter) return false;
     if (!applyStringFilter(filter.nameContains, filter.nameRegex, pInfo.name)) return false;
     if (!applyStringFilter(filter.cmdlineContains, filter.cmdlineRegex, pInfo.cmdline)) return false;
     if (!applyStringFilter(filter.executablePathContains, filter.executablePathRegex, pInfo.executablePath)) return false;

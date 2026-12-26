@@ -149,7 +149,8 @@ struct ProcessFilter {
     };
     std::optional<NetworkFilterCriteria> networkConnectionFilter;
 
-    std::optional<ProcessPredicate> customPredicate; 
+    std::optional<ProcessPredicate> customPredicate;
+    std::optional<pid_t> pidFilter;
 };
 
 enum class ProcessSortField : std::uint8_t {

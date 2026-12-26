@@ -491,6 +491,54 @@ TEST_F(ArgsTestFixture, ParseCommandLineMissingPidValue) {
     ASSERT_FALSE(parsedArgs.has_value());
 }
 
+class PidOptionTest : public ArgsTestFixture {};
+
+TEST_F(PidOptionTest, RejectsPidOptionAfterPositionalPid) {
+    auto argv = makeArgv({"processAnalyzer", "pid", "1234", "--pid", "5678"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+}
+
+TEST_F(PidOptionTest, RejectsPidOptionForSignal) {
+    auto argv = makeArgv({"processAnalyzer", "signal", "1234", "0", "--pid", "5678"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+}
+
+TEST_F(PidOptionTest, RejectsPidOptionForRenice) {
+    auto argv = makeArgv({"processAnalyzer", "renice", "1234", "5", "--pid", "5678"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+}
+
+TEST_F(PidOptionTest, RejectsShortPidOptionForAffinity) {
+    auto argv = makeArgv({"processAnalyzer", "affinity", "1234", "0", "-p", "5678"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+}
+
+TEST_F(PidOptionTest, RejectsPidOptionForSystemAndSummary) {
+    for (const char* command : {"system", "summary"}) {
+        SCOPED_TRACE(command);
+        auto argv = makeArgv({"processAnalyzer", command, "--pid", "1234"});
+        EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+    }
+}
+
+TEST_F(PidOptionTest, RejectsNonPositivePids) {
+    for (const char* pid : {"0", "-1"}) {
+        SCOPED_TRACE(pid);
+        for (const auto& args : std::vector<std::vector<std::string>>{
+                 {"processAnalyzer", "show", "--pid", pid},
+                 {"processAnalyzer", "list", "-p", pid},
+                 {"processAnalyzer", "pid", pid},
+                 {"processAnalyzer", "signal", pid, "0"},
+                 {"processAnalyzer", "renice", pid, "5"},
+                 {"processAnalyzer", "affinity", pid, "0"},
+             }) {
+            SCOPED_TRACE(args[1]);
+            auto argv = makeArgv(args);
+            EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+        }
+    }
+}
+
 TEST_F(ArgsTestFixture, ParseCommandLineInvalidSortBy) {
     std::vector<std::string> args = {"processAnalyzer", "list", "--sort-by", "invalid"};
     std::vector<char*> argv = makeArgv(args);

@@ -82,6 +82,7 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
 ProcessFilter makeProcessFilter(const ParsedArguments& args) {
     ProcessFilter filter;
+    filter.pidFilter = args.pid;
     if (args.name) filter.nameContains = *args.name;
     // Patterns were validated during parsing, so construction will not throw.
     if (args.nameRegexPattern) filter.nameRegex = std::regex(*args.nameRegexPattern);

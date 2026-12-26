@@ -16,7 +16,13 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     ProcessSortField sortBy,
     SortOrder sortOrder
 ) const {
-    auto pidsResult = getPids();
+    if (filter.pidFilter && *filter.pidFilter <= 0) {
+        return std::vector<ProcessInfo>{};
+    }
+
+    auto pidsResult = filter.pidFilter
+        ? utils::Result<std::vector<int>>{std::vector<int>{*filter.pidFilter}}
+        : getPids();
     if (!pidsResult) {
         return {std::unexpected(pidsResult.error())};
     }

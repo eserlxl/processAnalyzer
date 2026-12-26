@@ -25,6 +25,7 @@ protected:
     static constexpr pid_t kPidBravo = 20;
     static constexpr pid_t kPidAlphaB = 30;
     static constexpr pid_t kPidCharlie = 40;
+    static constexpr pid_t kPidAbsent = 50;
     static constexpr pid_t kRootPpid = 1;
     static constexpr pid_t kCharliePpid = 2;
 
@@ -109,6 +110,44 @@ TEST_F(QueryProcessesTest, FilterByNameContains) {
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(pids(result.value()), (std::vector<pid_t>{kPidAlphaA, kPidAlphaB}));
+}
+
+TEST_F(QueryProcessesTest, FilterByPid) {
+    ProcessFilter filter;
+    filter.pidFilter = kPidAlphaB;
+    filter.nameContains = "alpha";
+
+    auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kPidAlphaB});
+
+    std::vector<pid_t> streamedPids;
+    for (const auto& process : analyzer.streamQueryProcesses(filter)) {
+        streamedPids.push_back(process.pid);
+    }
+    EXPECT_EQ(streamedPids, std::vector<pid_t>{kPidAlphaB});
+}
+
+TEST_F(QueryProcessesTest, PidFilterStillAppliesOtherFilters) {
+    ProcessFilter filter;
+    filter.pidFilter = kPidBravo;
+    filter.nameContains = "alpha";
+
+    auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+}
+
+TEST_F(QueryProcessesTest, PidFilterForAbsentProcessReturnsEmpty) {
+    ProcessFilter filter;
+    filter.pidFilter = kPidAbsent;
+
+    auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+
+    auto stream = analyzer.streamQueryProcesses(filter);
+    EXPECT_TRUE(stream.begin() == stream.end());
 }
 
 TEST_F(QueryProcessesTest, FilterByPpid) {

@@ -59,6 +59,15 @@ TEST(FilterHelpersTest, EmptyFilterPasses) {
     EXPECT_TRUE(Internal::passesStaticFilters(ProcessFilter{}, makeProcess()));
 }
 
+TEST(FilterHelpersTest, PidFilterMatchAndNonMatch) {
+    ProcessFilter filter;
+    filter.pidFilter = kProcPid;
+    EXPECT_TRUE(Internal::passesStaticFilters(filter, makeProcess()));
+
+    filter.pidFilter = kProcPpid;
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, makeProcess()));
+}
+
 TEST(FilterHelpersTest, NameContainsHitAndMiss) {
     ProcessFilter hit;
     hit.nameContains = "fire";
