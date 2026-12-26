@@ -41,10 +41,16 @@ ProcessAnalyzer analyzer; // Create an instance
 -   `getNetworkConnections(pid)` matches the process's socket descriptors against the tables in its own network namespace under `/proc/<pid>/net`. It returns each socket once, in table order (TCP, TCP6, UDP, UDP6) and row order within each table. A process with no sockets returns an empty list without reading the tables. Missing IPv6 tables are skipped. Other table read errors are returned to the caller. Descriptor access errors are the same as for `getProcessOpenFileDetails(pid)`.
 
 ### Process Performance Metrics
--   `getProcessCpuUsage(pid, duration)`: Snapshots `/proc/<pid>/stat` and `/proc/stat` before and after the given `std::chrono::milliseconds` sleep; returns `ProcessCpuUsage{pid, cpuPercentage}` — process ticks delta divided by system total ticks delta.
--   `getAllProcessesCpuUsage(duration)`: Same delta-based calculation for every running process in one sleep interval; returns `std::vector<ProcessCpuUsage>`. PIDs that disappear between snapshots are silently skipped.
--   `getProcessDiskIoUsage(pid, duration)`: Snapshots `/proc/<pid>/io` bytes before and after the given `std::chrono::milliseconds` sleep; returns `ProcessDiskIoUsage{pid, readBytesPerSec, writeBytesPerSec, ioAvailable}`. `ioAvailable` is false, and both rates are 0, when the caller may not read the counters.
--   `getAllProcessesDiskIoUsage(duration)`: Same I/O-rate calculation for every running process in one sleep interval; returns `std::vector<ProcessDiskIoUsage>`.
+
+-   `getProcessUsage(pids, duration)` takes a vector of PIDs and waits once for the requested `std::chrono::milliseconds`. It returns a vector of `ProcessUsage` records in input order, each with `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. The optional third argument defaults to `ProcessUsageMode::cpuAndIo`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
+-   `getProcessCpuUsage(pid, duration)` and `getAllProcessesCpuUsage(duration)` return one `ProcessCpuUsage` or a vector of them.
+-   `getProcessDiskIoUsage(pid, duration)` and `getAllProcessesDiskIoUsage(duration)` return one `ProcessDiskIoUsage` or a vector of them.
+
+The two reads must agree on PID and start ticks. If a process exits or its PID is reused, the single-process calls return `analyzerProcessNotFound` and the vector calls omit it.
+
+Each process has its own elapsed time, measured with a monotonic clock just after each read of `/proc/<pid>/stat`. CPU usage is the increase in user and kernel ticks divided by elapsed seconds, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
+
+Read and write rates use the byte increases over the same elapsed seconds. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
 *Note: These functions often require elevated privileges. The three that change a process give `invalidArgument` for a PID below 1 and for a proc path of another PID namespace.*

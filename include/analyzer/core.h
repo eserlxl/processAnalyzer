@@ -84,6 +84,9 @@ public:
     [[nodiscard]] utils::Result<void> setProcessPriority(int pid, int niceValue) const;
     [[nodiscard]] utils::Result<CpuSet> getProcessCpuAffinity(int pid) const;
     [[nodiscard]] utils::Result<void> setProcessCpuAffinity(int pid, const CpuSet& affinity) const;
+    [[nodiscard]] utils::Result<std::vector<ProcessUsage>> getProcessUsage(
+        const std::vector<int>& pids, std::chrono::milliseconds duration,
+        ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const;
     [[nodiscard]] utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const;
     [[nodiscard]] utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const;
     [[nodiscard]] utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const;

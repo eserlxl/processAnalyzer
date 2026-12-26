@@ -4,6 +4,7 @@
 #pragma once
 
 #include "analyzer/network_model.h"
+#include "analyzer/process_model.h"
 #include "utils/scoped_fd.h"
 #include "utils/types.h"
 #include <chrono>
@@ -21,14 +22,17 @@ namespace Internal { // NOLINT(readability-identifier-naming) -- existing intern
 
 class ProcessDirectory {
 public:
-    explicit ProcessDirectory(int fd) noexcept : fd(fd) {}
+    ProcessDirectory(int fd, pid_t pid) noexcept : fd(fd), pid(pid) {}
 
     static utils::Result<ProcessDirectory> open(const std::filesystem::path& procPath, pid_t pid);
     [[nodiscard]] utils::Result<std::string> readFile(const char* name) const;
     [[nodiscard]] utils::Result<std::string> readLink(const char* name) const;
+    [[nodiscard]] utils::Result<ProcessInfo> readStat(std::chrono::steady_clock::time_point* sampledAt = nullptr) const;
+    [[nodiscard]] utils::Result<void> readIo(ProcessInfo& info) const;
 
 private:
     utils::ScopedFd fd;
+    pid_t pid;
 };
 
 struct ProcessRecordContext {

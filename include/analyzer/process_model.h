@@ -54,6 +54,17 @@ struct ProcessDiskIoUsage {
     bool ioAvailable = false; // False when the process does not let us read its counters; the rates are 0 then
 };
 
+enum class ProcessUsageMode : std::uint8_t { cpu, diskIo, cpuAndIo };
+
+struct ProcessUsage {
+    int pid;
+    long long startTimeTicks;
+    double cpuPercentage = 0.0;
+    long long readBytesPerSec = 0;
+    long long writeBytesPerSec = 0;
+    bool ioAvailable = false;
+};
+
 // New for Iteration 9: Process Threads Details
 struct ThreadInfo {
     pid_t tid = 0;                // Thread ID (which is also the PID of the kernel's representation of the thread)

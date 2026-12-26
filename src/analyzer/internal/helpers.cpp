@@ -33,7 +33,7 @@ utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath,
         const std::error_code ec(errno, std::generic_category());
         return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
     }
-    return utils::Result<ProcessDirectory>{std::in_place, fd};
+    return utils::Result<ProcessDirectory>{std::in_place, fd, pid};
 }
 
 utils::Result<std::string> ProcessDirectory::readFile(const char* name) const {

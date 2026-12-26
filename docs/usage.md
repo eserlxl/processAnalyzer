@@ -137,8 +137,11 @@ for a single JSON snapshot. Choose either `--watch` or `--output json`.
 
 ### `top` Command
 
-The `top` command samples every process's CPU usage over a short window and
-prints the busiest processes, ordered by descending CPU percentage.
+By default, `top` ranks processes by their share of the whole machine's CPU
+capacity. One fully busy CPU on a four-CPU machine accounts for 25%.
+For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
+scans and measures the time between reads for each process. It skips processes
+that exit or whose PID is reused during the scan.
 
 **Syntax:**
 ```bash
@@ -385,7 +388,7 @@ NDJSON, or tree output.
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [<ms>]` | Show CPU usage and disk I/O rates (read/write bytes/s) sampled over `<ms>` milliseconds (default: 200 ms). |
+| `--perf [<ms>]` | Wait once (default 200 ms) and show the process's share of total CPU capacity and disk bytes read and written per second over the same measured interval. I/O shows `N/A` if either read fails. |
 
 ### General Options
 

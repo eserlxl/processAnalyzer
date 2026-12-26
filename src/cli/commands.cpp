@@ -21,6 +21,7 @@
 
 #include "analyzer/core.h"
 #include "analyzer/internal/filter_helpers.h"
+#include "analyzer/internal/helpers.h"
 #include "cli/args.h"
 #include "cli/output.h"
 #include "cli/summary.h"
@@ -576,27 +577,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const auto sample = std::chrono::milliseconds(kTopSampleMs);
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
     const bool asJson = (args.outputFormat == "json");
-
-    auto nameOf = [&analyzer](int pid) -> std::string {
-        if (auto details = analyzer.getProcessDetails(pid)) {
-            return details->name;
-        }
-        return "?";
-    };
-
-    // When any static process filter is set, top ranks only matching
-    // processes (mirroring list); an unfiltered top skips this entirely.
-    // hasStaticProcessFilter centralizes the predicate so it stays in lockstep
-    // with the ProcessFilter shared with list (the name/cmdline regex filters were
-    // previously omitted from this gate and silently ignored by top).
     const bool topFiltering = hasStaticProcessFilter(args);
-    // The CPU and I/O rankings carry only a pid, so resolve each
-    // candidate's details once to evaluate the filter.
-    auto pidPassesFilter = [&](int pid) -> bool {
-        if (!topFiltering) { return true; }
-        auto details = analyzer.getProcessDetails(pid);
-        return details && Internal::passesStaticFilters(filter, *details);
-    };
 
     // Render one frame of the ranking; --watch repeats this below.
     auto runTopOnce = [&] {
@@ -644,97 +625,97 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return 0;
         }
 
-        if (args.topByIo) {
-            auto ioResult = analyzer.getAllProcessesDiskIoUsage(sample);
-            if (!ioResult) {
-                std::cerr << "Error sampling process disk I/O: " << ioResult.error().message() << "\n";
-                return 1;
-            }
-            auto usages = std::move(*ioResult);
-            if (topFiltering) {
-                std::erase_if(usages, [&](const ProcessDiskIoUsage& u) {
-                    return !pidPassesFilter(u.pid);
-                });
-            }
-            // Processes that do not let us read their counters come last.
-            std::ranges::stable_sort(usages, std::ranges::greater{}, [](const ProcessDiskIoUsage& u) {
-                return std::pair{u.ioAvailable, u.readBytesPerSec + u.writeBytesPerSec};
-            });
-            const std::string unknownRate = asJson ? "null" : "N/A";
-            const auto rateText = [&unknownRate](const ProcessDiskIoUsage& u, long long rate) {
-                return u.ioAvailable ? std::to_string(rate) : unknownRate;
-            };
-            const std::size_t count = std::min(topCount, usages.size());
-            if (asJson) {
-                std::ostringstream out;
-                out << "[";
-                for (std::size_t i = 0; i < count; ++i) {
-                    const auto& u = usages[i];
-                    if (i != 0) { out << ", "; }
-                    out << R"({"pid": )" << u.pid
-                        << R"(, "read_bytes_per_sec": )" << rateText(u, u.readBytesPerSec)
-                        << R"(, "write_bytes_per_sec": )" << rateText(u, u.writeBytesPerSec)
-                        << R"(, "name": ")" << jsonEscape(nameOf(u.pid)) << "\"}";
-                }
-                out << "]";
-                std::cout << out.str() << "\n";
-                return 0;
-            }
-            std::cout << "=== Top processes by disk I/O (" << kTopSampleMs << " ms sample) ===\n";
-            std::cout << std::left << std::setw(pidWidth) << "PID"
-                      << ' ' << std::right << std::setw(ioWidth) << "Read B/s"
-                      << ' ' << std::setw(ioWidth) << "Write B/s"
-                      << "  " << std::left << "NAME" << "\n";
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto& u = usages[i];
-                std::cout << std::left << std::setw(pidWidth) << u.pid
-                          << ' ' << std::right << std::setw(ioWidth) << rateText(u, u.readBytesPerSec)
-                          << ' ' << std::setw(ioWidth) << rateText(u, u.writeBytesPerSec)
-                          << "  " << std::left << escapeForTerminal(nameOf(u.pid)) << "\n";
-            }
-            return 0;
+        const auto samplingError = [&](const std::error_code& error) {
+            std::cerr << "Error sampling process " << (args.topByIo ? "disk I/O" : "CPU usage")
+                      << ": " << error.message() << "\n";
+            return 1;
+        };
+        std::vector<ProcessInfo> matches;
+        std::vector<int> pids;
+        if (topFiltering) {
+            auto query = analyzer.queryProcesses(filter);
+            if (!query) return samplingError(query.error());
+            matches = std::move(*query);
+            pids.reserve(matches.size());
+            for (const auto& process : matches) pids.push_back(process.pid);
+        } else {
+            auto all = analyzer.getPids();
+            if (!all) return samplingError(all.error());
+            pids = std::move(*all);
         }
 
-        auto usageResult = analyzer.getAllProcessesCpuUsage(sample);
-        if (!usageResult) {
-            std::cerr << "Error sampling process CPU usage: " << usageResult.error().message() << "\n";
-            return 1;
-        }
-        auto usages = std::move(*usageResult);
-        if (topFiltering) {
-            std::erase_if(usages, [&](const ProcessCpuUsage& u) {
-                return !pidPassesFilter(u.pid);
+        const auto mode = args.topByIo ? ProcessUsageMode::diskIo : ProcessUsageMode::cpu;
+        auto usages = analyzer.getProcessUsage(pids, sample, mode);
+        if (!usages) return samplingError(usages.error());
+        if (args.topByIo) {
+            std::ranges::stable_sort(*usages, std::ranges::greater{}, [](const ProcessUsage& u) {
+                const auto total = static_cast<unsigned long long>(u.readBytesPerSec) + u.writeBytesPerSec;
+                return std::pair{u.ioAvailable, total};
             });
+        } else {
+            std::ranges::stable_sort(*usages, std::ranges::greater{}, &ProcessUsage::cpuPercentage);
         }
-        std::ranges::sort(usages, [](const ProcessCpuUsage& a, const ProcessCpuUsage& b) {
-            return a.cpuPercentage > b.cpuPercentage;
-        });
-        const std::size_t count = std::min(topCount, usages.size());
-        if (asJson) {
-            std::ostringstream out;
-            out << "[";
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto& u = usages[i];
-                if (i != 0) { out << ", "; }
-                out << R"({"pid": )" << u.pid
-                    << R"(, "cpu_percent": )" << u.cpuPercentage
-                    << R"(, "name": ")" << jsonEscape(nameOf(u.pid)) << "\"}";
+
+        const auto nameOf = [&](const ProcessUsage& usage) -> std::optional<std::string> {
+            if (topFiltering) {
+                const auto it = std::ranges::lower_bound(matches, usage.pid, {}, &ProcessInfo::pid);
+                if (it != matches.end() && it->pid == usage.pid && it->startTimeTicks == usage.startTimeTicks) {
+                    return it->name;
+                }
+            } else if (const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)) {
+                auto info = directory->readStat();
+                if (info && info->startTimeTicks == usage.startTimeTicks) return std::move(info->name);
             }
-            out << "]";
-            std::cout << out.str() << "\n";
-            return 0;
+            return std::nullopt;
+        };
+
+        std::ostringstream out;
+        if (asJson) {
+            out << "[";
+        } else {
+            out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
+                << " (" << kTopSampleMs << " ms sample) ===\n"
+                << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
+            if (args.topByIo) {
+                out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s";
+            } else {
+                out << std::setw(cpuWidth) << "CPU%";
+            }
+            out << "  NAME\n";
         }
-        std::cout << "=== Top processes by CPU (" << kTopSampleMs << " ms sample) ===\n";
-        std::cout << std::left << std::setw(pidWidth) << "PID"
-                  << ' ' << std::right << std::setw(cpuWidth) << "CPU%"
-                  << "  " << std::left << "NAME" << "\n";
-        for (std::size_t i = 0; i < count; ++i) {
-            const auto& u = usages[i];
-            std::cout << std::left << std::setw(pidWidth) << u.pid
-                      << ' ' << std::right << std::setw(cpuWidth) << std::fixed << std::setprecision(1)
-                      << u.cpuPercentage
-                      << "  " << std::left << escapeForTerminal(nameOf(u.pid)) << "\n";
+        const std::string unknownRate = asJson ? "null" : "N/A";
+        std::size_t shown = 0;
+        for (const auto& u : *usages) {
+            if (shown == topCount) break;
+            const auto name = nameOf(u);
+            if (!name) continue;
+            const auto rateText = [&](long long rate) {
+                return u.ioAvailable ? std::to_string(rate) : unknownRate;
+            };
+            if (asJson) {
+                if (shown != 0) out << ", ";
+                out << R"({"pid": )" << u.pid;
+                if (args.topByIo) {
+                    out << R"(, "read_bytes_per_sec": )" << rateText(u.readBytesPerSec)
+                        << R"(, "write_bytes_per_sec": )" << rateText(u.writeBytesPerSec);
+                } else {
+                    out << R"(, "cpu_percent": )" << u.cpuPercentage;
+                }
+                out << R"(, "name": ")" << jsonEscape(*name) << "\"}";
+            } else {
+                out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
+                if (args.topByIo) {
+                    out << std::setw(ioWidth) << rateText(u.readBytesPerSec)
+                        << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec);
+                } else {
+                    out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage;
+                }
+                out << "  " << escapeForTerminal(*name) << "\n";
+            }
+            ++shown;
         }
+        if (asJson) out << "]\n";
+        std::cout << out.str();
         return 0;
     };  // runTopOnce
 
@@ -966,27 +947,23 @@ void printAffinity(const CpuSet& affinity) {
     std::cout << "\n";
 }
 
-bool printPerformance(const ProcessAnalyzer& analyzer, int targetPid, int perfDurationMs) {
-    auto cpuResult = analyzer.getProcessCpuUsage(
-        targetPid, std::chrono::milliseconds(perfDurationMs));
-    auto ioResult = analyzer.getProcessDiskIoUsage(
-        targetPid, std::chrono::milliseconds(perfDurationMs));
+bool printPerformance(const ProcessAnalyzer& analyzer, const ProcessInfo& process, int perfDurationMs) {
+    auto result = analyzer.getProcessUsage({process.pid}, std::chrono::milliseconds(perfDurationMs));
+    if (result && (result->empty() || result->front().startTimeTicks != process.startTimeTicks)) {
+        result = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    }
+    if (!SectionCheck{}(result, "performance")) return false;
+
+    const auto& usage = result->front();
     std::cout << "\nPerformance (" << perfDurationMs << " ms sample):\n";
-    if (cpuResult) {
-        std::cout << "  CPU:         " << std::fixed << std::setprecision(1)
-                  << cpuResult->cpuPercentage << "%\n";
+    std::cout << std::format("  CPU:         {:.1f}%\n", usage.cpuPercentage);
+    if (usage.ioAvailable) {
+        std::cout << "  Read:        " << usage.readBytesPerSec << " bytes/s\n";
+        std::cout << "  Write:       " << usage.writeBytesPerSec << " bytes/s\n";
     } else {
-        std::cerr << "  CPU:         error: " << cpuResult.error().message() << "\n";
-    }
-    if (ioResult && !ioResult->ioAvailable) {
         std::cout << "  I/O:         N/A\n";
-    } else if (ioResult) {
-        std::cout << "  Read:        " << ioResult->readBytesPerSec << " bytes/s\n";
-        std::cout << "  Write:       " << ioResult->writeBytesPerSec << " bytes/s\n";
-    } else {
-        std::cerr << "  I/O:         error: " << ioResult.error().message() << "\n";
     }
-    return cpuResult.has_value() && ioResult.has_value();
+    return true;
 }
 
 int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -1023,7 +1000,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         section(args.showLimits, &ProcessAnalyzer::getProcessResourceLimits, "resource limits", printResourceLimits);
         section(args.showCgroupInfo, &ProcessAnalyzer::getProcessCgroupInfo, "cgroup info", printCgroupInfo);
         section(args.showAffinity, &ProcessAnalyzer::getProcessCpuAffinity, "CPU affinity", printAffinity);
-        const bool perfOk = !args.showPerf || printPerformance(analyzer, targetPid, args.perfDurationMs);
+        const bool perfOk = !args.showPerf || printPerformance(analyzer, *infoResult, args.perfDurationMs);
         return perfOk && !check.anyFailed ? 0 : 1;
     }
     // Otherwise, add to list for table/csv/json output

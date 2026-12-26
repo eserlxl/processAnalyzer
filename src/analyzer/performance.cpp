@@ -9,6 +9,8 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <algorithm>
+#include <limits>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -30,15 +32,134 @@ bool expandCpuToken(std::string_view token, std::vector<int>& out) {
     return true;
 }
 
-ProcessDiskIoUsage diskIoUsage(const ProcessInfo& before, const ProcessInfo& after, std::chrono::milliseconds duration) {
-    ProcessDiskIoUsage usage{.pid = after.pid, .readBytesPerSec = 0, .writeBytesPerSec = 0};
+struct ProcessSample {
+    int pid;
+    long long startTimeTicks;
+    long long userTicks;
+    long long kernelTicks;
+    long long readBytes;
+    long long writeBytes;
+    bool ioAvailable;
+    std::chrono::steady_clock::time_point time;
+};
+
+utils::Result<ProcessSample> readSample(const std::filesystem::path& procPath, int pid, ProcessUsageMode mode) {
+    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+
+    std::chrono::steady_clock::time_point time;
+    auto info = directory->readStat(&time);
+    if (!info) {
+        const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+        return std::unexpected(info.error() == std::errc::no_such_file_or_directory ? notFound : info.error());
+    }
+    if (mode != ProcessUsageMode::cpu) {
+        if (const auto io = directory->readIo(*info); !io) return std::unexpected(io.error());
+    }
+    return ProcessSample{
+        .pid = pid,
+        .startTimeTicks = info->startTimeTicks,
+        .userTicks = info->cpuUserTimeTicks,
+        .kernelTicks = info->cpuKernelTimeTicks,
+        .readBytes = info->ioReadBytes,
+        .writeBytes = info->ioWriteBytes,
+        .ioAvailable = info->ioAvailable,
+        .time = time,
+    };
+}
+
+utils::Result<double> cpuTicksPerSecond(const std::filesystem::path& procPath) {
+    const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond();
+    if (!ticks) return std::unexpected(ticks.error());
+    auto stat = utils::readTextFile(procPath / "stat");
+    if (!stat) return std::unexpected(stat.error());
+
+    std::istringstream lines(std::move(*stat));
+    unsigned int cpus = 0;
+    std::string line;
+    while (std::getline(lines, line)) {
+        const auto label = std::string_view(line).substr(0, line.find_first_of(" \t"));
+        if (label.starts_with("cpu") && utils::parseInteger<unsigned int>(label.substr(3))) ++cpus;
+    }
+    return static_cast<double>(*ticks) * std::max(1U, cpus);
+}
+
+long long byteRate(long long before, long long after, std::chrono::steady_clock::duration elapsed) {
+    const double rate = Internal::counterRate(before, after, elapsed);
+    constexpr auto maxRate = std::numeric_limits<long long>::max();
+    return rate >= static_cast<double>(maxRate) ? maxRate : static_cast<long long>(rate);
+}
+
+ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& after, double ticksPerSecond) {
+    const auto elapsed = after.time - before.time;
+    ProcessUsage usage{.pid = after.pid, .startTimeTicks = after.startTimeTicks};
+    if (ticksPerSecond > 0.0) {
+        const auto ticks = Internal::counterRate(before.userTicks, after.userTicks, elapsed)
+                         + Internal::counterRate(before.kernelTicks, after.kernelTicks, elapsed);
+        constexpr double percent = 100.0;
+        usage.cpuPercentage = std::clamp(ticks / ticksPerSecond * percent, 0.0, percent);
+    }
     usage.ioAvailable = before.ioAvailable && after.ioAvailable;
     if (usage.ioAvailable) {
-        const double seconds = static_cast<double>(std::max(duration.count(), decltype(duration.count()){1})) / 1000.0;
-        usage.readBytesPerSec = static_cast<long long>(static_cast<double>(after.ioReadBytes - before.ioReadBytes) / seconds);
-        usage.writeBytesPerSec = static_cast<long long>(static_cast<double>(after.ioWriteBytes - before.ioWriteBytes) / seconds);
+        usage.readBytesPerSec = byteRate(before.readBytes, after.readBytes, elapsed);
+        usage.writeBytesPerSec = byteRate(before.writeBytes, after.writeBytes, elapsed);
     }
     return usage;
+}
+
+utils::Result<std::vector<ProcessUsage>> sampleUsage(
+    const std::filesystem::path& procPath, const std::vector<int>& pids,
+    std::chrono::milliseconds duration, ProcessUsageMode mode, bool single) {
+    std::vector<ProcessSample> before;
+    before.reserve(pids.size());
+    for (const int pid : pids) {
+        const auto sample = readSample(procPath, pid, mode);
+        if (sample) before.push_back(*sample);
+        else if (single) return std::unexpected(sample.error());
+    }
+    std::vector<ProcessUsage> result;
+    if (before.empty()) return result;
+
+    const auto capacity = mode == ProcessUsageMode::diskIo ? utils::Result<double>{0.0} : cpuTicksPerSecond(procPath);
+    if (!capacity) return std::unexpected(capacity.error());
+
+    std::this_thread::sleep_for(duration);
+
+    result.reserve(before.size());
+    for (const auto& sample : before) {
+        const auto after = readSample(procPath, sample.pid, mode);
+        if (!after || after->startTimeTicks != sample.startTimeTicks) {
+            if (!single) continue;
+            return std::unexpected(after ? utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)
+                                         : after.error());
+        }
+        result.push_back(usageBetween(sample, *after, *capacity));
+    }
+    return result;
+}
+
+ProcessCpuUsage cpuUsage(const ProcessUsage& usage) {
+    return {.pid = usage.pid, .cpuPercentage = usage.cpuPercentage};
+}
+
+ProcessDiskIoUsage diskIoUsage(const ProcessUsage& usage) {
+    return {
+        .pid = usage.pid,
+        .readBytesPerSec = usage.readBytesPerSec,
+        .writeBytesPerSec = usage.writeBytesPerSec,
+        .ioAvailable = usage.ioAvailable,
+    };
+}
+
+template <typename T>
+utils::Result<std::vector<T>> allUsage(const ProcessAnalyzer& analyzer, std::chrono::milliseconds duration,
+                                       ProcessUsageMode mode, T (*convert)(const ProcessUsage&)) {
+    const auto pids = analyzer.getPids();
+    if (!pids) return std::unexpected(pids.error());
+    const auto usages = analyzer.getProcessUsage(*pids, duration, mode);
+    if (!usages) return std::unexpected(usages.error());
+
+    return *usages | std::views::transform(convert) | std::ranges::to<std::vector<T>>();
 }
 
 } // namespace
@@ -100,104 +221,27 @@ utils::Result<void> ProcessAnalyzer::setProcessPriority(int pid, int niceValue) 
     return Internal::controlResult(::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceValue));
 }
 
-// Implementation of ProcessAnalyzer::getProcessCpuUsage
+utils::Result<std::vector<ProcessUsage>> ProcessAnalyzer::getProcessUsage(
+    const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode) const {
+    return sampleUsage(procPath, pids, duration, mode, false);
+}
+
 utils::Result<ProcessCpuUsage> ProcessAnalyzer::getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const {
-    auto proc1 = getProcessDetails(pid);
-    if (!proc1) return std::unexpected(proc1.error());
-    auto sys1  = getSystemCpuStats();
-    if (!sys1)  return std::unexpected(sys1.error());
-
-    std::this_thread::sleep_for(duration);
-
-    auto proc2 = getProcessDetails(pid);
-    if (!proc2) return std::unexpected(proc2.error());
-    auto sys2  = getSystemCpuStats();
-    if (!sys2)  return std::unexpected(sys2.error());
-
-    const auto procTicks1 = proc1->cpuUserTimeTicks + proc1->cpuKernelTimeTicks;
-    const auto procTicks2 = proc2->cpuUserTimeTicks + proc2->cpuKernelTimeTicks;
-    const auto sysActive1 = sys1->user + sys1->nice + sys1->system + sys1->irq + sys1->softirq + sys1->steal;
-    const auto sysActive2 = sys2->user + sys2->nice + sys2->system + sys2->irq + sys2->softirq + sys2->steal;
-    const auto sysTotal1  = sysActive1 + sys1->idle + sys1->iowait;
-    const auto sysTotal2  = sysActive2 + sys2->idle + sys2->iowait;
-    const auto totalDelta = sysTotal2 - sysTotal1;
-    if (totalDelta == 0ULL) {
-        return ProcessCpuUsage{.pid = pid, .cpuPercentage = 0.0};
-    }
-    const auto procDelta = static_cast<double>(procTicks2 - procTicks1);
-    return ProcessCpuUsage{.pid = pid, .cpuPercentage = procDelta / static_cast<double>(totalDelta) * 100.0};
+    const auto usage = sampleUsage(procPath, {pid}, duration, ProcessUsageMode::cpu, true);
+    if (!usage) return std::unexpected(usage.error());
+    return cpuUsage(usage->front());
 }
 
-// Implementation of ProcessAnalyzer::getAllProcessesCpuUsage
 utils::Result<std::vector<ProcessCpuUsage>> ProcessAnalyzer::getAllProcessesCpuUsage(std::chrono::milliseconds duration) const {
-    auto pids = getPids();
-    if (!pids) return std::unexpected(pids.error());
-    auto sys1 = getSystemCpuStats();
-    if (!sys1) return std::unexpected(sys1.error());
-    auto context = makeProcessRecordContext();
-
-    std::vector<std::pair<int, long long>> snap1;
-    snap1.reserve(pids->size());
-    for (int pid : *pids) {
-        auto proc = readProcessDetails(pid, context);
-        if (proc) snap1.emplace_back(pid, proc->cpuUserTimeTicks + proc->cpuKernelTimeTicks);
-    }
-
-    std::this_thread::sleep_for(duration);
-
-    auto sys2 = getSystemCpuStats();
-    if (!sys2) return std::unexpected(sys2.error());
-
-    const auto sysActive1 = sys1->user + sys1->nice + sys1->system + sys1->irq + sys1->softirq + sys1->steal;
-    const auto sysActive2 = sys2->user + sys2->nice + sys2->system + sys2->irq + sys2->softirq + sys2->steal;
-    const auto totalDelta = (sysActive2 + sys2->idle + sys2->iowait) - (sysActive1 + sys1->idle + sys1->iowait);
-
-    std::vector<ProcessCpuUsage> result;
-    for (const auto& [pid, ticks1] : snap1) {
-        auto proc2 = readProcessDetails(pid, context);
-        if (!proc2) continue;
-        const auto ticks2 = proc2->cpuUserTimeTicks + proc2->cpuKernelTimeTicks;
-        double pct = 0.0;
-        if (totalDelta > 0ULL) {
-            pct = static_cast<double>(ticks2 - ticks1) / static_cast<double>(totalDelta) * 100.0;
-        }
-        result.push_back(ProcessCpuUsage{.pid = pid, .cpuPercentage = pct});
-    }
-    return result;
+    return allUsage(*this, duration, ProcessUsageMode::cpu, cpuUsage);
 }
 
-// Implementation of ProcessAnalyzer::getProcessDiskIoUsage
 utils::Result<ProcessDiskIoUsage> ProcessAnalyzer::getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const {
-    auto proc1 = getProcessDetails(pid);
-    if (!proc1) return std::unexpected(proc1.error());
-
-    std::this_thread::sleep_for(duration);
-
-    auto proc2 = getProcessDetails(pid);
-    if (!proc2) return std::unexpected(proc2.error());
-
-    return diskIoUsage(*proc1, *proc2, duration);
+    const auto usage = sampleUsage(procPath, {pid}, duration, ProcessUsageMode::diskIo, true);
+    if (!usage) return std::unexpected(usage.error());
+    return diskIoUsage(usage->front());
 }
 
-// Implementation of ProcessAnalyzer::getAllProcessesDiskIoUsage
 utils::Result<std::vector<ProcessDiskIoUsage>> ProcessAnalyzer::getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const {
-    auto pids = getPids();
-    if (!pids) return std::unexpected(pids.error());
-    auto context = makeProcessRecordContext();
-
-    std::vector<ProcessInfo> snap1;
-    snap1.reserve(pids->size());
-    for (int pid : *pids) {
-        auto proc = readProcessDetails(pid, context);
-        if (proc) snap1.push_back(std::move(*proc));
-    }
-
-    std::this_thread::sleep_for(duration);
-
-    std::vector<ProcessDiskIoUsage> result;
-    for (const auto& proc1 : snap1) {
-        auto proc2 = readProcessDetails(proc1.pid, context);
-        if (proc2) result.push_back(diskIoUsage(proc1, *proc2, duration));
-    }
-    return result;
+    return allUsage(*this, duration, ProcessUsageMode::diskIo, diskIoUsage);
 }

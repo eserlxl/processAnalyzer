@@ -170,6 +170,25 @@ void parseIoFile(ProcessInfo& info, std::string_view ioContent) {
 
 } // anonymous namespace
 
+utils::Result<ProcessInfo> Internal::ProcessDirectory::readStat(std::chrono::steady_clock::time_point* sampledAt) const {
+    const auto stat = readFile("stat");
+    if (sampledAt != nullptr) *sampledAt = std::chrono::steady_clock::now();
+    if (!stat) {
+        const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+        return std::unexpected(stat.error() == std::errc::no_such_process ? notFound : stat.error());
+    }
+    return parseStatFile(pid, *stat);
+}
+
+utils::Result<void> Internal::ProcessDirectory::readIo(ProcessInfo& info) const {
+    if (const auto io = readFile("io")) {
+        parseIoFile(info, *io);
+    } else if (io.error() == std::errc::no_such_process) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+    }
+    return {};
+}
+
 utils::Result<ProcessInfo> ProcessAnalyzer::getProcessDetails(int pid) const {
     auto context = makeProcessRecordContext();
     return readProcessDetails(pid, context);
@@ -179,15 +198,11 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
     const auto directory = Internal::ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());
 
-    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
-    auto stat = directory->readFile("stat");
-    if (!stat) {
-        return std::unexpected(stat.error() == std::errc::no_such_process ? notFound : stat.error());
-    }
-    auto parsed = parseStatFile(pid, *stat);
+    auto parsed = directory->readStat();
     if (!parsed) return std::unexpected(parsed.error());
     ProcessInfo& info = *parsed;
 
+    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
     if (auto status = directory->readFile("status"); status) {
         parseStatusFile(info, *status, context);
     } else if (status.error() == std::errc::no_such_process) {
@@ -214,11 +229,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
         return std::unexpected(notFound);
     }
 
-    if (auto io = directory->readFile("io"); io) {
-        parseIoFile(info, *io);
-    } else if (io.error() == std::errc::no_such_process) {
-        return std::unexpected(notFound);
-    }
+    if (const auto io = directory->readIo(info); !io) return std::unexpected(io.error());
 
     if (context.bootTimeUnix && context.clockTicksPerSecond > 0) {
         info.startTimeUnix = *context.bootTimeUnix + (info.startTimeTicks / context.clockTicksPerSecond);

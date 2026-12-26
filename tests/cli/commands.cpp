@@ -7,12 +7,15 @@
 #include "cli/commands.h"
 #include "cli/output.h"
 #include "cli/summary.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <sched.h>
@@ -21,7 +24,10 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <sys/inotify.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 
@@ -616,7 +622,7 @@ TEST_F(CliCommandsTest, FailedSectionExitsOne) {
         {&ParsedArguments::showLimits, "Error reading resource limits: "},
         {&ParsedArguments::showCgroupInfo, "Error reading cgroup info: "},
         {&ParsedArguments::showAffinity, "Error reading CPU affinity: "},
-        {&ParsedArguments::showPerf, "  CPU:         error: "},
+        {&ParsedArguments::showPerf, "Error reading performance: "},
     });
     args.command = "show";
     args.pid = workerPid;
@@ -633,6 +639,90 @@ TEST_F(CliCommandsTest, FailedSectionExitsOne) {
         EXPECT_TRUE(out.str().contains("\nNo descendants found.\n")) << out.str();
         args.*section = false;
     }
+}
+
+using UsageSamplingTest = MockProcTest;
+
+TEST_F(UsageSamplingTest, PerfWaitsOnce) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->buildProcess(workerPid).withName("worker").create();
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "show";
+    args.pid = workerPid;
+    args.showPerf = true;
+    constexpr std::chrono::milliseconds wait{300};
+    args.perfDurationMs = wait.count();
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    EXPECT_GE(elapsed, wait);
+    EXPECT_LT(elapsed, 2 * wait);
+    EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
+}
+
+TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr int limit = 5;
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    for (int pid = 1; pid <= limit + 1; ++pid) {
+        mockProc->buildProcess(pid).withName("worker").create();
+        const auto status = mockRootPath / std::to_string(pid) / "status";
+        ASSERT_GE(::inotify_add_watch(events.get(), status.c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+    }
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.topCount = limit;
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(std::ranges::count(out.str(), '\n'), limit + 2);
+
+    int opens = 0;
+    while (true) {
+        inotify_event event{};
+        const auto size = ::read(events.get(), &event, sizeof(event));
+        if (size < 0 && errno == EAGAIN) break;
+        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+        if ((event.mask & IN_OPEN) != 0U) ++opens;
+    }
+    EXPECT_LE(opens, limit);
+}
+
+TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
+    mockProc->buildProcess(parentPid).withName("parent").create();
+    constexpr int otherPid = 300;
+    mockProc->buildProcess(otherPid).withName("other worker").create();
+    const auto dir = mockRootPath / std::to_string(workerPid);
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    mockProc->createStat(workerPid, stat);
+    ++stat.starttime;
+    mockProc->createProcFile(workerPid, "stat.next", stat.toString());
+    mockProc->createProcFile(workerPid, "status.next", "");
+    ASSERT_EQ(::mkfifo((dir / "status").c_str(), 0600), 0);
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.topByIo = true;
+    args.name = "worker";
+    args.outputFormat = "json";
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+
+    // The filter has read the original stat by the time it opens status.
+    std::jthread replace([&] {
+        std::ofstream status(dir / "status");
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "status.next", dir / "status");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
+                         "\"name\": \"other worker\"}]\n");
 }
 
 TEST_F(CliCommandsTest, PortsAreShown) {

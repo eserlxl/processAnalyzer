@@ -3,14 +3,19 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "utils/file.h"
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
 #include <cerrno>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sched.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
@@ -232,3 +237,122 @@ TEST(AllProcessesDiskIoUsageTest, EmptyMockProcReturnsEmptyVector) {
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
 }
+
+namespace {
+
+using UsageSamplingTest = MockProcTest;
+constexpr int samplePid = 123;
+constexpr std::chrono::milliseconds sampleWait{1};
+
+// The first read of the file waits at a FIFO until the change is made, so the second one always sees it.
+auto sampleWithChange(const fs::path& file, auto change, auto sample) {
+    const auto first = utils::readTextFile(file).value();
+    fs::remove(file);
+    EXPECT_EQ(::mkfifo(file.c_str(), 0600), 0);
+    std::jthread writer([&] {
+        std::ofstream fifo(file);
+        fifo << first;
+        change();
+    });
+    return sample();
+}
+
+TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->createIo(samplePid, {.readBytes = 1});
+    const auto dir = mockRootPath / std::to_string(samplePid);
+    const auto sample = [&](auto read) {
+        MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
+        mockProc->createStat(samplePid, stat);
+        ++stat.starttime;
+        mockProc->createProcFile(samplePid, "next", stat.toString());
+        return sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); }, read);
+    };
+
+    const auto missing = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    const auto cpu = sample([&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
+    ASSERT_FALSE(cpu);
+    EXPECT_EQ(cpu.error(), missing);
+    const auto io = sample([&] { return analyzer.getProcessDiskIoUsage(samplePid, sampleWait); });
+    ASSERT_FALSE(io);
+    EXPECT_EQ(io.error(), missing);
+    EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); }).value().empty());
+    EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value().empty());
+}
+
+TEST_F(UsageSamplingTest, CpuAndIoUseTheSameElapsedTimeBetweenStatReads) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    constexpr unsigned int cpuCount = 2;
+    mockProc->createSystemStat(std::vector<MockProc::SystemStatData>(cpuCount + 1));
+    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
+    mockProc->createStat(samplePid, stat);
+    ++stat.stime;
+    mockProc->createProcFile(samplePid, "stat.next", stat.toString());
+    constexpr unsigned long bytes = 10000;
+    mockProc->createIo(samplePid, {});
+    mockProc->createProcFile(samplePid, "io.next", MockProc::ProcIoStats{.readBytes = bytes}.toString());
+
+    // Holding the first I/O read open makes the measured interval longer than the requested wait.
+    constexpr std::chrono::milliseconds delay{100};
+    const auto dir = mockRootPath / std::to_string(samplePid);
+    const auto usages = sampleWithChange(dir / "io", [&] {
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "io.next", dir / "io");
+        std::this_thread::sleep_for(delay);
+    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 1U);
+    const auto& usage = usages->front();
+    EXPECT_EQ(usage.startTimeTicks, stat.starttime);
+    EXPECT_GT(usage.cpuPercentage, 0.0);
+    ASSERT_TRUE(usage.ioAvailable);
+    EXPECT_GT(usage.readBytesPerSec, 0);
+    EXPECT_LE(usage.readBytesPerSec, bytes / std::chrono::duration<double>(delay).count());
+    // Both rates describe one tick and the same byte increment, to within integer truncation.
+    const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
+    const double bytesPerPercent = bytes * static_cast<double>(ticks) * cpuCount / 100.0;
+    EXPECT_NEAR(usage.cpuPercentage * bytesPerPercent, static_cast<double>(usage.readBytesPerSec), 1.0);
+}
+
+TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .utime = 1};
+    mockProc->createStat(samplePid, stat);
+    mockProc->createIo(samplePid, {.readBytes = 1});
+    stat.utime = 0;
+    mockProc->createProcFile(samplePid, "stat.next", stat.toString());
+    mockProc->createProcFile(samplePid, "io.next", "read_bytes: 0\nwrite_bytes: 9223372036854775807\n");
+    const auto dir = mockRootPath / std::to_string(samplePid);
+    const auto usages = sampleWithChange(dir / "io", [&] {
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "io.next", dir / "io");
+    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 1U);
+    EXPECT_EQ(usages->front().cpuPercentage, 0.0);
+    EXPECT_EQ(usages->front().readBytesPerSec, 0);
+    EXPECT_GT(usages->front().writeBytesPerSec, 0);
+}
+
+TEST_F(UsageSamplingTest, IoDeniedOnSecondReadIsUnavailable) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(samplePid).withIoStats({.readBytes = 1}).create();
+    const auto dir = mockRootPath / std::to_string(samplePid);
+    mockProc->createProcFile(samplePid, "next", MockProc::ProcIoStats{}.toString());
+    fs::permissions(dir / "next", fs::perms::none);
+    const auto usages = sampleWithChange(dir / "io", [&] {
+        fs::rename(dir / "next", dir / "io");
+    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo); });
+
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 1U);
+    EXPECT_FALSE(usages->front().ioAvailable);
+    EXPECT_EQ(usages->front().readBytesPerSec, 0);
+}
+
+} // namespace
