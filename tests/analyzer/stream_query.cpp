@@ -108,14 +108,16 @@ TEST_F(StreamQueryProcessesTest, DefaultSortIsAscendingByPid) {
     EXPECT_TRUE(std::ranges::is_sorted(pids));
 }
 
-TEST_F(StreamQueryProcessesTest, SortedQueryReturnsCorrectOrder) {
-    std::vector<std::string> names;
-    for (const auto& info : analyzer.streamQueryProcesses(
-             {}, ProcessSortField::name, SortOrder::asc)) {
-        names.push_back(info.name);
-    }
-    ASSERT_EQ(names.size(), 3U);
-    EXPECT_TRUE(std::ranges::is_sorted(names));
+TEST_F(StreamQueryProcessesTest, StreamsPidsInTheRequestedOrder) {
+    mockProc->buildProcess(1).withName("init").create();
+    const auto pids = [&](ProcessSortField field, SortOrder order) {
+        std::vector<int> out;
+        for (const auto& info : analyzer.streamQueryProcesses({}, field, order)) out.push_back(info.pid);
+        return out;
+    };
+    EXPECT_EQ(pids(ProcessSortField::name, SortOrder::asc), (std::vector<int>{kPidAlpha, kPidBravo, kPidCharlie, 1}));
+    EXPECT_EQ(pids(ProcessSortField::name, SortOrder::desc), (std::vector<int>{1, kPidCharlie, kPidBravo, kPidAlpha}));
+    EXPECT_EQ(pids(ProcessSortField::pid, SortOrder::desc), (std::vector<int>{kPidCharlie, kPidBravo, kPidAlpha, 1}));
 }
 
 TEST_F(StreamQueryProcessesTest, FilterWithSortReturnsOnlyMatching) {

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <locale>
 #include <memory>
@@ -22,6 +23,7 @@
 #include <string>
 #include <sys/inotify.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -627,31 +629,37 @@ TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
     EXPECT_EQ(nextScan->back().username, "renamed");
 }
 
-TEST_F(ProcessRecordTest, OpenDirectoryStillReadsOriginalProcessAfterPidReuse) {
-    mockProc->buildProcess(pid).withName("original").withExe("original-exe").create();
-    const auto directory = Internal::ProcessDirectory::open(mockRootPath, pid);
-    ASSERT_TRUE(directory.has_value());
+TEST_F(ProcessRecordTest, GetProcessDetailsKeepsOriginalProcessAfterPidReuse) {
+    mockProc->buildProcess(pid).withName("original").withCmdline({"original", "--flag"})
+        .withExe("original-exe").create();
+    const auto dir = mockRootPath / std::to_string(pid);
+    fs::remove(dir / "status");
+    ASSERT_EQ(::mkfifo((dir / "status").c_str(), 0600), 0);
 
-    std::filesystem::rename(mockRootPath / std::to_string(pid), mockRootPath / "original");
-    mockProc->buildProcess(pid).withName("replacement").withExe("replacement-exe").create();
+    // Keep the status read open until the PID belongs to the replacement.
+    const std::jthread replace([&] {
+        std::ofstream status(dir / "status");
+        fs::rename(dir, mockRootPath / "old");
+        mockProc->buildProcess(pid).withName("replacement").withExe("replacement-exe").create();
+        status << "Tgid:\t" << pid << '\n';
+    });
 
-    auto comm = directory->readFile("comm");
-    ASSERT_TRUE(comm.has_value());
-    EXPECT_EQ(*comm, "original\n");
-    auto exe = directory->readLink("exe");
-    ASSERT_TRUE(exe.has_value());
-    EXPECT_EQ(*exe, "original-exe");
-
-    auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
+    const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
     ASSERT_TRUE(record.has_value());
-    EXPECT_EQ(record->name, "replacement");
-    EXPECT_EQ(record->executablePath, "replacement-exe");
+    EXPECT_EQ(record->name, "original");
+    EXPECT_EQ(record->cmdline, "original --flag");
+    EXPECT_EQ(record->executablePath, "original-exe");
 }
 
 TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     constexpr long long bootTime = 1700000000LL;
+    constexpr long long startTicks = 12345;
+    constexpr long pages = 7;
+    const auto ticksPerSecond = ::sysconf(_SC_CLK_TCK);
+    ASSERT_GT(ticksPerSecond, 0);
     mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + "\n");
-    mockProc->buildProcess(pid).withName("first").create();
+    mockProc->buildProcess(pid).withStat({.comm = "first", .starttime = startTicks, .rss = pages})
+        .withStatusField("Uid", "100 101 102 103").create();
     mockProc->buildProcess(otherPid).withName("second").create();
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
@@ -663,7 +671,11 @@ TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     auto records = ProcessAnalyzer(mockRootPath).snapshot();
     ASSERT_TRUE(records.has_value());
     ASSERT_EQ(records->size(), 2U);
-    EXPECT_EQ(records->front().startTimeUnix, bootTime);
+    EXPECT_TRUE(records->front().uidKnown);
+    EXPECT_EQ(records->front().uid, 100U);
+    EXPECT_TRUE(records->front().startTimeKnown);
+    EXPECT_EQ(records->front().startTimeUnix, bootTime + (startTicks / ticksPerSecond));
+    EXPECT_EQ(records->front().residentMemory, pages * ::sysconf(_SC_PAGESIZE) / 1024);
     EXPECT_EQ(records->back().startTimeUnix, bootTime);
 
     int opens = 0;

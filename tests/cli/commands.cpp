@@ -533,6 +533,7 @@ TEST_F(RegexFilterTest, LongTextWithoutMatchEnds) {
 }
 
 TEST_F(CliCommandsTest, UserListsProcesses) {
+    mockProc.buildProcess(1).withName("init").withStatusField("Uid", "0 0 0 0").create();
     mockProc.createStatus(parentPid, {{"Uid", "100 100 100 100"}});
     mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}});
     args.command = "user";

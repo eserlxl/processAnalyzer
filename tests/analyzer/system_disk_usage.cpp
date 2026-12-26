@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <sys/statvfs.h>
 
 class GetSystemDiskUsageTest : public ::testing::Test {
 protected:
@@ -45,7 +46,9 @@ TEST_F(GetSystemDiskUsageTest, ParsesRealMountPoint) {
     EXPECT_EQ(mp.device, "/dev/sda1");
     EXPECT_EQ(mp.mountPoint, mountPoint);
     EXPECT_EQ(mp.filesystemType, "ext4");
-    EXPECT_GT(mp.totalSpaceBytes, 0ULL);
+    struct statvfs stats{};
+    ASSERT_EQ(::statvfs(mountPoint.c_str(), &stats), 0);
+    EXPECT_EQ(mp.totalSpaceBytes, static_cast<unsigned long long>(stats.f_blocks) * stats.f_frsize);
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
@@ -66,11 +69,12 @@ TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
 
 TEST_F(GetSystemDiskUsageTest, SkipsBinfmtMiscAndFuseEntries) {
     std::string mountPoint = mockProc->getPath();
+    mockProc->createDirectoryAt("binfmt_misc");
     std::string mountsContent =
-        "binfmt_misc /proc/sys/fs/binfmt_misc binfmt_misc rw 0 0\n"
-        "portal /home/user/.cache/doc fuse.portal rw 0 0\n"
-        "gvfsd-fuse /home/user/.gvfs fuse.gvfsd-fuse rw 0 0\n"
-        "overlay overlay overlay rw 0 0\n"
+        "binfmt_misc " + mountPoint + "/binfmt_misc binfmt_misc rw 0 0\n"
+        "portal " + mountPoint + "/doc fuse.portal rw 0 0\n"
+        "gvfsd-fuse " + mountPoint + "/gvfs fuse.gvfsd-fuse rw 0 0\n"
+        "overlay " + mountPoint + "/overlay overlay rw 0 0\n"
         "/dev/sda1 " + mountPoint + " ext4 rw,relatime 0 0\n";
     mockProc->createFileAt("mounts", mountsContent);
 

@@ -7,6 +7,7 @@
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -19,6 +20,7 @@
 #include <thread>
 #include <tuple>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // Test suite for ProcessAnalyzer::queryProcesses (filtering + sorting).
@@ -69,23 +71,20 @@ protected:
         }
         return out;
     }
-    static std::vector<pid_t> pids(const std::vector<ProcessInfo>& procs) {
-        std::vector<pid_t> out;
-        out.reserve(procs.size());
-        for (const auto& p : procs) {
-            out.push_back(p.pid);
-        }
-        return out;
-    }
 };
 
-TEST_F(QueryProcessesTest, SortAscendingByPid) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(pids(result.value()),
-              (std::vector<pid_t>{kPidAlphaA, kPidBravo, kPidAlphaB, kPidCharlie}));
+namespace {
+
+std::vector<pid_t> pids(const std::vector<ProcessInfo>& procs) {
+    std::vector<pid_t> out;
+    out.reserve(procs.size());
+    for (const auto& p : procs) {
+        out.push_back(p.pid);
+    }
+    return out;
 }
+
+} // namespace
 
 // Regression guard for the descending-sort strict-weak-ordering fix: the
 // comparator must order by key (swapping operands for descending) rather than
@@ -102,14 +101,6 @@ TEST_F(QueryProcessesTest, SortDescendingByNameWithEqualKeys) {
     auto sortedPids = pids(procs);
     EXPECT_NE(std::ranges::find(sortedPids, kPidAlphaA), sortedPids.end());
     EXPECT_NE(std::ranges::find(sortedPids, kPidAlphaB), sortedPids.end());
-}
-
-TEST_F(QueryProcessesTest, SortAscendingByName) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::name, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(names(result.value()),
-              (std::vector<std::string>{"alpha", "alpha", "bravo", "charlie"}));
 }
 
 TEST_F(QueryProcessesTest, FilterByNameContains) {
@@ -246,14 +237,6 @@ TEST_F(QueryProcessesTest, FilterByMaxThreadsInclusive) {
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value().size(), 4U);
-}
-
-TEST_F(QueryProcessesTest, SortDescendingByPid) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::desc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(pids(result.value()),
-              (std::vector<pid_t>{kPidCharlie, kPidAlphaB, kPidBravo, kPidAlphaA}));
 }
 
 TEST_F(QueryProcessesTest, FilterByCmdlineMatchReturnsSubset) {
@@ -706,168 +689,107 @@ TEST_F(QueryNetworkFilterTest, FilterByProtocolUdpNoMatch) {
     EXPECT_TRUE(result.value().empty());
 }
 
-// ── Items 1-4: Sort field coverage ─────────────────────────────────────────
-
-// Fixture with two processes that have distinct stat and I/O values so every
-// numeric sort comparator can be exercised with a meaningful ordering check.
-class QuerySortByStatTest : public ::testing::Test {
+class QuerySortTest : public MockProcTest {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    // kLowPid has smaller values for all numeric fields; kHighPid has larger.
-    static constexpr pid_t kLowPid  = 800;
+    static constexpr pid_t kLowPid = 800;
     static constexpr pid_t kHighPid = 801;
 
-    static constexpr long kLowRss   = 1000L;
-    static constexpr long kHighRss  = 5000L;
-    static constexpr unsigned long kLowVsize  = 10UL * 1024;
-    static constexpr unsigned long kHighVsize = 50UL * 1024;
-    static constexpr long kLowThreads  = 1L;
-    static constexpr long kHighThreads = 4L;
-    static constexpr long kLowPriority  = 5L;
-    static constexpr long kHighPriority = 15L;
-    static constexpr unsigned long kLowUtime  = 100UL;
-    static constexpr unsigned long kHighUtime = 500UL;
-    static constexpr unsigned long kLowStime  = 50UL;
-    static constexpr unsigned long kHighStime = 200UL;
-    static constexpr unsigned long kLowReadBytes  = 1024UL;
-    static constexpr unsigned long kHighReadBytes = 8192UL;
-    static constexpr unsigned long kLowWriteBytes  = 512UL;
-    static constexpr unsigned long kHighWriteBytes = 4096UL;
-
-    QuerySortByStatTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_sort_stat_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
-        MockProc::ProcStatData lowStat;
-        lowStat.rss          = kLowRss;
-        lowStat.vsize        = kLowVsize;
-        lowStat.num_threads  = kLowThreads;
-        lowStat.priority     = kLowPriority;
-        lowStat.utime        = kLowUtime;
-        lowStat.stime        = kLowStime;
-
-        MockProc::ProcStatData highStat;
-        highStat.rss         = kHighRss;
-        highStat.vsize       = kHighVsize;
-        highStat.num_threads = kHighThreads;
-        highStat.priority    = kHighPriority;
-        highStat.utime       = kHighUtime;
-        highStat.stime       = kHighStime;
-
-        MockProc::ProcIoStats lowIo;
-        lowIo.readBytes  = kLowReadBytes;
-        lowIo.writeBytes = kLowWriteBytes;
-
-        MockProc::ProcIoStats highIo;
-        highIo.readBytes  = kHighReadBytes;
-        highIo.writeBytes = kHighWriteBytes;
-
-        mockProc->buildProcess(kLowPid).withName("low").withParent(1)
-            .withStat(lowStat).withIoStats(lowIo).create();
-        mockProc->buildProcess(kHighPid).withName("high").withParent(1)
-            .withStat(highStat).withIoStats(highIo).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-
-    // Returns the ordered list of pids from a query sorted by the given field.
-    std::vector<pid_t> sortedPids(ProcessSortField field, SortOrder order = SortOrder::asc) {
-        ProcessFilter filter;
-        auto result = analyzer.queryProcesses(filter, field, order);
+    [[nodiscard]] std::vector<pid_t> sortedPids(ProcessSortField field, SortOrder order = SortOrder::asc) const {
+        const auto result = ProcessAnalyzer(mockRootPath).queryProcesses({}, field, order);
         EXPECT_TRUE(result.has_value());
-        std::vector<pid_t> pids;
-        if (result.has_value()) {
-            for (const auto& p : result.value()) pids.push_back(p.pid);
-        }
-        return pids;
+        return result ? pids(*result) : std::vector<pid_t>{};
     }
 };
 
-// Item 1 — ProcessSortField::rss and ::vmsize
-TEST_F(QuerySortByStatTest, SortByRssAscending) {
-    auto pids = sortedPids(ProcessSortField::rss);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
+TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
+    struct Row {
+        MockProc::ProcStatData stat;
+        MockProc::ProcIoStats io;
+        const char* uids;
+        const char* exe;
+        const char* cmdline;
+        const char* cwd;
+    };
+    constexpr unsigned long kb = 1024;
+    // Each field has its own order, including numeric UIDs and their text usernames.
+    const auto rows = std::to_array<Row>({
+        {
+            .stat = {
+                .pid = 1, .comm = "c", .state = 'R', .ppid = 2, .utime = 3, .stime = 4,
+                .priority = 4, .num_threads = 3, .starttime = 2, .vsize = 3 * kb, .rss = 4,
+            },
+            .io = {.readBytes = 4, .writeBytes = 2}, .uids = "20 20 20 20",
+            .exe = "/bin/b", .cmdline = "cmd-c", .cwd = "/work/a",
+        },
+        {
+            .stat = {
+                .pid = 2, .comm = "d", .state = 'T', .ppid = 4, .utime = 1, .stime = 3,
+                .priority = 2, .num_threads = 2, .starttime = 1, .vsize = 2 * kb, .rss = 1,
+            },
+            .io = {.readBytes = 1, .writeBytes = 3}, .uids = "3 3 3 3",
+            .exe = "/bin/a", .cmdline = "cmd-d", .cwd = "/work/d",
+        },
+        {
+            .stat = {
+                .pid = 3, .comm = "a", .state = 'S', .ppid = 1, .utime = 2, .stime = 1,
+                .priority = 3, .num_threads = 1, .starttime = 3, .vsize = 4 * kb, .rss = 3,
+            },
+            .io = {.readBytes = 2, .writeBytes = 4}, .uids = "100 100 100 100",
+            .exe = "/bin/d", .cmdline = "cmd-b", .cwd = "/work/c",
+        },
+        {
+            .stat = {
+                .pid = 4, .comm = "b", .state = 'D', .ppid = 3, .utime = 4, .stime = 2,
+                .priority = 1, .num_threads = 4, .starttime = 4, .vsize = kb, .rss = 2,
+            },
+            .io = {.readBytes = 3, .writeBytes = 1}, .uids = "4 4 4 4",
+            .exe = "/bin/c", .cmdline = "cmd-a", .cwd = "/work/b",
+        },
+    });
+    for (const auto& [stat, io, uids, exe, cmdline, cwd] : rows) {
+        mockProc->buildProcess(stat.pid).withName(stat.comm).withStat(stat).withIoStats(io)
+            .withStatusField("Uid", uids).withExe(exe).withCmdline({cmdline}).withCwd(cwd).create();
+    }
+
+    auto orders = std::to_array<std::pair<ProcessSortField, std::vector<pid_t>>>({
+        {ProcessSortField::pid,            {1, 2, 3, 4}},
+        {ProcessSortField::ppid,           {3, 1, 4, 2}},
+        {ProcessSortField::rss,            {2, 4, 3, 1}},
+        {ProcessSortField::vmsize,         {4, 2, 1, 3}},
+        {ProcessSortField::startTime,      {2, 1, 3, 4}},
+        {ProcessSortField::cpuTime,        {3, 2, 4, 1}},
+        {ProcessSortField::name,           {3, 4, 1, 2}},
+        {ProcessSortField::executablePath, {2, 1, 4, 3}},
+        {ProcessSortField::cmdline,        {4, 3, 1, 2}},
+        {ProcessSortField::uid,            {2, 4, 1, 3}},
+        {ProcessSortField::user,           {3, 1, 2, 4}},
+        {ProcessSortField::state,          {4, 1, 3, 2}},
+        {ProcessSortField::threads,        {3, 2, 1, 4}},
+        {ProcessSortField::cwd,            {1, 4, 3, 2}},
+        {ProcessSortField::cpuUserTime,    {2, 3, 1, 4}},
+        {ProcessSortField::cpuKernelTime,  {3, 4, 2, 1}},
+        {ProcessSortField::ioReadBytes,    {2, 3, 4, 1}},
+        {ProcessSortField::ioWriteBytes,   {4, 1, 2, 3}},
+        {ProcessSortField::priority,       {4, 2, 3, 1}},
+    });
+    for (auto& [field, expected] : orders) {
+        SCOPED_TRACE(testing::PrintToString(field));
+        EXPECT_EQ(sortedPids(field, SortOrder::asc), expected);
+        std::ranges::reverse(expected);
+        EXPECT_EQ(sortedPids(field, SortOrder::desc), expected);
+    }
 }
 
-TEST_F(QuerySortByStatTest, SortByVmsizeAscending) {
-    auto pids = sortedPids(ProcessSortField::vmsize);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-// Item 2 — ProcessSortField::threads and ::priority
-TEST_F(QuerySortByStatTest, SortByThreadsAscending) {
-    auto pids = sortedPids(ProcessSortField::threads);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-TEST_F(QuerySortByStatTest, SortByPriorityAscending) {
-    auto pids = sortedPids(ProcessSortField::priority);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-// Item 3 — ProcessSortField::cpuUserTime, ::cpuKernelTime, ::cpuTime
-TEST_F(QuerySortByStatTest, SortByCpuUserTimeAscending) {
-    auto pids = sortedPids(ProcessSortField::cpuUserTime);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-TEST_F(QuerySortByStatTest, SortByCpuKernelTimeAscending) {
-    auto pids = sortedPids(ProcessSortField::cpuKernelTime);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-TEST_F(QuerySortByStatTest, SortByCpuTimeAscending) {
-    // cpuTime = utime + stime; low=(100+50)=150, high=(500+200)=700.
-    auto pids = sortedPids(ProcessSortField::cpuTime);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-// Item 4 — ProcessSortField::ioReadBytes and ::ioWriteBytes
-TEST_F(QuerySortByStatTest, SortByIoReadBytesAscending) {
-    auto pids = sortedPids(ProcessSortField::ioReadBytes);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-TEST_F(QuerySortByStatTest, SortByIoWriteBytesAscending) {
-    auto pids = sortedPids(ProcessSortField::ioWriteBytes);
-    ASSERT_EQ(pids.size(), 2U);
-    EXPECT_EQ(pids[0], kLowPid);
-    EXPECT_EQ(pids[1], kHighPid);
-}
-
-using SortUnknownLastTest = QuerySortByStatTest;
+using SortUnknownLastTest = QuerySortTest;
 
 TEST_F(SortUnknownLastTest, UnknownIoAndOwnersFollowKnownValuesInBothOrders) {
     constexpr int unknownPid = kLowPid - 1;
     constexpr int rootPid = kHighPid + 1;
     mockProc->buildProcess(unknownPid).create();
     mockProc->buildProcess(rootPid).withStatusField("Uid", "0 0 0 0").create();
-    mockProc->createStatus(kHighPid, {{"Uid", "1 1 1 1"}});
+    mockProc->buildProcess(kHighPid).withStatusField("Uid", "1 1 1 1")
+        .withIoStats({.readBytes = 1, .writeBytes = 1}).create();
+    mockProc->buildProcess(kLowPid).create();
     mockProc->createIo(kLowPid, {});
 
     for (const auto& [field, zeroPid, otherUnknown] : {
@@ -890,126 +812,6 @@ TEST_F(SortUnknownLastTest, CpuTimeCanExceedSignedTickRange) {
     mockProc->buildProcess(kLowPid).withStat(stat).create();
 
     EXPECT_EQ(sortedPids(ProcessSortField::cpuTime), (std::vector<pid_t>{kHighPid, kLowPid}));
-}
-
-// ── Item 5: Sort by state and ppid ─────────────────────────────────────────
-
-class QuerySortByStateAndPpidTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    // kRunPid has state='R' ppid=1; kSleepPid has state='S' ppid=2.
-    // 'R' < 'S' so ascending state order: kRunPid first.
-    // ppid 1 < 2 so ascending ppid order: kRunPid first.
-    static constexpr pid_t kRunPid   = 810;
-    static constexpr pid_t kSleepPid = 811;
-
-    QuerySortByStateAndPpidTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_sort_state_ppid_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
-        MockProc::ProcStatData runStat;
-        runStat.state = 'R';
-        runStat.ppid  = 1;
-        MockProc::ProcStatData sleepStat;
-        sleepStat.state = 'S';
-        sleepStat.ppid  = 2;
-
-        mockProc->buildProcess(kRunPid).withName("runner").withParent(1).withStat(runStat).create();
-        mockProc->buildProcess(kSleepPid).withName("sleeper").withParent(2).withStat(sleepStat).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
-
-TEST_F(QuerySortByStateAndPpidTest, SortByStateAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::state, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kRunPid);   // 'R' < 'S'
-    EXPECT_EQ(result.value()[1].pid, kSleepPid);
-}
-
-TEST_F(QuerySortByStateAndPpidTest, SortByPpidAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::ppid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kRunPid);   // ppid 1 < 2
-    EXPECT_EQ(result.value()[1].pid, kSleepPid);
-}
-
-// ── Item 6: Sort by executablePath, cmdline, cwd ──────────────────────────
-
-class QuerySortByPathTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    // "alpha" < "beta" so kAlphaPid should come first in ascending order.
-    static constexpr pid_t kAlphaPid = 820;
-    static constexpr pid_t kBetaPid  = 821;
-
-    QuerySortByPathTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_sort_path_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
-        mockProc->buildProcess(kAlphaPid).withName("alpha").withParent(1)
-            .withExe("/usr/bin/alpha")
-            .withCmdline({"/usr/bin/alpha", "--aopt"})
-            .withCwd("/tmp/alpha-work")
-            .create();
-        mockProc->buildProcess(kBetaPid).withName("beta").withParent(1)
-            .withExe("/usr/bin/beta")
-            .withCmdline({"/usr/bin/beta", "--bopt"})
-            .withCwd("/tmp/beta-work")
-            .create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
-
-TEST_F(QuerySortByPathTest, SortByExecPathAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::executablePath, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kAlphaPid);
-    EXPECT_EQ(result.value()[1].pid, kBetaPid);
-}
-
-TEST_F(QuerySortByPathTest, SortByCmdlineAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::cmdline, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kAlphaPid);
-    EXPECT_EQ(result.value()[1].pid, kBetaPid);
-}
-
-TEST_F(QuerySortByPathTest, SortByCwdAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::cwd, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kAlphaPid);
-    EXPECT_EQ(result.value()[1].pid, kBetaPid);
 }
 
 // ── Item 7: cmdlineRegex and executablePathRegex filter tests ──────────────
@@ -1200,8 +1002,6 @@ TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressContainsMatches) {
     EXPECT_EQ(result.value().front().pid, kEstabPid);
 }
 
-// ── Items 4, 5, 7: uidFilter, userFilter integration + sort by uid/user/startTime ──
-
 // The test executable's account lookup leaves both UIDs unresolved so these
 // processes use numeric usernames.
 class QueryUidUserFilterTest : public ::testing::Test {
@@ -1266,96 +1066,21 @@ TEST_F(QueryUidUserFilterTest, FilterByUserFilterMatches) {
     EXPECT_EQ(result.value().front().pid, kLowUidPid);
 }
 
-// Item 5 — sort by uid
-TEST_F(QueryUidUserFilterTest, SortByUidAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::uid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kLowUidPid);   // uid 100 < 200
-    EXPECT_EQ(result.value()[1].pid, kHighUidPid);
+TEST_F(QuerySortTest, SortsStartTimesWithinOneSecond) {
+    mockProc->buildProcess(kLowPid).withStat({.comm = "later", .starttime = 1}).create();
+    mockProc->buildProcess(kHighPid).create(); // starts at tick 0
+    EXPECT_EQ(sortedPids(ProcessSortField::startTime), (std::vector<pid_t>{kHighPid, kLowPid}));
 }
 
-// Item 7 — sort by user (falls back to "100" < "200" string comparison)
-TEST_F(QueryUidUserFilterTest, SortByUserAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::user, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kLowUidPid);   // "100" < "200"
-    EXPECT_EQ(result.value()[1].pid, kHighUidPid);
-}
-
-// Item 5 — sort by startTime
-class QuerySortByStartTimeTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    static constexpr pid_t kEarlyPid = 910;
-    static constexpr pid_t kLatePid  = 911;
-    static constexpr unsigned long long kEarlyStarttime = 1000ULL;
-    static constexpr unsigned long long kLateStarttime  = 9000ULL;
-
-    QuerySortByStartTimeTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_sort_starttime_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
-        // Provide a boot time so getProcessDetails can compute startTimeUnix.
-        // btime 1000000 → boot epoch = 1000000.
-        mockProc->createFileAt("stat", "cpu  0 0 0 0 0 0 0 0 0 0\nbtime 1000000\n");
-
-        MockProc::ProcStatData earlyStat;
-        earlyStat.starttime = kEarlyStarttime;
-        MockProc::ProcStatData lateStat;
-        lateStat.starttime = kLateStarttime;
-
-        mockProc->buildProcess(kEarlyPid).withName("early").withParent(1)
-            .withStat(earlyStat).create();
-        mockProc->buildProcess(kLatePid).withName("late").withParent(1)
-            .withStat(lateStat).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
-
-TEST_F(QuerySortByStartTimeTest, SortByStartTimeAscending) {
-    ProcessFilter filter;
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::startTime, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 2U);
-    EXPECT_EQ(result.value()[0].pid, kEarlyPid);
-    EXPECT_TRUE(result.value()[0].startTimeKnown);
-    EXPECT_EQ(result.value()[1].pid, kLatePid);
-}
-
-TEST_F(QuerySortByStartTimeTest, SortsWithinOneSecond) {
-    MockProc::ProcStatData oneTick;
-    oneTick.starttime = 1;
-    mockProc->buildProcess(kEarlyPid).withStat(oneTick).create();
-    mockProc->buildProcess(kLatePid).create(); // starts at tick 0
-
-    const auto processes = analyzer.queryProcesses({}, ProcessSortField::startTime, SortOrder::asc).value();
-    ASSERT_EQ(processes.size(), 2U);
-    EXPECT_EQ(processes.front().pid, kLatePid);
-}
-
-TEST_F(QuerySortByStartTimeTest, EqualValuesStayInPidOrder) {
+TEST_F(QuerySortTest, EqualValuesStayInPidOrder) {
     // An unstable sort keeps the order of a short list by chance.
     constexpr int processCount = 40;
-    for (int i = 1; i <= processCount; ++i) {
-        mockProc->buildProcess(kLatePid + i).create();
+    for (int i = 0; i < processCount; ++i) {
+        mockProc->buildProcess(kLowPid + i).create();
     }
     for (const auto order : {SortOrder::asc, SortOrder::desc}) {
-        const auto processes = analyzer.queryProcesses({}, ProcessSortField::state, order).value();
-        EXPECT_EQ(processes.size(), processCount + 2U);
-        EXPECT_TRUE(std::ranges::is_sorted(processes, {}, &ProcessInfo::pid));
+        const auto pids = sortedPids(ProcessSortField::state, order);
+        EXPECT_EQ(pids.size(), processCount);
+        EXPECT_TRUE(std::ranges::is_sorted(pids));
     }
 }

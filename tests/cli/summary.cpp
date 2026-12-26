@@ -63,8 +63,7 @@ TEST(SummaryTest, EmptySetIsAllZero) {
     EXPECT_TRUE(s.countByState.empty());
 }
 
-// JSON output is a single well-formed object carrying every aggregate.
-TEST(SummaryTest, JsonOutputIsWellFormed) {
+TEST(SummaryTest, PrintsCompleteJsonForTwoStates) {
     const std::vector<ProcessInfo> procs = {
         makeProc("S", 2, 100, 1000),
         makeProc("R", 1, 50, 500),
@@ -73,15 +72,8 @@ TEST(SummaryTest, JsonOutputIsWellFormed) {
     printProcessSummary(summarizeProcesses(procs), /*asJson=*/true);
     const std::string out = testing::internal::GetCapturedStdout();
 
-    ASSERT_FALSE(out.empty());
-    EXPECT_EQ(out.front(), '{');
-    EXPECT_EQ(out.back(), '\n');
-    EXPECT_NE(out.find("\"process_count\": 2"), std::string::npos);
-    EXPECT_NE(out.find("\"by_state\": {"), std::string::npos);
-    EXPECT_NE(out.find("\"total_threads\": 3"), std::string::npos);
-    EXPECT_NE(out.find("\"total_resident_kb\": 150"), std::string::npos);
-    EXPECT_NE(out.find("\"total_virtual_kb\": 1500"), std::string::npos);
-    EXPECT_NE(out.find("\"zombie_count\": 0"), std::string::npos);
+    EXPECT_EQ(out, "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"S\": 1}, \"zombie_count\": 0, "
+                   "\"total_threads\": 3, \"total_resident_kb\": 150, \"total_virtual_kb\": 1500}\n");
 }
 
 TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {

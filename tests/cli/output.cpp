@@ -80,15 +80,16 @@ TEST(OutputTest, JsonEmitsNumericColumnsUnquoted) {
     EXPECT_EQ(out.find("\"pid\": \"1234\""), std::string::npos);
 }
 
-TEST(OutputTest, CsvQuotesValuesContainingComma) {
+TEST(OutputTest, CsvQuotesCommasAndDoublesEmbeddedQuotes) {
     ProcessInfo info = makeProcess();
+    info.name = "a\"b";
     info.cmdline = "a,b";
 
     testing::internal::CaptureStdout();
-    printProcessCsv({info}, {"cmdline"});
+    printProcessCsv({info}, {"name", "cmdline"});
     const std::string out = testing::internal::GetCapturedStdout();
 
-    EXPECT_NE(out.find("\"a,b\""), std::string::npos);
+    EXPECT_EQ(out, "name,cmdline\n\"a\"\"b\",\"a,b\"\n");
 }
 
 TEST(OutputTest, TablePrintsUppercasedHeader) {

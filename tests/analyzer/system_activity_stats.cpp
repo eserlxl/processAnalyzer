@@ -264,19 +264,20 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
         "cpu1 100 0 0 990 0 0 0 0 0 0\n"
         "cpu2 500 0 0 900 0 0 0 0 0 0\n";
     const std::string sample2 =
-        "cpu  730 0 0 2960 0 0 0 0 0 0\n"
-        "cpu0 120 0 0 980 0 0 0 0 0 0\n"
+        "cpu  730 0 20 2920 20 0 0 0 0 0\n"
+        "cpu0 120 0 20 940 20 0 0 0 0 0\n"
         "cpu2 510 0 0 990 0 0 0 0 0 0\n"
         "cpu3 400 0 0 600 0 0 0 0 0 0\n";
 
-    auto result = runWithReplacedFile("stat", sample1, sample2, [&] {
-        return analyzer->getPerCpuUsage(sampleWait);
-    });
+    constexpr auto noWait = std::chrono::milliseconds::zero();
+    double elapsed = 0.0;
+    const auto result = runWithDelayedFifo("stat", sample1, sample2, noWait,
+        [&] { return analyzer->getPerCpuUsage(noWait); }, elapsed);
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->cpuUsages.size(), 2ULL);
     EXPECT_EQ(result->cpuUsages[0].cpuId, 0);
-    EXPECT_DOUBLE_EQ(result->cpuUsages[0].cpuPercentage, 20.0);
+    EXPECT_DOUBLE_EQ(result->cpuUsages[0].cpuPercentage, 40.0);
     EXPECT_EQ(result->cpuUsages[1].cpuId, 2);
     EXPECT_DOUBLE_EQ(result->cpuUsages[1].cpuPercentage, 10.0);
 }
