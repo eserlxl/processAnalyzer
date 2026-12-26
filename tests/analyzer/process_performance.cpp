@@ -382,6 +382,48 @@ TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
     EXPECT_EQ(usage->cpuPercentage, 100.0);
 }
 
+TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(samplePid).create();
+    const auto io = mockRootPath / std::to_string(samplePid) / "io";
+    const auto sample = [&](auto read) {
+        // Writes grow faster even though the cumulative read count is larger.
+        constexpr unsigned long block = 4096;
+        mockProc->createIo(samplePid, {.readBytes = 3 * block, .writeBytes = block});
+        return sampleWithChange(io, [&] {
+            fs::remove(io);
+            mockProc->createIo(samplePid, {.readBytes = 4 * block, .writeBytes = 3 * block});
+        }, read);
+    };
+
+    const auto single = sample([&] { return analyzer.getProcessDiskIoUsage(samplePid, sampleWait); });
+    ASSERT_TRUE(single);
+    const auto all = sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); });
+    ASSERT_TRUE(all);
+    ASSERT_EQ(all->size(), 1U);
+    for (const auto& usage : {*single, all->front()}) {
+        EXPECT_TRUE(usage.ioAvailable);
+        EXPECT_GT(usage.readBytesPerSec, 0);
+        EXPECT_GT(usage.writeBytesPerSec, usage.readBytesPerSec);
+    }
+}
+
+TEST_F(UsageSamplingTest, IoReadableOnlyOnSecondReadIsUnavailable) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(samplePid).create();
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    // The system stat read falls between the two process samples.
+    const auto usages = sampleWithChange(mockRootPath / "stat", [&] {
+        mockProc->createIo(samplePid, {.readBytes = 1, .writeBytes = 2});
+    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 1U);
+    EXPECT_FALSE(usages->front().ioAvailable);
+    EXPECT_EQ(usages->front().readBytesPerSec, 0);
+    EXPECT_EQ(usages->front().writeBytesPerSec, 0);
+}
+
 TEST_F(UsageSamplingTest, IoDeniedOnSecondReadIsUnavailable) {
     if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
     const ProcessAnalyzer analyzer(mockRootPath);

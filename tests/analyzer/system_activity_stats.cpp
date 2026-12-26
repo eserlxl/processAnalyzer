@@ -252,6 +252,7 @@ protected:
 
         stop.store(true, std::memory_order_release);
         writer.join();
+        std::filesystem::remove(fifoPath);
         EXPECT_TRUE(finished.load(std::memory_order_acquire));
         return result;
     }
@@ -280,6 +281,34 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     EXPECT_DOUBLE_EQ(result->cpuUsages[0].cpuPercentage, 40.0);
     EXPECT_EQ(result->cpuUsages[1].cpuId, 2);
     EXPECT_DOUBLE_EQ(result->cpuUsages[1].cpuPercentage, 10.0);
+}
+
+TEST_F(SystemRatesTest, GuestTimeIsPartOfUserTime) {
+    constexpr std::array cases{
+        MockProc::SystemStatData{.user = 40, .idle = 60, .guest = 30},
+        MockProc::SystemStatData{.nice = 40, .idle = 60, .guestNice = 30},
+    };
+    const auto snapshot = [](const MockProc::SystemStatData& stats) {
+        const auto times = stats.toString() + '\n';
+        return "cpu  " + times + "cpu0 " + times;
+    };
+    const auto first = snapshot({});
+    constexpr auto noWait = std::chrono::milliseconds::zero();
+    for (const auto& stats : cases) {
+        const auto second = snapshot(stats);
+        SCOPED_TRACE(second);
+        double elapsed = 0.0;
+        const auto machine = runWithDelayedFifo("stat", first, second, noWait,
+            [&] { return analyzer->getSystemCpuUsage(noWait); }, elapsed);
+        ASSERT_TRUE(machine);
+        EXPECT_DOUBLE_EQ(machine->cpuPercentage, 40.0);
+
+        const auto perCpu = runWithDelayedFifo("stat", first, second, noWait,
+            [&] { return analyzer->getPerCpuUsage(noWait); }, elapsed);
+        ASSERT_TRUE(perCpu);
+        ASSERT_EQ(perCpu->cpuUsages.size(), 1U);
+        EXPECT_DOUBLE_EQ(perCpu->cpuUsages.front().cpuPercentage, 40.0);
+    }
 }
 
 TEST_F(SystemRatesTest, SystemCpuUsageClampsFallingIowaitToValidRange) {
