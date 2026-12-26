@@ -847,6 +847,39 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
                          "\"name\": \"other worker\"}]\n");
 }
 
+TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    const auto dir = mockRootPath / std::to_string(workerPid);
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "bash", .starttime = 1};
+    const auto original = stat.toString();
+    stat.comm = "python3";
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.pid = workerPid;
+    for (const bool byIo : {false, true}) {
+        SCOPED_TRACE(byIo ? "I/O" : "CPU");
+        args.topByIo = byIo;
+        mockProc->createProcFile(workerPid, "stat.next", stat.toString());
+        fs::remove(dir / "stat");
+        ASSERT_EQ(::mkfifo((dir / "stat").c_str(), 0600), 0);
+        ASSERT_EQ(::mkfifo((dir / "stat.first").c_str(), 0600), 0);
+
+        // Only the filter and the first sample see the shell before it calls exec.
+        const std::jthread replace([&] {
+            for (const auto* next : {"stat.first", "stat.next"}) {
+                std::ofstream current(dir / "stat");
+                fs::rename(dir / next, dir / "stat");
+                current << original;
+            }
+        });
+        std::ostringstream out;
+        const ScopedCoutBuf redirect(out.rdbuf());
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_TRUE(out.str().ends_with("  python3\n")) << out.str();
+    }
+}
+
 TEST_F(CliCommandsTest, PortsAreShown) {
     mockProc.createFdDir(parentPid, {{2, "socket:[10001]"}, {3, "socket:[10002]"}, {4, "socket:[10003]"}});
     mockProc.createSymlinkAt("net", "100/net"); // on Linux a link to self/net

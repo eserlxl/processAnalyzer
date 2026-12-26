@@ -621,14 +621,17 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                       << ": " << error.message() << "\n";
             return 1;
         };
-        std::vector<ProcessInfo> matches;
+        std::vector<std::pair<int, long long>> matches;
         std::vector<int> pids;
         if (topFiltering) {
-            auto query = analyzer.queryProcesses(filter);
+            const auto query = analyzer.queryProcesses(filter);
             if (!query) return samplingError(query.error());
-            matches = std::move(*query);
-            pids.reserve(matches.size());
-            for (const auto& process : matches) pids.push_back(process.pid);
+            matches.reserve(query->size());
+            pids.reserve(query->size());
+            for (const auto& process : *query) {
+                matches.emplace_back(process.pid, process.startTimeTicks);
+                pids.push_back(process.pid);
+            }
         } else {
             auto all = analyzer.getPids();
             if (!all) return samplingError(all.error());
@@ -648,12 +651,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
 
         const auto nameOf = [&](const ProcessUsage& usage) -> std::optional<std::string> {
-            if (topFiltering) {
-                const auto it = std::ranges::lower_bound(matches, usage.pid, {}, &ProcessInfo::pid);
-                if (it != matches.end() && it->pid == usage.pid && it->startTimeTicks == usage.startTimeTicks) {
-                    return it->name;
-                }
-            } else if (const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)) {
+            if (topFiltering && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
+                return std::nullopt;
+            }
+            if (const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)) {
                 auto info = directory->readStat();
                 if (info && info->startTimeTicks == usage.startTimeTicks) return std::move(info->name);
             }
