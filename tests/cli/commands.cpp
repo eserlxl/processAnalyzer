@@ -32,6 +32,7 @@
 #include <thread>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -656,6 +657,42 @@ TEST_F(CliCommandsTest, FailedSectionExitsOne) {
     }
 }
 
+using SectionErrorTest = CliCommandsTest;
+
+TEST_F(SectionErrorTest, UnreadableThreadStatFailsTheSection) {
+    mockProc.createDirectoryAt("200/task/200/stat");
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showThreads = true;
+
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(err.str(), "Error reading threads: " + std::make_error_code(std::errc::is_a_directory).message() + "\n");
+    EXPECT_FALSE(out.str().contains("\nThreads:\n"));
+}
+
+TEST_F(SectionErrorTest, ReportsDeniedAccessWhenCheckingTheProcessAgain) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read the locked stat file";
+
+    const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+    ASSERT_EQ(::mkfifo((dir / "environ").c_str(), 0600), 0);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showEnv = true;
+    args.showPerf = true;
+
+    const std::jthread lock([&] {
+        std::ofstream env(dir / "environ");
+        fs::permissions(dir / "stat", fs::perms::none);
+        env << "OWNER=worker";
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_FALSE(out.str().contains("OWNER=worker"));
+    EXPECT_EQ(err.str(), "Error reading environment: Permission denied\n"
+                         "Error reading performance: Permission denied\n");
+}
+
 using ShowSectionOwnerTest = CliCommandsTest;
 
 TEST_F(ShowSectionOwnerTest, RejectsEnvironmentWhenPidIsReusedDuringRead) {
@@ -869,6 +906,31 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
     EXPECT_TRUE(out.str().ends_with("\n    300 grandchild  grandchild --leaf\n")) << out.str();
 }
 
+TEST_F(SectionErrorTest, DescendantsFitInMemoryForOneSetOfCommandLines) {
+    constexpr int children = 16;
+    constexpr std::size_t mib = 1024UZ * 1024UZ;
+    mockProc.createFileAt("cmdline", std::string(mib, 'x'));
+    for (int pid = workerPid + 1; pid <= workerPid + children; ++pid) {
+        mockProc.createStat(pid, {.pid = pid, .comm = "child", .ppid = parentPid});
+        mockProc.createSymlinkAt(std::to_string(pid) + "/cmdline", "../cmdline");
+    }
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showDescendants = true;
+
+    // Allow 16 MiB of command lines and 8 MiB for the rest of the report.
+    rlim_t pages = 0;
+    ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
+    constexpr rlim_t budget = 24 * mib;
+    const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + budget;
+    const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
+    EXPECT_EXIT({
+        if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
+        ::_exit(runCommand(args, analyzer) == 0 && out.str().ends_with("  216 child\n") ? 0 : 1);
+    }, testing::ExitedWithCode(0), "");
+}
+
 TEST_F(CliCommandsTest, SummaryJson) {
     args.command = "summary";
     args.outputFormat = "json";
@@ -888,6 +950,25 @@ TEST_F(CliCommandsTest, SystemJson) {
 
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, InterfaceCountersAndRatesAlignForFullLengthNames) {
+    populateSystemTree();
+    mockProc.createNetDev({{.interface = "lo"}, {.interface = "br-0123456789ab"}});
+    args.command = "system";
+    expectSuccess();
+
+    std::istringstream rows(out.str());
+    std::string row;
+    std::vector<std::size_t> columns;
+    while (std::getline(rows, row)) {
+        if (row.starts_with("lo ") || row.starts_with("br-0123456789ab ")) {
+            columns.push_back(row.find_first_not_of(' ', row.find(' ')));
+        }
+    }
+    ASSERT_EQ(columns.size(), 4U);
+    EXPECT_EQ(columns[0], columns[1]) << out.str();
+    EXPECT_EQ(columns[2], columns[3]) << out.str();
 }
 
 using SystemWithoutThreadsTest = CliCommandsTest;
@@ -1106,6 +1187,21 @@ TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+}
+
+TEST_F(SectionErrorTest, TopByMemoryDoesNotOpenOtherProcesses) {
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    const auto otherStat = analyzer.getProcPath() / std::to_string(workerPid) / "stat";
+    ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
+    args.command = "top";
+    args.topByMem = true;
+    args.pid = parentPid;
+    expectSuccess();
+
+    inotify_event event{};
+    ASSERT_EQ(::read(events.get(), &event, sizeof(event)), -1);
+    EXPECT_EQ(errno, EAGAIN);
 }
 
 TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {

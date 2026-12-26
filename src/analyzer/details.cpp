@@ -99,6 +99,10 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
     }
 }
 
+bool isGone(const std::error_code& error) {
+    return error == std::errc::no_such_file_or_directory || error == std::errc::no_such_process;
+}
+
 // The entry in the fd folder leads to the open file itself, also when that was
 // deleted or renamed. The text of the link may name another file by now.
 OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& ec) {
@@ -226,18 +230,23 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
 
     const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
     const auto entries = Internal::listNumericDirectories(procPath / std::to_string(pid) / "task");
-    if (!entries) return std::unexpected(directory->readFile("stat") ? entries.error() : notFound);
+    if (!entries) {
+        const auto stat = directory->readFile("stat");
+        if (!stat) return std::unexpected(isGone(stat.error()) ? notFound : stat.error());
+        return std::unexpected(entries.error());
+    }
 
     std::vector<ThreadInfo> threads;
     for (const auto& [tid, name] : *entries) {
         const auto statContent = directory->readFile(("task/" + name + "/stat").c_str());
-        // A thread that has exited is no longer part of the process.
-        if (!statContent && (statContent.error() == std::errc::no_such_process ||
-                             statContent.error() == std::errc::no_such_file_or_directory)) continue;
+        if (!statContent) {
+            if (isGone(statContent.error())) continue;
+            return std::unexpected(statContent.error());
+        }
 
         auto& thread = threads.emplace_back();
         thread.tid = tid;
-        if (statContent && !parseStatFile(tid, *statContent, thread)) {
+        if (!parseStatFile(tid, *statContent, thread)) {
             return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
         }
     }
@@ -248,41 +257,36 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
 
 // Implementation of ProcessAnalyzer::getProcessOpenFileDetails
 utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOpenFileDetails(int pid) const {
-    std::vector<OpenFileDescriptorInfo> openFiles;
+    const auto folder = procPath / std::to_string(pid) / "fd";
+    std::vector<int> fds;
     std::error_code ec;
-    std::filesystem::directory_iterator it(procPath / std::to_string(pid) / "fd", ec);
-    for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
-        const auto& entry = *it;
-        std::string fdStr = entry.path().filename().string();
-        auto fdOpt = utils::parseInteger<int>(fdStr, parseIntegerBase);
-        if (!fdOpt) continue;
-
-        OpenFileDescriptorInfo fdInfo;
-        fdInfo.fd = *fdOpt;
-
-        std::error_code readEc;
-        auto linkTarget = std::filesystem::read_symlink(entry.path(), readEc);
-        if (!readEc) {
-            fdInfo.path = linkTarget.string();
-
-            if (fdInfo.path.starts_with("socket:[")) {
-                fdInfo.type = OpenFileType::socket;
-            } else if (fdInfo.path.starts_with("pipe:[")) {
-                fdInfo.type = OpenFileType::pipe;
-            } else if (fdInfo.path.starts_with("anon_inode:")) {
-                fdInfo.type = OpenFileType::anonInode;
-            } else {
-                fdInfo.type = openFileType(entry.path(), readEc);
-            }
-        } else {
-            fdInfo.path = "[unknown]";
-            fdInfo.type = OpenFileType::unknown;
-        }
-        if (readEc == std::errc::no_such_file_or_directory || readEc == std::errc::no_such_process) continue;
-        openFiles.push_back(std::move(fdInfo));
+    // When we inspect ourselves, the directory stream has its own entry until it closes.
+    for (std::filesystem::directory_iterator it(folder, ec);
+         !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
+        if (const auto fd = utils::parseInteger<int>(it->path().filename().string())) fds.push_back(*fd);
     }
-    if (ec) {
-        return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+    if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+
+    std::vector<OpenFileDescriptorInfo> openFiles;
+    openFiles.reserve(fds.size());
+    for (int fd : fds) {
+        const auto entry = folder / std::to_string(fd);
+        OpenFileDescriptorInfo fdInfo;
+        fdInfo.fd = fd;
+        fdInfo.path = std::filesystem::read_symlink(entry, ec).string();
+        if (ec) {
+            fdInfo.path = "[unknown]";
+        } else if (fdInfo.path.starts_with("socket:[")) {
+            fdInfo.type = OpenFileType::socket;
+        } else if (fdInfo.path.starts_with("pipe:[")) {
+            fdInfo.type = OpenFileType::pipe;
+        } else if (fdInfo.path.starts_with("anon_inode:")) {
+            fdInfo.type = OpenFileType::anonInode;
+        } else {
+            fdInfo.type = openFileType(entry, ec);
+        }
+        if (isGone(ec)) continue;
+        openFiles.push_back(std::move(fdInfo));
     }
     return openFiles;
 }

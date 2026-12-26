@@ -12,6 +12,8 @@ If reading a process fails with `std::errc::too_many_files_open`, `std::errc::to
 -   [`include/analyzer/network_model.h`](../include/analyzer/network_model.h): Defines data structures for network information (`NetworkConnection`, etc.).
 -   [`include/utils/`](../include/utils/): Contains general-purpose utility headers for tasks like string manipulation, file handling, and system interactions.
 
+The headers in [`include/cli/`](../include/cli/) belong to the command-line program and can change without notice.
+
 ---
 
 ## `ProcessAnalyzer` Class
@@ -47,7 +49,7 @@ With a readable proc directory, both child and descendant lookups return an empt
 
 Each call for threads, environment, memory maps, resource limits, cgroups or CPU affinity reads files through one open process directory. If a read fails because the process disappeared, the call returns `analyzerProcessNotFound`. Denied access to the process directory gives `analyzerPermissionDenied`. A missing file such as `cgroup` gives `fileNotFound` while the process's `stat` file is readable.
 
--   `utils::Result<std::vector<ThreadInfo>> getProcessThreads(int pid) const` lists threads in ascending thread ID order. An empty list gives `analyzerProcessNotFound`. Denied access to the task directory gives `analyzerPermissionDenied`.
+-   `utils::Result<std::vector<ThreadInfo>> getProcessThreads(int pid) const` lists threads in ascending thread ID order. It skips threads that exit before their `stat` file can be read and returns any other read error. An empty list gives `analyzerProcessNotFound`. Denied access to the task directory gives `analyzerPermissionDenied`.
 -   `utils::Result<std::vector<std::string>> getProcessEnvironment(int pid) const` reads `/proc/<pid>/environ` as a vector of `KEY=VALUE` strings. A zombie has an empty environment. `ProcessInfo::environmentVariables` stays empty.
 -   `utils::Result<std::vector<MemoryMapInfo>> getProcessMemoryMaps(int pid) const` lists the process's memory mappings.
 -   `utils::Result<ResourceLimitInfo> getProcessResourceLimits(int pid) const` reads soft and hard limits such as maximum open files and stack size.

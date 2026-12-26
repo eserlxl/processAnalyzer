@@ -100,7 +100,7 @@ namespace {
         constexpr auto columnSpecs = std::to_array<ColumnSpec>({
             {.name = "pid",          .width = 8,  .numeric = true},
             {.name = "ppid",         .width = 8,  .numeric = true},
-            {.name = "uid",          .width = 8,  .numeric = true},
+            {.name = "uid",          .width = 10, .numeric = true},
             {.name = "user",         .width = 15, .numeric = false},
             {.name = "name",         .width = 25, .numeric = false},
             {.name = "state",        .width = 12, .numeric = false},

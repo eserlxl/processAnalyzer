@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "analyzer/core.h"
-#include "analyzer/internal/filter_helpers.h"
 #include "analyzer/internal/helpers.h"
 #include "cli/args.h"
 #include "cli/output.h"
@@ -428,7 +427,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
     }
     // Network interface stats
     if (check(netIfResult, "network interfaces") && !netIfResult->empty()) {
-        constexpr int ifNameWidth = 12;
+        constexpr int ifNameWidth = 15;
         constexpr int numWidth = 14;
         std::cout << "\n=== Network Interfaces ===\n";
         std::cout << std::left << std::setw(ifNameWidth) << "Interface"
@@ -449,7 +448,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
     }
     // Network interface rates
     if (check(netRatesResult, "network interface rates") && !netRatesResult->empty()) {
-        constexpr int ifNameWidth = 12;
+        constexpr int ifNameWidth = 15;
         constexpr int numWidth = 16;
         std::cout << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
         std::cout << std::left << std::setw(ifNameWidth) << "Interface"
@@ -581,17 +580,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     auto runTopOnce = [&] {
         const StreamFormatGuard formatGuard(std::cout);
         if (args.topByMem) {
-            auto snapResult = analyzer.snapshot();
-            if (!snapResult) {
-                std::cerr << "Error reading process snapshot: " << snapResult.error().message() << "\n";
+            auto query = analyzer.queryProcesses(filter);
+            if (!query) {
+                std::cerr << "Error reading process snapshot: " << query.error().message() << "\n";
                 return 1;
             }
-            auto procs = std::move(*snapResult);
-            if (topFiltering) {
-                std::erase_if(procs, [&](const ProcessInfo& p) {
-                    return !Internal::passesStaticFilters(filter, p);
-                });
-            }
+            auto& procs = *query;
             std::ranges::stable_sort(procs, std::ranges::greater{}, &ProcessInfo::residentMemory);
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
@@ -938,10 +932,22 @@ void printAffinity(const CpuSet& affinity) {
     std::cout << "\n";
 }
 
+// A section can belong to a different process if the PID was reused during the read.
+std::error_code checkSectionOwner(const ProcessAnalyzer& analyzer, const ProcessInfo& process) {
+    const auto current = Internal::ProcessDirectory::open(analyzer.getProcPath(), process.pid)
+        .and_then([](const auto& directory) { return directory.readStat(); });
+    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    if (!current) return current.error() == std::errc::no_such_file_or_directory ? notFound : current.error();
+    if (current->startTimeTicks != process.startTimeTicks) return notFound;
+    return {};
+}
+
 bool printPerformance(const ProcessAnalyzer& analyzer, const ProcessInfo& process, int perfDurationMs) {
     auto result = analyzer.getProcessUsage({process.pid}, std::chrono::milliseconds(perfDurationMs));
     if (result && (result->empty() || result->front().startTimeTicks != process.startTimeTicks)) {
-        result = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
+        // The sampler also skips processes whose stat it cannot read.
+        const auto error = result->empty() ? checkSectionOwner(analyzer, process) : std::error_code{};
+        result = std::unexpected(error ? error : utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     }
     if (!SectionCheck{}(result, "performance")) return false;
 
@@ -976,19 +982,14 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         const auto section = [&](bool requested, auto read, std::string_view name, auto print) {
             if (!requested) return;
             auto result = (analyzer.*read)(targetPid);
-            // Data and errors of a process that got the number meanwhile do not belong here.
-            const auto current = Internal::ProcessDirectory::open(analyzer.getProcPath(), targetPid)
-                .and_then([](const auto& directory) { return directory.readStat(); });
-            if (!current || current->startTimeTicks != infoResult->startTimeTicks) {
-                result = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
-            }
-            if (check(result, name)) print(*result);
+            if (const auto error = checkSectionOwner(analyzer, *infoResult)) result = std::unexpected(error);
+            if (check(result, name)) print(std::move(*result));
         };
         printVerticalProcessDetails(*infoResult);
         section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children",
                 [&](const auto& children) { printChildren(children, args.noTruncateCmdline); });
         section(args.showDescendants, &ProcessAnalyzer::getAllDescendantProcesses, "descendants",
-                [&](const auto& descendants) { printDescendants(*infoResult, descendants, args.noTruncateCmdline); });
+                [&](auto descendants) { printDescendants(*infoResult, std::move(descendants), args.noTruncateCmdline); });
         section(args.showOpenFiles, &ProcessAnalyzer::getProcessOpenFileDetails, "open files", printOpenFiles);
         section(args.showNetworkConnections, &ProcessAnalyzer::getNetworkConnections, "network connections",
                 printNetworkConnections);

@@ -186,6 +186,38 @@ TEST_F(GetOpenFilesTest, AbsentFdDirReturnsError) {
     EXPECT_FALSE(result.has_value());
 }
 
+TEST(OpenDescriptorTest, ListsOnlyOpenDescriptorsWhenInspectingSelf) {
+    const utils::ScopedFd caller(::open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    ASSERT_GE(caller.get(), 0);
+
+    const auto files = ProcessAnalyzer{}.getProcessOpenFileDetails(::getpid());
+    ASSERT_TRUE(files.has_value());
+    EXPECT_TRUE(std::ranges::contains(*files, caller.get(), &OpenFileDescriptorInfo::fd));
+    for (const auto& file : *files) {
+        EXPECT_NE(::fcntl(file.fd, F_GETFD), -1) << file.fd;
+    }
+}
+
+TEST_F(GetProcessThreadsTest, LeavesOutAThreadThatEndsBeforeItIsRead) {
+    const auto tasks = analyzer.getProcPath() / std::to_string(kPid) / "task";
+    ASSERT_TRUE(fs::remove(tasks / std::to_string(kWorkerTid) / "stat"));
+
+    const auto threads = analyzer.getProcessThreads(kPid);
+    ASSERT_TRUE(threads.has_value());
+    ASSERT_EQ(threads->size(), 1U);
+    EXPECT_EQ(threads->front().tid, kPid);
+}
+
+TEST_F(GetProcessThreadsTest, ALockedProcessHasNotEnded) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
+    const auto dir = analyzer.getProcPath() / std::to_string(kPid);
+    const ScopedPermissionsGuard stat(dir / "stat", fs::perms::none);
+    const ScopedPermissionsGuard tasks(dir / "task", fs::perms::none);
+
+    EXPECT_EQ(analyzer.getProcessThreads(kPid),
+              std::unexpected(utils::make_error_code(utils::UtilsError::permissionDenied)));
+}
+
 TEST_F(GetProcessThreadsTest, AbsentPidReturnsError) {
     auto result = analyzer.getProcessThreads(kAbsentPid);
     EXPECT_FALSE(result.has_value());

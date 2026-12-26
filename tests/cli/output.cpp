@@ -206,7 +206,9 @@ TEST(OutputTest, VerticalDetailsPrintsIoStats) {
 }
 
 TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
+    constexpr uid_t tenDigitUid = 4000000000U;
     auto known = makeProcess();
+    known.uid = tenDigitUid;
     known.startTimeKnown = true;
     known.elapsedTime = "0s";
     constexpr int normalPriority = 20;
@@ -229,7 +231,8 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
     EXPECT_NE(table.find("START-TIME (UTC)"), std::string::npos);
     EXPECT_EQ(table.find("1970-01-01 00:00:00"), table.rfind("1970-01-01 00:00:00"));
     EXPECT_NE(table.find("1970-01-01 00:00:00"), std::string::npos);
-    EXPECT_NE(table.find("N/A      N/A                    N/A"), std::string::npos) << table;
+    EXPECT_NE(table.find("4000000000 1970-01-01 00:00:00"), std::string::npos) << table;
+    EXPECT_NE(table.find("N/A        N/A                    N/A"), std::string::npos) << table;
 }
 
 TEST(OutputTest, JsonUsesNullForUnknownValuesAndKeepsExistingFieldTypes) {
