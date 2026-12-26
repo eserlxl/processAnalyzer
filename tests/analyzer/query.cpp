@@ -145,6 +145,40 @@ TEST_F(QueryProcessesTest, PidFilterStillAppliesOtherFilters) {
 
 namespace {
 
+using UnusableProcTest = MockProcTest;
+
+void expectProcError(const fs::path& path, auto cause) {
+    const ProcessAnalyzer analyzer(path);
+    constexpr int pid = 1;
+    ProcessFilter filter;
+    filter.pidFilter = pid;
+    const auto error = std::unexpected(cause);
+    EXPECT_EQ(analyzer.queryProcesses(filter), error);
+    EXPECT_EQ(analyzer.queryProcesses(), error);
+    EXPECT_EQ(analyzer.snapshot(), error);
+    EXPECT_EQ(analyzer.getParentProcess(pid), error);
+    EXPECT_EQ(analyzer.getChildProcesses(pid), error);
+    EXPECT_EQ(analyzer.getAllDescendantProcesses(pid), error);
+}
+
+TEST_F(UnusableProcTest, MissingDirectoryOrFileReportsCause) {
+    mockProc->createFileAt("file", "x");
+    expectProcError(mockRootPath / "missing", utils::UtilsError::fileNotFound);
+    expectProcError(mockRootPath / "file", std::errc::not_a_directory);
+}
+
+TEST_F(UnusableProcTest, SkipsLockedPidButReportsUnlistableProcDirectory) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
+
+    mockProc->buildProcess(2).create();
+    fs::permissions(mockRootPath / "2", fs::perms::none);
+    EXPECT_TRUE(ProcessAnalyzer(mockRootPath).queryProcesses().value().empty());
+
+    // Execute-only access still lets the PID lookup find that PID 1 is absent.
+    fs::permissions(mockRootPath, fs::perms::owner_exec);
+    expectProcError(mockRootPath, utils::UtilsError::analyzerPermissionDenied);
+}
+
 void expectEmptyPidQuery(const ProcessAnalyzer& analyzer, pid_t pid) {
     ProcessFilter filter;
     filter.pidFilter = pid;

@@ -12,12 +12,14 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <memory>
 #include <pwd.h>
 #include <string>
 #include <sys/inotify.h>
+#include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -216,6 +218,35 @@ TEST(SnapshotTest, EmptyProcReturnsEmptyVector) {
     auto result = analyzer.snapshot();
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
+}
+
+TEST(SnapshotTest, OneFreeDescriptorAllowsListingButStopsProcessScans) {
+    MockProc mockProc("mock_proc_one_descriptor");
+    constexpr int pid = 1;
+    mockProc.buildProcess(pid).create();
+    const ProcessAnalyzer analyzer(mockProc.getPath());
+
+    const auto scan = [&] {
+        // dup finds the lowest free descriptor, even if the test runner has extra files open.
+        utils::ScopedFd next(::dup(STDERR_FILENO));
+        ASSERT_GE(next.get(), 0);
+        const auto limit = static_cast<rlim_t>(next.get()) + 1;
+        const rlimit oneFree{.rlim_cur = limit, .rlim_max = limit};
+        ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &oneFree), 0);
+        ASSERT_EQ(next.close(), 0);
+
+        ASSERT_EQ(analyzer.getPids(), std::vector{pid});
+        const auto exhausted = std::unexpected(std::errc::too_many_files_open);
+        EXPECT_EQ(analyzer.queryProcesses(), exhausted);
+        EXPECT_EQ(analyzer.snapshot(), exhausted);
+        constexpr auto noWait = std::chrono::milliseconds(0);
+        EXPECT_EQ(analyzer.getAllProcessesCpuUsage(noWait), exhausted);
+        EXPECT_EQ(analyzer.getProcessUsage({pid}, noWait), exhausted);
+    };
+    EXPECT_EXIT({
+        scan();
+        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 // parseStatFile() must reject a /proc/[pid]/stat that lacks the comm parentheses
@@ -684,4 +715,9 @@ TEST_F(HierarchyScanTest, UnlistableProcRootReturnsPermissionDenied) {
     EXPECT_EQ(children.error(), denied);
     ASSERT_FALSE(descendants.has_value());
     EXPECT_EQ(descendants.error(), denied);
+}
+
+TEST(ControlResultTest, KeepsAnUnexpectedSystemError) {
+    errno = ENOMEM;
+    EXPECT_EQ(Internal::controlResult(-1), std::unexpected(std::make_error_code(std::errc::not_enough_memory)));
 }

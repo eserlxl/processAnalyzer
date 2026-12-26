@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 // --- Test Cases ---
 
@@ -104,6 +105,14 @@ TEST(UtilsErrorConditionTest, StandardConditions) {
     const auto range = utils::make_error_code(utils::UtilsError::outOfRange);
     EXPECT_EQ(range.default_error_condition(), std::errc::result_out_of_range);
     EXPECT_EQ(range, std::errc::result_out_of_range);
+
+    for (const auto& [error, condition] : {
+             std::pair{utils::UtilsError::fileTooLarge, std::errc::file_too_large},
+             std::pair{utils::UtilsError::traversalStopped, std::errc::operation_canceled},
+             std::pair{utils::UtilsError::commandNotFound, std::errc::no_such_file_or_directory},
+         }) {
+        EXPECT_EQ(utils::make_error_code(error), condition);
+    }
 }
 
 TEST(UtilsErrorConditionTest, NoneIsSuccess) {
@@ -117,4 +126,15 @@ TEST(UtilsErrorConditionTest, UnmappedErrorsUseUtilsCategory) {
     const std::error_condition condition(unknown.value(), unknown.category());
     EXPECT_EQ(unknown.default_error_condition(), condition);
     EXPECT_EQ(unknown, condition);
+}
+
+TEST(UtilsErrorConditionTest, UnspecifiedFailuresDoNotImplyPermissionErrors) {
+    for (const auto error : {
+             utils::UtilsError::analyzerSystemError, utils::UtilsError::commandExecutionError,
+             utils::UtilsError::commandFailed, utils::UtilsError::processSpawnFailure,
+         }) {
+        const auto code = utils::make_error_code(error);
+        EXPECT_NE(code, std::errc::operation_not_permitted);
+        EXPECT_EQ(code.default_error_condition(), std::error_condition(code.value(), code.category()));
+    }
 }

@@ -42,7 +42,7 @@ TEST(PidsTest, ReturnsFileNotFoundWhenProcPathAbsent) {
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 }
 
-TEST(PidsTest, ReturnsSystemErrorWhenProcPathIsNotDirectory) {
+TEST(PidsTest, ReportsNotADirectoryForFile) {
     MockProc mockProc("mock_proc_pids_not_a_dir");
     mockProc.createFileAt("not_a_dir", "x");
     const std::filesystem::path filePath =
@@ -51,7 +51,7 @@ TEST(PidsTest, ReturnsSystemErrorWhenProcPathIsNotDirectory) {
 
     auto result = analyzer.getPids();
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerSystemError));
+    EXPECT_EQ(result.error(), std::errc::not_a_directory);
 }
 
 TEST(PidsTest, ListsPositivePidDirectoriesInAscendingOrder) {

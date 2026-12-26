@@ -114,6 +114,7 @@ public:
             case UtilsError::none:
                 return {};
             case UtilsError::fileNotFound:
+            case UtilsError::commandNotFound:
                 return ::std::errc::no_such_file_or_directory;
             case UtilsError::permissionDenied:
             case UtilsError::permissionDeniedCwd:
@@ -132,9 +133,10 @@ public:
             case UtilsError::pathNotRelative:
             case UtilsError::pathNotAbsolute:
             case UtilsError::basePathNotAncestor:
-            case UtilsError::fileTooLarge:
             case UtilsError::analyzerParsingError:
                 return ::std::errc::invalid_argument;
+            case UtilsError::fileTooLarge:
+                return ::std::errc::file_too_large;
             case UtilsError::outOfRange:
                 return ::std::errc::result_out_of_range;
             case UtilsError::fileAlreadyExists:
@@ -148,16 +150,11 @@ public:
             case UtilsError::diskFull:
             case UtilsError::noSpaceOnDevice:
                 return ::std::errc::no_space_on_device;
-            case UtilsError::commandNotFound:
             case UtilsError::analyzerProcessNotFound:
                 return ::std::errc::no_such_process;
-            case UtilsError::commandExecutionError:
-            case UtilsError::commandFailed:
-            case UtilsError::processSpawnFailure:
-            case UtilsError::analyzerSystemError:
-                return ::std::errc::operation_not_permitted;
-            case UtilsError::unsupportedOperation:
             case UtilsError::traversalStopped:
+                return ::std::errc::operation_canceled;
+            case UtilsError::unsupportedOperation:
             case UtilsError::tempDirectoryError:
                 return ::std::errc::operation_not_supported;
             default:

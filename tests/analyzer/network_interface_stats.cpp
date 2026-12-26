@@ -10,6 +10,7 @@
 #include <string>
 #include <filesystem>
 #include <memory>
+#include <unistd.h>
 
 // Test suite for ProcessAnalyzer::getNetworkInterfaceStats
 class GetNetworkInterfaceStatsTest : public ::testing::Test {
@@ -72,6 +73,16 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesMissingFile) {
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(statsResult.has_value());
     EXPECT_EQ(statsResult.error().value(), static_cast<int>(utils::UtilsError::fileNotFound));
+}
+
+TEST_F(GetNetworkInterfaceStatsTest, ReportsPermissionDeniedForLockedFile) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
+
+    mockProc->createFileAt("net/dev", "");
+    fs::permissions(analyzer.getProcPath() / "net/dev", fs::perms::none);
+    const auto stats = analyzer.getNetworkInterfaceStats();
+    ASSERT_FALSE(stats);
+    EXPECT_EQ(stats.error(), utils::UtilsError::permissionDenied);
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {

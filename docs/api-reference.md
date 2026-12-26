@@ -2,7 +2,9 @@
 
 Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that exit or become inaccessible before it can read their details. In a partial record, unreadable values are marked unknown. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
-If the analyzer cannot list `/proc`, `getPids()`, `snapshot()` and `queryProcesses()` report `fileNotFound` for a missing directory, `analyzerPermissionDenied` for denied access or `analyzerSystemError` for other listing errors. Streams end empty in these cases, just as they do when nothing matches.
+If the configured proc directory cannot be opened, `getPids()`, `snapshot()`, `queryProcesses()`, hierarchy lookups and all-process usage scans report the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file.
+
+If reading a process fails with `std::errc::too_many_files_open`, `std::errc::too_many_files_open_in_system` or `std::errc::not_enough_memory`, queries, snapshots and usage scans stop and return that error.
 
 -   [`include/analyzer/core.h`](../include/analyzer/core.h): Defines the main `ProcessAnalyzer` class.
 -   [`include/analyzer/process_model.h`](../include/analyzer/process_model.h): Defines data structures related to individual processes (`ProcessInfo`, `ThreadInfo`, `ProcessFilter`, etc.).
@@ -34,7 +36,7 @@ ProcessAnalyzer analyzer;
 -   `utils::Result<std::vector<ProcessInfo>> getChildProcesses(int pid) const` filters one snapshot for immediate children in ascending PID order.
 -   `utils::Result<std::vector<ProcessInfo>> getAllDescendantProcesses(int pid) const` indexes one snapshot by parent PID and visits descendants breadth first, with siblings in PID order. The result excludes the root and duplicate PIDs.
 
-Both child and descendant lookups return an empty list for an absent root process and `analyzerPermissionDenied` for denied access to it.
+With a readable proc directory, both child and descendant lookups return an empty list for an absent root process and `analyzerPermissionDenied` for denied access to it.
 
 ### Detailed Process Context
 
@@ -63,7 +65,7 @@ Each process has its own elapsed time, measured with a monotonic clock just afte
 Read and write rates use the byte increases over the same elapsed seconds. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
-The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace.
+The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.
 
 -   `utils::Result<void> sendSignal(int pid, int signal) const` sends a signal to a process. It uses a PID file descriptor to guard against PID reuse, and sends by PID only if `pidfd_open` is unavailable (`ENOSYS`) or blocked (`EPERM`). An invalid signal number gives `invalidArgument`.
 -   `utils::Result<void> setProcessPriority(int pid, int niceValue) const` sets the nice value of the process's main thread.
@@ -76,11 +78,11 @@ The three calls that change a process may require elevated privileges. They take
 -   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name.
 -   `utils::Result<long long> getSystemBootTimeUnix() const` returns the system boot time in Unix seconds.
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
--   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB.
+-   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.
 -   `utils::Result<SystemLoadAverage> getSystemLoadAverage() const` reads the load averages over 1, 5 and 15 minutes.
 -   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` returns usage statistics for mounted filesystems listed in `/proc/mounts`, decoding octal escape sequences (such as `\040`, `\011`, `\012`, and `\134`) in device names and mount points. When multiple entries share a mount point, only the last entry is kept (if that last entry has an excluded type, the path is omitted). It excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`) are included when `statvfs()` succeeds and reports nonzero capacity. Entries where `statvfs()` fails or reports zero total size are skipped. Note that an unresponsive or dead network mount can still block `statvfs()`, as `df` does.
 -   `utils::Result<std::vector<DiskIoDeviceStats>> getSystemDiskIoStats() const` reads `/proc/diskstats` for each block device. Read and write counts accumulate from device creation until reset. `ioInProgress` counts operations currently in progress.
--   `utils::Result<std::vector<NetworkInterfaceStats>> getNetworkInterfaceStats() const` reads per-interface counters from `/proc/net/dev`. They accumulate from interface creation until reset.
+-   `utils::Result<std::vector<NetworkInterfaceStats>> getNetworkInterfaceStats() const` reads per-interface counters from `/proc/net/dev` and returns any file read error. The counters accumulate from interface creation until reset.
 -   `utils::Result<SystemActivityStats> getSystemActivityStats() const` reads interrupts, context switches and the number of processes and threads created since boot.
 -   `utils::Result<SystemCpuStats> getSystemCpuStats() const` reads aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) from the first `cpu` line in `/proc/stat`.
 
@@ -110,7 +112,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 In both sort orders, unknown owners come last for `uid` and `user`, and unknown I/O counters come last for `ioReadBytes` and `ioWriteBytes`.
 
-When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` look up that PID directly and apply the remaining filters. With a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
+When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
 With `networkConnectionFilter`, both methods read the socket tables once per network namespace for that query. If the `/proc/<pid>/ns/net` link cannot be read, the tables are kept separately for that PID. Processes whose connections cannot be read are skipped.
 
@@ -118,6 +120,8 @@ Both query methods evaluate filters in ascending PID order before applying the r
 
 ### C++23 Streaming API (Generators)
 Reading starts when iteration begins. The `ProcessAnalyzer` instance must outlive its generators.
+
+Streams cannot report file or directory errors. A failed listing yields no records, and unreadable processes may be missing from the stream. Use `getPids()`, `snapshot()` or `queryProcesses()` to distinguish a failed scan from an empty result.
 
 -   `std::generator<int> streamPids() const` collects the entire PID list in ascending order before yielding the first PID.
 -   `std::generator<ProcessInfo> streamProcesses() const` collects the PID list first, then reads and yields one process at a time in ascending PID order.

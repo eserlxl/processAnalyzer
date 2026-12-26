@@ -191,7 +191,7 @@ utils::Result<std::vector<NetworkInterfaceStats>> ProcessAnalyzer::getNetworkInt
     std::filesystem::path netDevPath = procPath / "net" / "dev";
     auto contentOpt = utils::readTextFile(netDevPath);
     if (!contentOpt) {
-        return std::unexpected(utils::make_error_code(utils::UtilsError::fileNotFound));
+        return std::unexpected(contentOpt.error());
     }
 
     std::stringstream ss(*contentOpt);

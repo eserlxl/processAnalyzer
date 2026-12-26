@@ -70,7 +70,16 @@ The custom error codes are defined in the `UtilsError` enum:
 - `UtilsError::outOfRange`: A value was out of range.
 - `UtilsError::unknownError` indicates an unspecified error.
 
-Utility errors with a standard equivalent compare equal to the corresponding `std::errc` condition. For example, `UtilsError::fileNotFound` maps to `std::errc::no_such_file_or_directory`. `UtilsError::none` compares equal to a default-constructed `std::error_condition`.
+Utility error codes with a standard equivalent compare equal to the corresponding `std::errc` condition. `UtilsError::none` compares equal to a default-constructed `std::error_condition`.
+
+| `UtilsError` | `std::errc` |
+| --- | --- |
+| `fileNotFound`, `commandNotFound` | `no_such_file_or_directory` |
+| `analyzerProcessNotFound` | `no_such_process` |
+| `fileTooLarge` | `file_too_large` |
+| `traversalStopped` | `operation_canceled` |
+
+`analyzerSystemError`, `commandExecutionError`, `commandFailed` and `processSpawnFailure` keep their own `UtilsError` conditions. None implies `std::errc::operation_not_permitted`.
 
 ### Analyzer-Specific Errors
 These errors are used within the `analyzer` component.

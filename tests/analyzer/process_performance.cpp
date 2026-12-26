@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -279,6 +280,19 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
     EXPECT_EQ(io.error(), missing);
     EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); }).value().empty());
     EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value().empty());
+}
+
+TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->buildProcess(samplePid).withIoStats({.readBytes = 1}).create();
+    const auto io = mockRootPath / std::to_string(samplePid) / "io";
+    EXPECT_EXIT({
+        const auto usage = sampleWithChange(io, [] {
+            const rlimit none{};
+            if (::setrlimit(RLIMIT_NOFILE, &none) != 0) ::_exit(EXIT_FAILURE);
+        }, [&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); });
+        ::_exit(usage == std::unexpected(std::errc::too_many_files_open) ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(UsageSamplingTest, CpuAndIoUseTheSameElapsedTimeBetweenStatReads) {

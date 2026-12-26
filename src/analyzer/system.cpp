@@ -192,6 +192,9 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
             }
         }
     }
+    if (info.memTotal == 0) {
+        return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
+    }
     return info;
 }
 

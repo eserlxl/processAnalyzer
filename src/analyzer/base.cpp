@@ -12,6 +12,22 @@
 #include <utility> // For std::move
 #include <vector>
 
+namespace {
+
+utils::Result<std::vector<ProcessInfo>> snapshotForParent(const ProcessAnalyzer& analyzer, int pid) {
+    const auto& procPath = analyzer.getProcPath();
+    const auto parent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
+    if (parent) return analyzer.snapshot();
+    if (parent.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(parent.error());
+
+    // A missing parent has no children, but the proc directory itself may be missing.
+    const auto check = Internal::checkDirectory(procPath);
+    if (!check) return std::unexpected(check.error());
+    return std::vector<ProcessInfo>{};
+}
+
+} // namespace
+
 ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path procPath) : procPath(std::move(procPath)) {}
 
 void ProcessAnalyzer::setProcPath(const std::filesystem::path& newPath) {
@@ -43,6 +59,9 @@ std::generator<int> ProcessAnalyzer::streamPids() const {
 }
 
 utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
+    const auto check = Internal::checkDirectory(procPath);
+    if (!check) return std::unexpected(check.error());
+
     auto processInfoResult = getProcessDetails(pid);
     if (!processInfoResult) {
         return std::unexpected(processInfoResult.error());
@@ -54,26 +73,11 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
     return getProcessDetails(ppid);
 }
 
-
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int pid) const {
+    auto snapshotResult = snapshotForParent(*this, pid);
+    if (!snapshotResult || snapshotResult->empty()) return snapshotResult;
+
     std::vector<ProcessInfo> children;
-
-    // Check if the parent PID exists and we have permissions to access it
-    auto checkParent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!checkParent) {
-        if (checkParent.error() == utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)) {
-            // If the parent process doesn't exist, it can't have children.
-            // Return an empty list, not an error.
-            return children;
-        }
-        return std::unexpected(checkParent.error());
-    }
-
-    auto snapshotResult = snapshot();
-    if (!snapshotResult) {
-        return std::unexpected(snapshotResult.error());
-    }
-
     for (auto& process : *snapshotResult) {
         if (process.pid != pid && process.ppid == pid) {
             children.push_back(std::move(process));
@@ -82,25 +86,12 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int p
     return children;
 }
 
-// Implement getAllDescendantProcesses
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
-    std::vector<ProcessInfo> descendants;
-
-    // As in getChildProcesses(), an absent root has no descendants.
-    auto checkParent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
-    if (!checkParent) {
-        if (checkParent.error() == utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)) {
-            return descendants;
-        }
-        return std::unexpected(checkParent.error());
-    }
-
-    auto snapshotResult = snapshot();
-    if (!snapshotResult) {
-        return std::unexpected(snapshotResult.error());
-    }
+    auto snapshotResult = snapshotForParent(*this, pid);
+    if (!snapshotResult || snapshotResult->empty()) return snapshotResult;
 
     // The snapshot is in PID order, so the children of each parent are too.
+    std::vector<ProcessInfo> descendants;
     auto& processes = *snapshotResult;
     std::unordered_map<pid_t, std::vector<size_t>> childrenByParent;
     childrenByParent.reserve(processes.size());
@@ -135,23 +126,8 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcess
     return descendants;
 }
 
-// Implementation of snapshot
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::snapshot() const {
-    std::vector<ProcessInfo> processList;
-    auto pidsResult = getPids();
-    if (!pidsResult) {
-        return std::unexpected(pidsResult.error());
-    }
-    auto context = makeProcessRecordContext();
-
-    for (int pid : pidsResult.value()) {
-        auto detailsResult = readProcessDetails(pid, context);
-        if (detailsResult) {
-            processList.push_back(detailsResult.value());
-        }
-        // If we can't get details for a process, skip it.
-    }
-    return processList;
+    return queryProcesses();
 }
 
 std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {

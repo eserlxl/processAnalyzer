@@ -60,8 +60,11 @@ struct SocketTableCache {
 };
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);
+bool isResourceExhaustion(const std::error_code& ec);
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
+utils::Result<void> checkDirectory(const std::filesystem::path& path,
+                                   utils::UtilsError missingError = utils::UtilsError::fileNotFound);
 utils::Result<void> checkPidPathExistsAndPermissions(const std::filesystem::path& procPath, pid_t pid);
 bool isNonLeaderThread(pid_t pid, std::string_view status);
 // The kernel looks up the PID in our namespace, so the proc tree must use it too.

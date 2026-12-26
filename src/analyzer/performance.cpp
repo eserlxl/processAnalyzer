@@ -110,12 +110,16 @@ ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& afte
 utils::Result<std::vector<ProcessUsage>> sampleUsage(
     const std::filesystem::path& procPath, const std::vector<int>& pids,
     std::chrono::milliseconds duration, ProcessUsageMode mode, bool single) {
+    // Without a free descriptor every process would look as if it had ended.
+    const auto stopsSampling = [single](const std::error_code& error) {
+        return single || Internal::isResourceExhaustion(error);
+    };
     std::vector<ProcessSample> before;
     before.reserve(pids.size());
     for (const int pid : pids) {
         const auto sample = readSample(procPath, pid, mode);
         if (sample) before.push_back(*sample);
-        else if (single) return std::unexpected(sample.error());
+        else if (stopsSampling(sample.error())) return std::unexpected(sample.error());
     }
     std::vector<ProcessUsage> result;
     if (before.empty()) return result;
@@ -129,9 +133,9 @@ utils::Result<std::vector<ProcessUsage>> sampleUsage(
     for (const auto& sample : before) {
         const auto after = readSample(procPath, sample.pid, mode);
         if (!after || after->startTimeTicks != sample.startTimeTicks) {
-            if (!single) continue;
-            return std::unexpected(after ? utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)
-                                         : after.error());
+            const auto error = after ? utils::make_error_code(utils::UtilsError::analyzerProcessNotFound) : after.error();
+            if (stopsSampling(error)) return std::unexpected(error);
+            continue;
         }
         result.push_back(usageBetween(sample, *after, *capacity));
     }

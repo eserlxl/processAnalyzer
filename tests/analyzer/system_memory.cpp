@@ -65,6 +65,16 @@ TEST_F(GetSystemMemoryInfoTest, MissingMeminfoReturnsError) {
     EXPECT_FALSE(result.has_value());
 }
 
+TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {
+    for (const auto* contents : {"MemFree: 12 kB\n", "MemTotal: 0 kB\n"}) {
+        SCOPED_TRACE(contents);
+        mockProc->createFileAt("meminfo", contents);
+        const auto result = analyzer.getSystemMemoryInfo();
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
+    }
+}
+
 TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoWithoutSwapFields) {
     // Meminfo with no swap lines — swapTotal and swapFree must default to 0.
     mockProc->createFileAt("meminfo",

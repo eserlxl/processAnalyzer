@@ -84,7 +84,12 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
     if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted) {
         return utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
     }
-    return utils::make_error_code(utils::UtilsError::analyzerSystemError);
+    return ec;
+}
+
+bool isResourceExhaustion(const std::error_code& ec) {
+    return ec == std::errc::too_many_files_open || ec == std::errc::too_many_files_open_in_system
+        || ec == std::errc::not_enough_memory;
 }
 
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(const fs::path& path) {
@@ -112,13 +117,15 @@ utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(c
     return entries;
 }
 
-utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, pid_t pid) {
+utils::Result<void> checkDirectory(const fs::path& path, utils::UtilsError missingError) {
     std::error_code ec;
-    fs::directory_iterator testIter(procPath / std::to_string(pid), ec);
-    if (ec) {
-        return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
-    }
+    fs::directory_iterator testIter(path, ec);
+    if (ec) return std::unexpected(directoryError(ec, missingError));
     return {};
+}
+
+utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, pid_t pid) {
+    return checkDirectory(procPath / std::to_string(pid), utils::UtilsError::analyzerProcessNotFound);
 }
 
 bool isNonLeaderThread(pid_t pid, std::string_view status) {
@@ -164,7 +171,7 @@ utils::Result<void> controlResult(long returned) {
         case EINVAL:
             return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
         default:
-            return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerSystemError));
+            return std::unexpected(std::error_code(errno, std::generic_category()));
     }
 }
 

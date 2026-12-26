@@ -21,24 +21,31 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
 
-    if (filter.pidFilter && *filter.pidFilter <= 0) {
-        return std::vector<ProcessInfo>{};
+    std::vector<int> pids;
+    if (filter.pidFilter) {
+        // A direct PID lookup bypasses the directory listing in getPids().
+        const auto check = Internal::checkDirectory(procPath);
+        if (!check) return std::unexpected(check.error());
+        if (*filter.pidFilter <= 0) return std::vector<ProcessInfo>{};
+        pids.push_back(*filter.pidFilter);
+    } else {
+        auto result = getPids();
+        if (!result) return std::unexpected(result.error());
+        pids = std::move(*result);
     }
 
-    auto pidsResult = filter.pidFilter
-        ? utils::Result<std::vector<int>>{std::vector<int>{*filter.pidFilter}}
-        : getPids();
-    if (!pidsResult) {
-        return {std::unexpected(pidsResult.error())};
-    }
     auto context = makeProcessRecordContext();
     Internal::SocketTableCache sockets{.procPath = procPath};
 
     std::vector<ProcessInfo> filteredProcesses;
 
-    for (int pid : pidsResult.value()) {
+    for (int pid : pids) {
         auto detailsResult = readProcessDetails(pid, context);
-        if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
+        if (!detailsResult) {
+            if (Internal::isResourceExhaustion(detailsResult.error())) return std::unexpected(detailsResult.error());
+            continue;
+        }
+        if (Internal::passesFilters(filter, *detailsResult, sockets)) {
             filteredProcesses.push_back(std::move(*detailsResult));
         }
     }
