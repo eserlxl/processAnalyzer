@@ -5,6 +5,7 @@
 #include "analyzer/core.h"
 #include "cli/args.h"
 #include "cli/commands.h"
+#include "cli/output.h"
 #include "utils/testing_framework.h"
 
 #include <array>
@@ -12,6 +13,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -110,6 +113,116 @@ TEST_F(CliCommandsTest, ListFieldWithNoMatches) {
     expectSuccess();
 
     EXPECT_TRUE(out.str().empty());
+}
+
+TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {
+    class FullOutputBuffer : public std::stringbuf {
+        int sync() override {
+            errno = ENOSPC;
+            return -1;
+        }
+    } buffer;
+
+    args.outputFormat = "json";
+    auto* original = std::cout.rdbuf(&buffer);
+    const int result = runCommand(args, analyzer);
+    std::cout.rdbuf(original);
+
+    EXPECT_EQ(result, 1);
+    EXPECT_EQ(err.str(), "Error: cannot write the output: " + std::generic_category().message(ENOSPC) + '\n');
+}
+
+class MachineOutputTest : public CliCommandsTest {};
+
+TEST_F(MachineOutputTest, ListWithNoMatchesUsesSelectedFormat) {
+    constexpr std::string_view noMatches = "No processes found matching criteria.\n";
+    struct FormatCase {
+        const char* format;
+        std::string_view expected;
+    };
+    constexpr std::array formats{
+        FormatCase{.format = "json", .expected = "[]\n"},
+        FormatCase{.format = "csv", .expected = "pid,name\n"},
+        FormatCase{.format = "ndjson", .expected = ""},
+        FormatCase{.format = "table", .expected = noMatches},
+        FormatCase{.format = "vertical", .expected = noMatches},
+        FormatCase{.format = "tree", .expected = noMatches},
+    };
+
+    args.name = "absent";
+    for (const auto& [format, expected] : formats) {
+        SCOPED_TRACE(format);
+        args.outputFormat = format;
+        expectSuccess();
+        EXPECT_EQ(out.str(), expected);
+        out.str("");
+    }
+
+    args.outputFormat.reset();
+    args.singleField = "pid";
+    expectSuccess();
+    EXPECT_TRUE(out.str().empty());
+}
+
+TEST_F(MachineOutputTest, JsonAndNdjsonRepairProcessNames) {
+    struct NameCase {
+        const char* description;
+        const char* name;
+        const char* expected;
+    };
+    constexpr const char* validUtf8 = "\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF\xEE\x80\x80\xEF\xBF\xBF"
+                                      "\xF0\x90\x80\x80\xF4\x8F\xBF\xBF";
+    constexpr std::array names{
+        NameCase{.description = "valid UTF-8 boundaries", .name = validUtf8, .expected = validUtf8},
+        NameCase{.description = "invalid leading byte", .name = "a\xFFz", .expected = "a\uFFFDz"},
+        NameCase{.description = "stray continuation", .name = "\x80", .expected = "\uFFFD"},
+        NameCase{.description = "truncated sequence", .name = "\xE2\x82", .expected = "\uFFFD\uFFFD"},
+        NameCase{
+            .description = "missing continuation before ASCII and valid UTF-8",
+            .name = "\xE2\x82!\xC2\xA2",
+            .expected = "\uFFFD\uFFFD!\xC2\xA2",
+        },
+        NameCase{.description = "overlong two-byte form", .name = "\xC0\xAF", .expected = "\uFFFD\uFFFD"},
+        NameCase{.description = "overlong three-byte form", .name = "\xE0\x9F\xBF", .expected = "\uFFFD\uFFFD\uFFFD"},
+        NameCase{
+            .description = "overlong four-byte form",
+            .name = "\xF0\x8F\xBF\xBF",
+            .expected = "\uFFFD\uFFFD\uFFFD\uFFFD",
+        },
+        NameCase{.description = "surrogate", .name = "\xED\xA0\x80", .expected = "\uFFFD\uFFFD\uFFFD"},
+        NameCase{
+            .description = "above U+10FFFF",
+            .name = "\xF4\x90\x80\x80",
+            .expected = "\uFFFD\uFFFD\uFFFD\uFFFD",
+        },
+        NameCase{
+            .description = "out-of-range leading byte",
+            .name = "\xF5\x80\x80\x80",
+            .expected = "\uFFFD\uFFFD\uFFFD\uFFFD",
+        },
+    };
+    for (const auto& [description, name, expected] : names) {
+        SCOPED_TRACE(description);
+        ProcessInfo process;
+        process.name = name;
+        printProcessJson({process}, {"name"});
+        printProcessNdjson({process}, {"name"});
+        EXPECT_EQ(out.str(), std::string{"[\n  {\n    \"name\": \""} + expected + "\"\n  }\n]\n" +
+                             "{\"name\": \"" + expected + "\"}\n");
+        out.str("");
+    }
+}
+
+TEST_F(MachineOutputTest, CsvQuotesAnEmptySingleColumnRow) {
+    constexpr int emptyCmdlinePid = 300;
+    mockProc.buildProcess(emptyCmdlinePid).withCmdline({}).create();
+    args.pid = emptyCmdlinePid;
+    args.outputFormat = "csv";
+    args.selectedColumns = {"cmdline"};
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "cmdline\n\"\"\n");
 }
 
 TEST_F(CliCommandsTest, ListFiltersByPid) {
@@ -250,6 +363,17 @@ TEST_F(CliCommandsTest, SystemJson) {
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
 }
 
+TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
+    mockProc.createFileAt("net/dev", "header\nheader\neth\xFF: 1 2 0 0 0 0 0 0 3 4 0 0\n");
+    args.command = "system";
+    args.outputFormat = "json";
+
+    expectSuccess();
+
+    EXPECT_NE(out.str().find("\"interface\": \"eth\uFFFD\""), std::string::npos);
+    EXPECT_EQ(out.str().find('\xFF'), std::string::npos);
+}
+
 TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
     args.command = "top";
     args.outputFormat = "json";
@@ -271,6 +395,19 @@ TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+}
+
+TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
+    constexpr int oddNamePid = 300;
+    mockProc.buildProcess(oddNamePid).withName("odd\xFF").withStatusField("VmRSS", "400 kB").create();
+    args.command = "top";
+    args.outputFormat = "json";
+    args.topByMem = true;
+    args.topCount = 1;
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"resident_kb\": 400, \"name\": \"odd\uFFFD\"}]\n");
 }
 
 TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {

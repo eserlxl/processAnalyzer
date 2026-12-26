@@ -15,6 +15,8 @@
 #include <string_view>
 
 namespace {
+    constexpr unsigned char firstNonAsciiByte = 0x80U;
+
     // Helper to get string value of a ProcessInfo field based on column name
     std::string getProcessInfoValue(const ProcessInfo& info, std::string_view col) {
         if (col == "pid") return std::to_string(info.pid);
@@ -37,6 +39,45 @@ namespace {
         if (col == "cwd") return info.currentWorkingDirectory;
         std::unreachable();
     }
+
+    std::size_t validUtf8SequenceLength(std::string_view value) {
+        constexpr unsigned char lastContinuationByte = 0xBFU;
+        constexpr unsigned char firstTwoByteLead = 0xC2U;
+        constexpr unsigned char firstThreeByteLead = 0xE0U;
+        constexpr unsigned char surrogateLead = 0xEDU;
+        constexpr unsigned char firstFourByteLead = 0xF0U;
+        constexpr unsigned char lastFourByteLead = 0xF4U;
+        constexpr unsigned char minSecondForThreeBytes = 0xA0U;
+        constexpr unsigned char firstSurrogateSecond = 0xA0U;
+        constexpr unsigned char minSecondForFourBytes = 0x90U;
+        constexpr unsigned char firstOutOfRangeSecond = 0x90U;
+
+        if (value.empty()) return 0;
+        const auto lead = static_cast<unsigned char>(value.front());
+        if (lead < firstNonAsciiByte) return 1;
+        if (lead < firstTwoByteLead || lead > lastFourByteLead) return 0;
+
+        std::size_t length = 2;
+        if (lead >= firstFourByteLead) {
+            length = 4;
+        } else if (lead >= firstThreeByteLead) {
+            length = 3;
+        }
+        if (value.size() < length) return 0;
+        const auto second = static_cast<unsigned char>(value[1]);
+        // Reject overlong forms, surrogates, and values above U+10FFFF.
+        if ((lead == firstThreeByteLead && second < minSecondForThreeBytes) ||
+            (lead == surrogateLead && second >= firstSurrogateSecond) ||
+            (lead == firstFourByteLead && second < minSecondForFourBytes) ||
+            (lead == lastFourByteLead && second >= firstOutOfRangeSecond)) {
+            return 0;
+        }
+        for (std::size_t i = 1; i < length; ++i) {
+            const auto byte = static_cast<unsigned char>(value[i]);
+            if (byte < firstNonAsciiByte || byte > lastContinuationByte) return 0;
+        }
+        return length;
+    }
 }
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7):
@@ -48,8 +89,21 @@ std::string jsonEscape(std::string_view value) {
     constexpr unsigned int nibbleMask = 0xFU;
     std::string out;
     out.reserve(value.size());
-    for (const char ch : value) {
-        const auto byte = static_cast<unsigned char>(ch);
+    while (!value.empty()) {
+        const char ch = value.front();
+        const unsigned int byte = static_cast<unsigned char>(ch);
+        if (byte >= firstNonAsciiByte) {
+            const auto length = validUtf8SequenceLength(value);
+            if (length == 0) {
+                out += "\xEF\xBF\xBD";
+                value.remove_prefix(1);
+            } else {
+                out += value.substr(0, length);
+                value.remove_prefix(length);
+            }
+            continue;
+        }
+        value.remove_prefix(1);
         switch (ch) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
@@ -134,13 +188,13 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
         if (col == "rss" || col == "vm") header += "(KB)";
         std::cout << std::left << std::setw(widths[col]) << header;
     }
-    std::cout << std::endl;
+    std::cout << '\n';
 
     // Print separator
     for (const auto& col : columns) {
         std::cout << std::string(widths[col], '-') ;
     }
-    std::cout << std::endl;
+    std::cout << '\n';
 
     // Print rows
     for (const auto& info : processes) {
@@ -157,13 +211,13 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
                 std::cout << std::left << std::setw(width) << value;
             }
         }
-        std::cout << std::endl;
+        std::cout << '\n';
     }
 }
 
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns) {
     // Header
-    std::cout << utils::join(columns, ",") << std::endl;
+    std::cout << utils::join(columns, ",") << '\n';
 
     // Rows
     for (const auto& info : processes) {
@@ -177,7 +231,8 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
             }
             values.push_back(value);
         }
-        std::cout << utils::join(values, ",") << std::endl;
+        const auto row = utils::join(values, ",");
+        std::cout << (row.empty() ? std::string_view{"\"\""} : row) << '\n';
     }
 }
 
@@ -196,6 +251,10 @@ namespace {
 } // namespace
 
 void printProcessJson(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns) {
+    if (processes.empty()) {
+        std::cout << "[]\n";
+        return;
+    }
     std::cout << "[\n";
     for (size_t i = 0; i < processes.size(); ++i) {
         const auto& info = processes[i];

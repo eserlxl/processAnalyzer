@@ -306,6 +306,15 @@ option applies only to `list`, `name`, and `user`.
 
 For raw values, use `--field` without `--output` or `--columns`.
 
+When no processes match, JSON emits `[]`, CSV emits only the header, and
+NDJSON and `--field` emit nothing. Table, vertical, and tree output report
+that no processes matched.
+
+JSON and NDJSON preserve valid UTF-8 and replace each invalid byte in text
+with U+FFFD. A one-column CSV writes an empty value as `""`, so the row can
+be read as one field. At command completion, an output write failure produces
+a diagnostic on standard error and exit status 1.
+
 ### Column Reference
 
 Use these names with `--columns`:

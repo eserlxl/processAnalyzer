@@ -6,6 +6,8 @@
 #include "cli/args.h"
 #include "analyzer/process_model.h"
 
+#include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <span>
@@ -107,6 +109,29 @@ TEST(OutputTest, CsvQuotesValuesContainingNewline) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(out.find("\"a\nb\""), std::string::npos);
+}
+
+TEST(OutputTest, TableAndCsvWriteRowsWithoutFlushing) {
+    class CountingOutputBuffer : public std::stringbuf {
+    public:
+        int flushes = 0;
+
+    private:
+        int sync() override {
+            ++flushes;
+            return std::stringbuf::sync();
+        }
+    } buffer;
+
+    const std::vector<ProcessInfo> procs{makeProcess(), makeProcess()};
+    const auto flags = std::cout.flags();
+    auto* original = std::cout.rdbuf(&buffer);
+    printProcessTable(procs, {"name"}, false);
+    printProcessCsv(procs, {"name"});
+    std::cout.rdbuf(original);
+    std::cout.flags(flags);
+
+    EXPECT_EQ(buffer.flushes, 0);
 }
 
 TEST(OutputTest, JsonEmitsArraySeparatorBetweenObjects) {

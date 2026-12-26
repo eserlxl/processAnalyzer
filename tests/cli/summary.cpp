@@ -84,6 +84,16 @@ TEST(SummaryTest, JsonOutputIsWellFormed) {
     EXPECT_NE(out.find("\"zombie_count\": 0"), std::string::npos);
 }
 
+TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {
+    const auto summary = summarizeProcesses({makeProc("\xFF", 1, 0, 0)});
+    testing::internal::CaptureStdout();
+    printProcessSummary(summary, /*asJson=*/true);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_EQ(out, "{\"process_count\": 1, \"by_state\": {\"\uFFFD\": 1}, \"zombie_count\": 0, "
+                   "\"total_threads\": 1, \"total_resident_kb\": 0, \"total_virtual_kb\": 0}\n");
+}
+
 // The human report carries the labelled sections a reader scans for.
 TEST(SummaryTest, HumanOutputContainsKeyLabels) {
     const std::vector<ProcessInfo> procs = {

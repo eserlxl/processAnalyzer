@@ -4,6 +4,7 @@
 #include "cli/commands.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <exception>
 #include <future>
@@ -13,7 +14,9 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "analyzer/core.h"
@@ -532,7 +535,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 std::cerr << "Error reading process snapshot: " << snapResult.error().message() << "\n";
                 return 1;
             }
-            auto procs = *snapResult;
+            auto procs = std::move(*snapResult);
             if (topFiltering) {
                 std::erase_if(procs, [&](const ProcessInfo& p) {
                     return !Internal::passesStaticFilters(filter, p);
@@ -575,7 +578,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 std::cerr << "Error sampling process disk I/O: " << ioResult.error().message() << "\n";
                 return 1;
             }
-            auto usages = *ioResult;
+            auto usages = std::move(*ioResult);
             if (topFiltering) {
                 std::erase_if(usages, [&](const ProcessDiskIoUsage& u) {
                     return !pidPassesFilter(u.pid);
@@ -620,7 +623,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::cerr << "Error sampling process CPU usage: " << usageResult.error().message() << "\n";
             return 1;
         }
-        auto usages = *usageResult;
+        auto usages = std::move(*usageResult);
         if (topFiltering) {
             std::erase_if(usages, [&](const ProcessCpuUsage& u) {
                 return !pidPassesFilter(u.pid);
@@ -686,14 +689,14 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
         // Raw scalar mode: one field value per process per line, nothing else
         // (no header, no "no processes" notice) so the output pipes cleanly.
         printProcessField(processesToDisplay, *args.singleField);
-    } else if (processesToDisplay.empty() && args.command != "pid") {
-        std::cout << "No processes found matching criteria.\n";
     } else if (args.outputFormat == "csv") {
         printProcessCsv(processesToDisplay, columns);
     } else if (args.outputFormat == "json") {
         printProcessJson(processesToDisplay, columns);
     } else if (args.outputFormat == "ndjson") {
         printProcessNdjson(processesToDisplay, columns);
+    } else if (processesToDisplay.empty()) {
+        std::cout << "No processes found matching criteria.\n";
     } else if (args.outputFormat == "vertical") {
         for (size_t i = 0; i < processesToDisplay.size(); ++i) {
             printVerticalProcessDetails(processesToDisplay[i]);
@@ -709,15 +712,13 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 }
 
 int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    std::vector<ProcessInfo> processesToDisplay;
     const ProcessFilter filter = makeProcessFilter(args);
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
-    if (processesResult) {
-        processesToDisplay = *processesResult;
-    } else {
+    if (!processesResult) {
         std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
         return 1;
     }
+    auto processesToDisplay = std::move(*processesResult);
     printProcesses(args, processesToDisplay);
     return 0;
 }
@@ -1010,7 +1011,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     }
     // Otherwise, add to list for table/csv/json output
     std::vector<ProcessInfo> processesToDisplay;
-    processesToDisplay.push_back(*infoResult);
+    processesToDisplay.push_back(std::move(*infoResult));
     printProcesses(args, processesToDisplay);
     return 0;
 }
@@ -1021,9 +1022,7 @@ int runUnknownCommand(const ParsedArguments& args) {
     return 1;
 }
 
-} // namespace
-
-int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
+int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (args.command == "signal") {
         return runSignal(args, analyzer);
     }
@@ -1049,4 +1048,26 @@ int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
         return runShow(args, analyzer);
     }
     return runUnknownCommand(args);
+}
+
+} // namespace
+
+int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
+    errno = 0;
+    const int result = dispatchCommand(args, analyzer);
+    // Keep errno from an earlier write failure if stdout is already bad.
+    if (std::cout) {
+        errno = 0;
+    }
+    std::cout.flush();
+    if (!std::cout) {
+        const int writeError = errno;
+        std::cerr << "Error: cannot write the output";
+        if (writeError != 0) {
+            std::cerr << ": " << std::generic_category().message(writeError);
+        }
+        std::cerr << '\n';
+        return 1;
+    }
+    return result;
 }

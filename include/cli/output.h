@@ -10,6 +10,7 @@
 #include "analyzer/process_model.h"
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7).
+// Preserve valid UTF-8 and replace each invalid byte with U+FFFD.
 std::string jsonEscape(std::string_view value);
 
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails);
