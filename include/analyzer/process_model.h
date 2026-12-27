@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <regex>
 #include <functional>
+#include <sys/types.h>
 
 struct ProcessInfo {
     pid_t pid = 0;

@@ -10,12 +10,12 @@
 
 namespace {
 
-bool applyStringFilter(const std::optional<std::string>& contains,
-                       const std::optional<std::regex>& regexPat,
-                       const std::string& target) {
-    if (contains && !target.contains(*contains)) return false;
-    if (regexPat && !std::regex_search(target, *regexPat)) return false;
-    return true;
+bool applyContainsFilter(const std::optional<std::string>& contains, const std::string& target) {
+    return !contains || target.contains(*contains);
+}
+
+bool applyRegexFilter(const std::optional<std::regex>& regexPat, const std::string& target) {
+    return !regexPat || std::regex_search(target, *regexPat);
 }
 
 template<typename T>
@@ -45,19 +45,23 @@ bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, Socket
 
 bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) {
     if (filter.pidFilter && pInfo.pid != *filter.pidFilter) return false;
-    if (!applyStringFilter(filter.nameContains, filter.nameRegex, pInfo.name)) return false;
-    if (!applyStringFilter(filter.cmdlineContains, filter.cmdlineRegex, pInfo.cmdline)) return false;
-    // An empty path is an unknown one, so a pattern such as "not below /usr" must not take it for a match.
-    if ((filter.executablePathContains || filter.executablePathRegex) && pInfo.executablePath.empty()) return false;
-    if (!applyStringFilter(filter.executablePathContains, filter.executablePathRegex, pInfo.executablePath)) return false;
-    if (filter.userFilter && (!pInfo.uidKnown || pInfo.username != *filter.userFilter)) return false;
+    if (filter.ppidFilter && pInfo.ppid != *filter.ppidFilter) return false;
     if (filter.stateFilter && (pInfo.state.empty() || pInfo.state.front() != *filter.stateFilter)) return false;
     if (filter.uidFilter && (!pInfo.uidKnown || pInfo.uid != *filter.uidFilter)) return false;
+    if (filter.userFilter && (!pInfo.uidKnown || pInfo.username != *filter.userFilter)) return false;
     if (!applyRangeFilter(filter.minThreads, filter.maxThreads, pInfo.threadCount)) return false;
     if (!applyRangeFilter(filter.minResidentMemoryKB, filter.maxResidentMemoryKB, pInfo.residentMemory)) return false;
     if (!applyRangeFilter(filter.minVirtualMemoryKB, filter.maxVirtualMemoryKB, pInfo.virtualMemory)) return false;
     if (!applyRangeFilter(filter.minPriority, filter.maxPriority, pInfo.priority)) return false;
-    if (filter.ppidFilter && pInfo.ppid != *filter.ppidFilter) return false;
+
+    // An empty path is an unknown one, so a pattern such as "not below /usr" must not take it for a match.
+    if ((filter.executablePathContains || filter.executablePathRegex) && pInfo.executablePath.empty()) return false;
+    if (!applyContainsFilter(filter.nameContains, pInfo.name)) return false;
+    if (!applyContainsFilter(filter.cmdlineContains, pInfo.cmdline)) return false;
+    if (!applyContainsFilter(filter.executablePathContains, pInfo.executablePath)) return false;
+    if (!applyRegexFilter(filter.nameRegex, pInfo.name)) return false;
+    if (!applyRegexFilter(filter.cmdlineRegex, pInfo.cmdline)) return false;
+    if (!applyRegexFilter(filter.executablePathRegex, pInfo.executablePath)) return false;
     if (filter.customPredicate && !(*filter.customPredicate)(pInfo)) return false;
     return true;
 }
@@ -69,8 +73,8 @@ bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
         if (netFilter.remotePort && conn.remotePort != *netFilter.remotePort) return false;
         if (netFilter.protocol && conn.protocol != *netFilter.protocol) return false;
         if (netFilter.state && conn.state != *netFilter.state) return false;
-        return applyStringFilter(netFilter.remoteAddressContains, netFilter.remoteAddressRegex,
-                                 conn.remoteAddress);
+        return applyContainsFilter(netFilter.remoteAddressContains, conn.remoteAddress) &&
+               applyRegexFilter(netFilter.remoteAddressRegex, conn.remoteAddress);
     });
 }
 

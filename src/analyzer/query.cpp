@@ -50,6 +50,12 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         }
     }
 
+    // Filtering preserves the ascending PID order from getPids(), which also breaks ties for other fields.
+    if (sortBy == ProcessSortField::pid) {
+        if (sortOrder == SortOrder::desc) std::ranges::reverse(filteredProcesses);
+        return filteredProcesses;
+    }
+
     // compareLess implements the strict ordering for the selected field. For
     // descending order we swap the operands rather than negating the result:
     // negating would make comp(a,b) and comp(b,a) both true for equal keys,
@@ -80,7 +86,6 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         }
         std::unreachable();
     };
-    // Equal keys stay in PID order, in which the processes were read.
     std::ranges::stable_sort(filteredProcesses,
         [&](const ProcessInfo& a, const ProcessInfo& b) {
             return (sortOrder == SortOrder::asc) ? compareLess(a, b) : compareLess(b, a);
