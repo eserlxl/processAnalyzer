@@ -316,6 +316,21 @@ TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
+TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr int otherPid = samplePid + 1;
+    mockProc->createStat(samplePid, {.pid = samplePid, .comm = "worker", .utime = 2, .stime = 1});
+    mockProc->createStat(otherPid, {.pid = otherPid, .comm = "other", .utime = 1, .stime = 2});
+
+    const auto usages = analyzer.getAllProcessesCpuUsage(sampleWait);
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 2U);
+    for (const auto& usage : *usages) {
+        EXPECT_EQ(usage.cpuPercentage, 0.0) << usage.pid;
+    }
+}
+
 TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
     constexpr unsigned int cpuCount = 2;

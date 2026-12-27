@@ -75,7 +75,7 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesMultipleDevices) {
 
     auto result = analyzer.getSystemDiskIoStats();
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().size(), 2U);
+    ASSERT_EQ(result.value().size(), 2U);
     EXPECT_EQ(result.value()[0].deviceName, "sda");
     EXPECT_EQ(result.value()[1].deviceName, "sda1");
 }

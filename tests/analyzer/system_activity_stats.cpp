@@ -206,8 +206,10 @@ protected:
     auto runWithReplacedFile(const std::filesystem::path& relativePath, const std::string& firstContent,
                              const std::string& secondContent, const auto& sampleFn) {
         double totalCallSeconds = 0.0;
-        return runWithDelayedFifo(relativePath, firstContent, secondContent, std::chrono::milliseconds::zero(),
-                                  sampleFn, totalCallSeconds);
+        auto result = runWithDelayedFifo(relativePath, firstContent, secondContent, std::chrono::milliseconds::zero(),
+                                         sampleFn, totalCallSeconds);
+        EXPECT_GE(totalCallSeconds, std::chrono::duration<double>(sampleWait).count());
+        return result;
     }
 };
 
@@ -245,14 +247,20 @@ TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
         MockProc::SystemStatData{.idle = 60, .softirq = 40},
         MockProc::SystemStatData{.idle = 60, .steal = 40},
     };
-    const auto snapshot = [](const MockProc::SystemStatData& stats) {
+    const auto snapshot = [](const MockProc::SystemStatData& delta) {
+        const MockProc::SystemStatData stats{
+            .user = 200 + delta.user, .nice = 300 + delta.nice, .system = 100 + delta.system,
+            .idle = 400 + delta.idle, .iowait = 500 + delta.iowait, .irq = 10 + delta.irq,
+            .softirq = 20 + delta.softirq, .steal = 30 + delta.steal,
+            .guest = 1 + delta.guest, .guestNice = 2 + delta.guestNice,
+        };
         const auto times = stats.toString() + '\n';
         return "cpu  " + times + "cpu0 " + times;
     };
     const auto first = snapshot({});
     constexpr auto noWait = std::chrono::milliseconds::zero();
-    for (const auto& stats : cases) {
-        const auto second = snapshot(stats);
+    for (const auto& delta : cases) {
+        const auto second = snapshot(delta);
         SCOPED_TRACE(second);
         double elapsed = 0.0;
         const auto machine = runWithDelayedFifo("stat", first, second, noWait,
@@ -402,9 +410,11 @@ TEST_F(SystemRatesTest, ActivityRatesUseMeasuredElapsedTime) {
 
 TEST_F(SystemRatesTest, DiskIoRatesUseMeasuredElapsedTime) {
     const std::string sample1 =
+        "   8  16 sdb 10000 0 50000 100 20000 0 60000 100 0 100 200 0 0 0 0 0 0\n"
         "   8   0 sda 1000 0 5000 100 2000 0 6000 100 0 100 200 0 0 0 0 0 0\n";
     const std::string sample2 =
-        "   8   0 sda 2000 0 9000 100 2500 0 8000 100 0 100 200 0 0 0 0 0 0\n";
+        "   8   0 sda 2000 0 9000 100 2500 0 8000 100 0 100 200 0 0 0 0 0 0\n"
+        "   8  16 sdb 12000 0 58000 100 21000 0 64000 100 0 100 200 0 0 0 0 0 0\n";
 
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
@@ -413,7 +423,7 @@ TEST_F(SystemRatesTest, DiskIoRatesUseMeasuredElapsedTime) {
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->size(), 1ULL);
+    ASSERT_EQ(result->size(), 2ULL);
     ASSERT_GT(totalCallSeconds, 0.0);
     const auto& dev = result->at(0);
     EXPECT_EQ(dev.deviceName, "sda");
@@ -423,17 +433,25 @@ TEST_F(SystemRatesTest, DiskIoRatesUseMeasuredElapsedTime) {
     EXPECT_NEAR(dev.writesPerSec, dev.readsPerSec * 0.5, 1e-6);
     EXPECT_NEAR(dev.sectorsReadPerSec, dev.readsPerSec * 4.0, 1e-6);
     EXPECT_NEAR(dev.sectorsWrittenPerSec, dev.readsPerSec * 2.0, 1e-6);
+    const auto& other = result->at(1);
+    EXPECT_EQ(other.deviceName, "sdb");
+    EXPECT_DOUBLE_EQ(other.readsPerSec, dev.readsPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.writesPerSec, dev.writesPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.sectorsReadPerSec, dev.sectorsReadPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.sectorsWrittenPerSec, dev.sectorsWrittenPerSec * 2.0);
 }
 
 TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
     const std::string sample1 =
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+        "  eth1:   10000     500    0    0    0     0          0         0   20000     600    0    0    0     0       0          0\n"
         "  eth0:    1000      10    0    0    0     0          0         0    2000      20    0    0    0     0       0          0\n";
     const std::string sample2 =
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
-        "  eth0:    2000      60    0    0    0     0          0         0    5000     120    0    0    0     0       0          0\n";
+        "  eth0:    2000      60    0    0    0     0          0         0    5000     120    0    0    0     0       0          0\n"
+        "  eth1:   12000     600    0    0    0     0          0         0   26000     800    0    0    0     0       0          0\n";
 
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
@@ -442,7 +460,7 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->size(), 1ULL);
+    ASSERT_EQ(result->size(), 2ULL);
     ASSERT_GT(totalCallSeconds, 0.0);
     const auto& iface = result->at(0);
     EXPECT_EQ(iface.interfaceName, "eth0");
@@ -452,6 +470,12 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
     EXPECT_NEAR(iface.txBytesPerSec, iface.rxBytesPerSec * 3.0, 1e-6);
     EXPECT_NEAR(iface.rxPacketsPerSec, iface.rxBytesPerSec * 0.05, 1e-6);
     EXPECT_NEAR(iface.txPacketsPerSec, iface.rxBytesPerSec * 0.1, 1e-6);
+    const auto& other = result->at(1);
+    EXPECT_EQ(other.interfaceName, "eth1");
+    EXPECT_DOUBLE_EQ(other.rxBytesPerSec, iface.rxBytesPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.txBytesPerSec, iface.txBytesPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.rxPacketsPerSec, iface.rxPacketsPerSec * 2.0);
+    EXPECT_DOUBLE_EQ(other.txPacketsPerSec, iface.txPacketsPerSec * 2.0);
 }
 
 TEST_F(SystemRatesTest, NonPositiveDurationReturnsZeroForStaticSnapshots) {
