@@ -12,45 +12,12 @@
 #include <vector>
 #include <algorithm>
 #include <cassert>
+#include <type_traits>
 #include <utility>
 #include <string_view>
 
 namespace {
     constexpr unsigned char firstNonAsciiByte = 0x80U;
-
-    // Helper to get string value of a ProcessInfo field based on column name; empty when it is unknown
-    std::optional<std::string> getProcessInfoValue(const ProcessInfo& info, std::string_view col) {
-        if (col == "uid" && !info.uidKnown) return std::nullopt;
-        if ((col == "start-time" || col == "elapsed-time") && !info.startTimeKnown) return std::nullopt;
-        if ((col == "io-read" || col == "io-write") && !info.ioAvailable) return std::nullopt;
-        if (col == "pid") return std::to_string(info.pid);
-        if (col == "ppid") return std::to_string(info.ppid);
-        if (col == "uid") return std::to_string(info.uid);
-        if (col == "user") return info.username;
-        if (col == "name") return info.name;
-        if (col == "state") return info.state;
-        if (col == "rss") return std::to_string(info.residentMemory);
-        if (col == "vm") return std::to_string(info.virtualMemory);
-        if (col == "threads") return std::to_string(info.threadCount);
-        if (col == "cmdline") return info.cmdline;
-        // New columns for Iteration 13
-        if (col == "start-time") {
-            return utils::formatTimestamp(info.startTimeUnix).value_or("N/A");
-        }
-        if (col == "elapsed-time") return info.elapsedTime;
-        if (col == "exec-path") return info.executablePath;
-        if (col == "nice") return std::to_string(info.nice);
-        if (col == "cwd") return info.currentWorkingDirectory;
-        if (col == "cpu-time") {
-            return std::to_string(static_cast<unsigned long long>(info.cpuUserTimeTicks) + info.cpuKernelTimeTicks);
-        }
-        if (col == "cpu-user-time") return std::to_string(info.cpuUserTimeTicks);
-        if (col == "cpu-kernel-time") return std::to_string(info.cpuKernelTimeTicks);
-        if (col == "io-read") return std::to_string(info.ioReadBytes);
-        if (col == "io-write") return std::to_string(info.ioWriteBytes);
-        if (col == "priority") return std::to_string(info.priority);
-        std::unreachable();
-    }
 
     std::size_t validUtf8SequenceLength(std::string_view value) {
         constexpr unsigned char lastContinuationByte = 0xBFU;
@@ -101,40 +68,70 @@ namespace {
 
     struct ColumnSpec {
         std::string_view name;
+        std::string_view unit; // follows the name in the header of a table
         std::size_t width;
         bool numeric;
+        std::optional<std::string> (*value)(const ProcessInfo&); // empty when it is unknown
     };
 
-    ColumnSpec lookupColumnSpec(std::string_view col) {
-        constexpr auto columnSpecs = std::to_array<ColumnSpec>({
-            {.name = "pid",          .width = 8,  .numeric = true},
-            {.name = "ppid",         .width = 8,  .numeric = true},
-            {.name = "uid",          .width = 10, .numeric = true},
-            {.name = "user",         .width = 15, .numeric = false},
-            {.name = "name",         .width = 25, .numeric = false},
-            {.name = "state",        .width = 12, .numeric = false},
-            {.name = "rss",          .width = 10, .numeric = true},
-            {.name = "vm",           .width = 10, .numeric = true},
-            {.name = "threads",      .width = 8,  .numeric = true},
-            {.name = "cmdline",      .width = 40, .numeric = false},
-            {.name = "start-time",   .width = 22, .numeric = false},
-            {.name = "elapsed-time", .width = 16, .numeric = false},
-            {.name = "exec-path",    .width = 30, .numeric = false},
-            {.name = "nice",         .width = 6,  .numeric = true},
-            {.name = "cwd",          .width = 30, .numeric = false},
-            {.name = "cpu-time",        .width = 15, .numeric = true},
-            {.name = "cpu-user-time",   .width = 20, .numeric = true},
-            {.name = "cpu-kernel-time", .width = 22, .numeric = true},
-            {.name = "io-read",         .width = 16, .numeric = true},
-            {.name = "io-write",        .width = 16, .numeric = true},
-            {.name = "priority",        .width = 8,  .numeric = true},
-        });
-        for (const auto& spec : columnSpecs) {
-            if (spec.name == col) {
-                return spec;
+    // A column that shows one member. Its value is unknown while one of the flags is false.
+    template <auto Member, auto... Flags>
+    constexpr ColumnSpec column(std::string_view name, std::size_t width, std::string_view unit = "") {
+        constexpr bool isNumber = std::is_arithmetic_v<std::remove_cvref_t<decltype(ProcessInfo{}.*Member)>>;
+        const auto value = [](const ProcessInfo& info) -> std::optional<std::string> {
+            if (!((info.*Flags) && ...)) return std::nullopt;
+            if constexpr (isNumber) {
+                return std::to_string(info.*Member);
+            } else {
+                return info.*Member;
             }
-        }
-        std::unreachable();
+        };
+        return {.name = name, .unit = unit, .width = width, .numeric = isNumber, .value = value};
+    }
+
+    constexpr auto columnSpecs = std::to_array<ColumnSpec>({
+        column<&ProcessInfo::pid>("pid", 8),
+        column<&ProcessInfo::ppid>("ppid", 8),
+        column<&ProcessInfo::uid, &ProcessInfo::uidKnown>("uid", 10),
+        column<&ProcessInfo::username>("user", 15),
+        column<&ProcessInfo::name>("name", 25),
+        column<&ProcessInfo::state>("state", 12),
+        column<&ProcessInfo::residentMemory>("rss", 10, "(KB)"),
+        column<&ProcessInfo::virtualMemory>("vm", 10, "(KB)"),
+        column<&ProcessInfo::threadCount>("threads", 8),
+        column<&ProcessInfo::cmdline>("cmdline", 40),
+        {
+            .name = "start-time", .unit = " (UTC)", .width = 22, .numeric = false,
+            .value = [](const ProcessInfo& info) -> std::optional<std::string> {
+                if (!info.startTimeKnown) return std::nullopt;
+                return utils::formatTimestamp(info.startTimeUnix).value_or("N/A");
+            },
+        },
+        column<&ProcessInfo::elapsedTime, &ProcessInfo::startTimeKnown>("elapsed-time", 16),
+        column<&ProcessInfo::executablePath>("exec-path", 30),
+        column<&ProcessInfo::nice>("nice", 6),
+        column<&ProcessInfo::currentWorkingDirectory>("cwd", 30),
+        {
+            .name = "cpu-time", .unit = "(TICKS)", .width = 15, .numeric = true,
+            .value = [](const ProcessInfo& info) -> std::optional<std::string> {
+                return std::to_string(static_cast<unsigned long long>(info.cpuUserTimeTicks) + info.cpuKernelTimeTicks);
+            },
+        },
+        column<&ProcessInfo::cpuUserTimeTicks>("cpu-user-time", 20, "(TICKS)"),
+        column<&ProcessInfo::cpuKernelTimeTicks>("cpu-kernel-time", 22, "(TICKS)"),
+        column<&ProcessInfo::ioReadBytes, &ProcessInfo::ioAvailable>("io-read", 16, "(B)"),
+        column<&ProcessInfo::ioWriteBytes, &ProcessInfo::ioAvailable>("io-write", 16, "(B)"),
+        column<&ProcessInfo::priority>("priority", 8),
+    });
+
+    const ColumnSpec& columnSpec(std::string_view name) {
+        const auto spec = std::ranges::find(columnSpecs, name, &ColumnSpec::name);
+        if (spec == columnSpecs.end()) std::unreachable();
+        return *spec;
+    }
+
+    std::string valueText(const ProcessInfo& info, std::string_view column) {
+        return columnSpec(column).value(info).value_or("N/A");
     }
 
     // Appends one cell and the space before it. Widths count code points. A text
@@ -239,6 +236,10 @@ std::string escapeForTerminal(std::string_view value) {
 }
 
 
+bool isColumn(std::string_view name) {
+    return std::ranges::contains(columnSpecs, name, &ColumnSpec::name);
+}
+
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails) {
     if (fullDetails) {
         return {"pid", "user", "name", "state", "rss", "vm", "threads", "cmdline"};
@@ -249,7 +250,7 @@ std::vector<std::string> getDefaultColumnsForTable(bool fullDetails) {
 void printVerticalProcessDetails(const ProcessInfo& info) {
     std::cout << "PID:               " << info.pid << "\n"
               << "PPID:              " << info.ppid << "\n"
-              << "UID:               " << getProcessInfoValue(info, "uid").value_or("N/A") << "\n"
+              << "UID:               " << valueText(info, "uid") << "\n"
               << "User:              " << escapeForTerminal(info.username) << "\n"
               << "Name:              " << escapeForTerminal(info.name) << "\n"
               << "State:             " << escapeForTerminal(info.state) << "\n"
@@ -257,8 +258,8 @@ void printVerticalProcessDetails(const ProcessInfo& info) {
               << "RSS Memory:        " << info.residentMemory << " KB\n"
               << "Virtual Memory:    " << info.virtualMemory << " KB\n"
               << "Threads:           " << info.threadCount << "\n"
-              << "Start Time (UTC):  " << getProcessInfoValue(info, "start-time").value_or("N/A") << "\n"
-              << "Elapsed Time:      " << getProcessInfoValue(info, "elapsed-time").value_or("N/A") << "\n"
+              << "Start Time (UTC):  " << valueText(info, "start-time") << "\n"
+              << "Elapsed Time:      " << valueText(info, "elapsed-time") << "\n"
               << "Executable Path:   " << escapeForTerminal(info.executablePath) << "\n"
               << "Working Directory: " << escapeForTerminal(info.currentWorkingDirectory) << "\n"
               << "CPU User Time:     " << info.cpuUserTimeTicks << " ticks\n"
@@ -271,31 +272,27 @@ void printVerticalProcessDetails(const ProcessInfo& info) {
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline) {
     if (processes.empty()) return;
 
-    std::vector<ColumnSpec> selected;
+    std::vector<const ColumnSpec*> selected;
     selected.reserve(columns.size());
     std::string header;
     std::string rule;
     for (const auto& name : columns) {
-        const auto& col = selected.emplace_back(lookupColumnSpec(name));
+        const auto* col = selected.emplace_back(&columnSpec(name));
         std::string title = name;
         std::ranges::transform(title, title.begin(), ::toupper);
-        if (name == "rss" || name == "vm") title += "(KB)";
-        if (name == "cpu-time" || name == "cpu-user-time" || name == "cpu-kernel-time") title += "(TICKS)";
-        if (name == "io-read" || name == "io-write") title += "(B)";
-        if (name == "start-time") title += " (UTC)";
-        appendCell(header, title, col.width, false);
-        appendCell(rule, std::string(col.width, '-'), col.width, false);
+        appendCell(header, title.append(col->unit), col->width, false);
+        appendCell(rule, std::string(col->width, '-'), col->width, false);
     }
     std::cout << header << '\n' << rule << '\n';
 
     for (const auto& info : processes) {
         std::string row;
-        for (const auto& col : selected) {
-            const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
-            std::string value = getProcessInfoValue(info, col.name).value_or("N/A");
+        for (const auto* col : selected) {
+            const bool cut = !col->numeric && !(col->name == "cmdline" && noTruncateCmdline);
+            std::string value = col->value(info).value_or("N/A");
             // A character has at most 4 bytes, so the rest of a long text cannot show.
-            if (cut) value.resize(std::min(value.size(), 4 * (col.width + 1)));
-            appendCell(row, escapeForTerminal(value), col.width, cut);
+            if (cut) value.resize(std::min(value.size(), 4 * (col->width + 1)));
+            appendCell(row, escapeForTerminal(value), col->width, cut);
         }
         std::cout << row << '\n';
     }
@@ -309,7 +306,7 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
     for (const auto& info : processes) {
         std::vector<std::string> values;
         for (const auto& col : columns) {
-            std::string value = getProcessInfoValue(info, col).value_or("N/A");
+            std::string value = valueText(info, col);
 
             // Quote if necessary (RFC 4180: comma, quote, or embedded CR/LF)
             if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
@@ -323,11 +320,11 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
 }
 
 namespace {
-    // Keep JSON field types in sync with the column definitions.
     std::string jsonKeyValue(const ProcessInfo& info, const std::string& col) {
-        const auto value = getProcessInfoValue(info, col);
+        const auto& spec = columnSpec(col);
+        const auto value = spec.value(info);
         if (!value) return "\"" + col + "\": null";
-        if (lookupColumnSpec(col).numeric) {
+        if (spec.numeric) {
             return "\"" + col + "\": " + *value;
         }
         return "\"" + col + "\": \"" + jsonEscape(*value) + "\"";
@@ -372,7 +369,7 @@ void printProcessNdjson(const std::vector<ProcessInfo>& processes, const std::ve
 
 void printProcessField(const std::vector<ProcessInfo>& processes, std::string_view field) {
     for (const auto& info : processes) {
-        std::cout << getProcessInfoValue(info, field).value_or("N/A") << "\n";
+        std::cout << valueText(info, field) << "\n";
     }
 }
 

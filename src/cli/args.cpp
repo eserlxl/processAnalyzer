@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli/args.h"
+#include "cli/output.h"
 #include "utils/string.h"
 #include <iostream>
 #include <algorithm>
@@ -76,17 +77,6 @@ namespace {
         "ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT",
         "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING", "UNKNOWN", "UNCONN",
     });
-
-    constexpr auto validColumns = std::to_array<std::string_view>({
-        "pid", "ppid", "uid", "user", "name", "state", "rss", "vm",
-        "threads", "cmdline", "start-time", "elapsed-time",
-        "exec-path", "nice", "cwd",
-        "cpu-time", "cpu-user-time", "cpu-kernel-time", "io-read", "io-write", "priority",
-    });
-
-    bool isValidColumn(std::string_view column) {
-        return std::ranges::find(validColumns, column) != validColumns.end();
-    }
 
     // Helper to convert string to ProcessSortField
     std::optional<ProcessSortField> stringToProcessSortField(std::string_view s) {
@@ -597,7 +587,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             args.selectedColumns = utils::split(*value, ',');
             for (auto column = args.selectedColumns.begin(); column != args.selectedColumns.end(); ++column) {
                 *column = utils::toLower(utils::trim(*column));
-                if (!isValidColumn(*column)) {
+                if (!isColumn(*column)) {
                     std::cerr << "Error: Invalid column '" << *column << "'.\n";
                     return std::nullopt;
                 }
@@ -611,7 +601,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             const auto value = readValue("--field", "a field name");
             if (!value) return std::nullopt;
             std::string field = utils::toLower(utils::trim(*value));
-            if (!isValidColumn(field)) {
+            if (!isColumn(field)) {
                 std::cerr << "Error: Invalid field '" << field << "'.\n";
                 return std::nullopt;
             }

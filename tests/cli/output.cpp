@@ -312,6 +312,53 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
     }
 }
 
+TEST(OutputTest, EveryColumnShowsItsOwnValue) {
+    constexpr long long readBytes = 512;
+    constexpr long long writeBytes = 640;
+    constexpr int priority = 16;
+    auto info = makeProcess();
+    info.startTimeKnown = true;
+    info.elapsedTime = "5s";
+    info.executablePath = "/bin/bash";
+    info.nice = -4;
+    info.currentWorkingDirectory = "/home/alice";
+    info.cpuUserTimeTicks = 4;
+    info.cpuKernelTimeTicks = 2;
+    info.ioAvailable = true;
+    info.ioReadBytes = readBytes;
+    info.ioWriteBytes = writeBytes;
+    info.priority = priority;
+    const std::vector<std::string> columns{
+        "pid", "ppid", "uid", "user", "name", "state", "rss", "vm", "threads", "cmdline", "start-time",
+        "elapsed-time", "exec-path", "nice", "cwd", "cpu-time", "cpu-user-time", "cpu-kernel-time",
+        "io-read", "io-write", "priority",
+    };
+    for (const auto& name : columns) EXPECT_TRUE(isColumn(name)) << name;
+    EXPECT_FALSE(isColumn("resident"));
+
+    testing::internal::CaptureStdout();
+    printProcessNdjson({info}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              R"({"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss": 2048, )"
+              R"("vm": 4096, "threads": 3, "cmdline": "bash -c true", "start-time": "1970-01-01 00:00:00", )"
+              R"("elapsed-time": "5s", "exec-path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu-time": 6, )"
+              R"("cpu-user-time": 4, "cpu-kernel-time": 2, "io-read": 512, "io-write": 640, "priority": 16})" "\n");
+
+    testing::internal::CaptureStdout();
+    printProcessTable({info}, columns, false);
+    const auto table = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(table.starts_with(
+        "PID      PPID     UID        USER            NAME                      STATE        RSS(KB)    VM(KB)     "
+        "THREADS  CMDLINE                                  START-TIME (UTC)       ELAPSED-TIME     "
+        "EXEC-PATH                      NICE   CWD                            CPU-TIME(TICKS) CPU-USER-TIME(TICKS) "
+        "CPU-KERNEL-TIME(TICKS) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
+    EXPECT_TRUE(table.ends_with(
+        "\n1234     1        1000       alice           bash                      S            2048       4096       3        "
+        "bash -c true                             1970-01-01 00:00:00    5s               "
+        "/bin/bash                      -4     /home/alice                    6               4                    "
+        "2                      512              640              16      \n")) << table;
+}
+
 TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
     constexpr unsigned long long kUserTicks = 4200;
     constexpr unsigned long long kKernelTicks = 1800;

@@ -17,6 +17,8 @@ std::string jsonEscape(std::string_view value);
 // become \n, \t, \r or \xNN. A backslash and all other text stay as they are.
 std::string escapeForTerminal(std::string_view value);
 
+// Whether the printers below know a column of this name.
+bool isColumn(std::string_view name);
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails);
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline);
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns);
