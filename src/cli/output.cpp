@@ -306,14 +306,11 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
 }
 
 namespace {
-    // Build a single `"key": value` JSON member for a column, emitting the six
-    // known numeric columns unquoted and every other value as an escaped string.
+    // Keep JSON field types in sync with the column definitions.
     std::string jsonKeyValue(const ProcessInfo& info, const std::string& col) {
         const auto value = getProcessInfoValue(info, col);
         if (!value) return "\"" + col + "\": null";
-        const bool numeric = (col == "pid" || col == "ppid" || col == "uid" ||
-                              col == "rss" || col == "vm" || col == "threads");
-        if (numeric) {
+        if (lookupColumnSpec(col).numeric) {
             return "\"" + col + "\": " + *value;
         }
         return "\"" + col + "\": \"" + jsonEscape(*value) + "\"";

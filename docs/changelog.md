@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list`, `name`, `user`, `top`, and `summary` report an error and exit with status 1 if they cannot read the proc directory.
 - Empty listings produce `[]` in JSON, just the header in CSV, and no output with NDJSON or `--field`.
 - JSON and NDJSON replace invalid UTF-8 bytes with U+FFFD.
+- The `nice` value is a number in JSON and NDJSON.
 - A one-column CSV quotes an empty field as `""`.
 - Human-readable reports escape control characters and invalid UTF-8 bytes in process text and paths. Each byte of a Unicode text direction control appears as `\xNN`.
 - Tables separate columns, keep numbers intact, and truncate text only between characters. The `uid` column is 10 characters wide and `system` uses 15 characters for interface names.

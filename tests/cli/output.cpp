@@ -244,12 +244,12 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
     EXPECT_NE(table.find("N/A        N/A                    N/A"), std::string::npos) << table;
 }
 
-TEST(OutputTest, JsonUsesNullForUnknownValuesAndKeepsExistingFieldTypes) {
-    constexpr int normalPriority = 20;
+TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
+    constexpr int negativeNice = -5;
     auto known = makeProcess();
     known.startTimeKnown = true;
     known.elapsedTime = "0s";
-    known.priority = normalPriority;
+    known.nice = negativeNice;
     const std::vector<ProcessInfo> records{known, ProcessInfo{}};
     const std::vector<std::string> columns{"uid", "start-time", "elapsed-time", "nice"};
 
@@ -257,8 +257,14 @@ TEST(OutputTest, JsonUsesNullForUnknownValuesAndKeepsExistingFieldTypes) {
     printProcessJson(records, columns);
     const auto json = testing::internal::GetCapturedStdout();
     EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start-time\": \"1970-01-01 00:00:00\",\n"
-                    "    \"elapsed-time\": \"0s\",\n    \"nice\": \"0\"\n  },\n  {\n"
-                    "    \"uid\": null,\n    \"start-time\": null,\n    \"elapsed-time\": null,\n    \"nice\": \"0\"\n  }\n]\n");
+                    "    \"elapsed-time\": \"0s\",\n    \"nice\": -5\n  },\n  {\n"
+                    "    \"uid\": null,\n    \"start-time\": null,\n    \"elapsed-time\": null,\n    \"nice\": 0\n  }\n]\n");
+
+    testing::internal::CaptureStdout();
+    printProcessNdjson(records, columns);
+    const auto ndjson = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(ndjson, "{\"uid\": 1000, \"start-time\": \"1970-01-01 00:00:00\", \"elapsed-time\": \"0s\", \"nice\": -5}\n"
+                      "{\"uid\": null, \"start-time\": null, \"elapsed-time\": null, \"nice\": 0}\n");
 }
 
 TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
