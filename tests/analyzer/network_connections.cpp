@@ -223,6 +223,44 @@ TEST_F(SocketTableTest, DecodesNativeIpv6WordsAndMappedIpv4) {
     EXPECT_EQ(result->front().addressFamily, AddressFamily::iPv6);
 }
 
+TEST_F(SocketTableTest, StateFilterFindsEachTcpState) {
+    for (const auto& [code, state] : {
+             std::pair{"01", "ESTABLISHED"}, std::pair{"02", "SYN_SENT"}, std::pair{"03", "SYN_RECV"},
+             std::pair{"04", "FIN_WAIT1"}, std::pair{"05", "FIN_WAIT2"}, std::pair{"06", "TIME_WAIT"},
+             std::pair{"07", "CLOSE"}, std::pair{"08", "CLOSE_WAIT"}, std::pair{"09", "LAST_ACK"},
+             std::pair{"0A", "LISTEN"}, std::pair{"0B", "CLOSING"},
+         }) {
+        SCOPED_TRACE(state);
+        mockProc.createSocketTable(pid, "tcp", std::string(header) + "   0: 00000000:01BB 00000000:0000 " + code +
+            " 00000000:00000000 00:00000000 00000000 500 0 1000\n");
+        ProcessFilter filter;
+        filter.networkConnectionFilter.emplace().state = state;
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches.has_value());
+        EXPECT_EQ(matches->size(), 1U);
+    }
+}
+
+TEST_F(SocketTableTest, ListsTheTablesInOrder) {
+    constexpr int inode = 1000;
+    const std::string anyIpv6 = "00000000000000000000000000000000:";
+    const auto row = [&](const std::string& any, int number) {
+        return std::string(header) + "   0: " + any + "01BB " + any +
+            "0000 07 00000000:00000000 00:00000000 00000000 500 0 " + std::to_string(number) + "\n";
+    };
+    mockProc.createFdDir(pid, {{socketFd + 1, "socket:[1001]"}, {socketFd + 2, "socket:[1002]"}, {socketFd + 3, "socket:[1003]"}});
+    mockProc.createSocketTable(pid, "udp6", row(anyIpv6, inode));
+    mockProc.createSocketTable(pid, "udp", row("00000000:", inode + 1));
+    mockProc.createSocketTable(pid, "tcp6", row(anyIpv6, inode + 2));
+    mockProc.createSocketTable(pid, "tcp", row("00000000:", inode + 3));
+
+    const auto result = analyzer.getNetworkConnections(pid);
+    ASSERT_TRUE(result.has_value());
+    std::vector<std::string> protocols;
+    for (const auto& connection : *result) protocols.push_back(connection.protocol);
+    EXPECT_EQ(protocols, (std::vector<std::string>{"TCP", "TCP6", "UDP", "UDP6"}));
+}
+
 TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
     constexpr const char* peer = littleEndian ? "010200C0:0050" : "C0000201:0050";
     mockProc.createFdDir(pid, {{socketFd + 1, "socket:[1001]"}});
@@ -349,19 +387,37 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
     std::vector<uint16_t> ports;
     for (const auto& connection : *result) ports.push_back(connection.localPort);
     EXPECT_EQ(ports, (std::vector<uint16_t>{httpPort, httpPort + 1, httpPort + 2, httpsPort}));
+    // The first process listens on the same port with socket 1001.
+    EXPECT_EQ(result->back().inode, 1002U);
 
-    // Our own tables are not searched twice for a socket that they do not list.
-    mockProc.createFdDir(firstPid, {{socketFd, "socket:[1001]"}, {socketFd + 1, "socket:[1006]"}});
-    const auto ownConnections = analyzer.getNetworkConnections(firstPid);
-    ASSERT_TRUE(ownConnections.has_value());
-    EXPECT_EQ(ownConnections->size(), 1U);
-
-    // The table read for the first match serves the later process, too.
     const auto matches = analyzer.queryProcesses(filter);
     ASSERT_TRUE(matches.has_value());
     ASSERT_EQ(matches->size(), 2U);
     EXPECT_EQ(matches->front().pid, passedOnPid);
     EXPECT_EQ(matches->back().pid, firstPid);
+
+    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "100/net/udp"));
+    const auto missing = analyzer.getNetworkConnections(passedOnPid);
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_EQ(missing.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+}
+
+TEST_F(SocketNamespaceTest, StreamFindsSocketsOpenedAfterTheLastMatch) {
+    mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
+    auto stream = analyzer.streamQueryProcesses(filter);
+    auto match = stream.begin();
+    ASSERT_TRUE(match != stream.end());
+    EXPECT_EQ((*match).pid, firstPid);
+
+    // While the caller handles this match, the second process replaces its connection.
+    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "200/fd" / std::to_string(socketFd)));
+    mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
+    mockProc.createSocketTable(secondPid, "tcp",
+        "header\n0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
+    ++match;
+    ASSERT_TRUE(match != stream.end());
+    EXPECT_EQ((*match).pid, secondPid);
 }
 
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
@@ -370,10 +426,11 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     mockProc.createSymlinkAt("300/net", "../100/net");
     mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
-    // A socket passed on to another namespace is looked up in the same tables.
-    constexpr int passedOnPid = 400;
-    mockProc.buildProcess(passedOnPid).withName("passed on").withFd(socketFd, "socket:[1002]").create();
-    mockProc.createSymlinkAt("400/ns/net", "net:[4026531841]");
+    // Sockets passed on to another namespace are looked up in the same tables, before and after our own.
+    for (const int passedOnPid : {50, 400}) {
+        mockProc.buildProcess(passedOnPid).withName("passed on").withFd(socketFd, "socket:[1002]").create();
+        mockProc.createSymlinkAt(std::to_string(passedOnPid) + "/ns/net", "net:[4026531841]");
+    }
     mockProc.createSymlinkAt("self", "100");
     mockProc.createSocketTable(firstPid, "tcp6", "");
     mockProc.createSocketTable(firstPid, "udp6", "");
@@ -405,17 +462,26 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
 
     const auto matches = analyzer.queryProcesses(filter);
     ASSERT_TRUE(matches.has_value());
-    EXPECT_EQ(matches->size(), 3U);
+    EXPECT_EQ(matches->size(), 4U);
+    expectOneOpenPerTable();
+
+    // Nor are our own tables searched twice for a socket that they do not list.
+    mockProc.createFdDir(firstPid, {{socketFd + 2, "socket:[1006]"}});
+    const auto connections = analyzer.getNetworkConnections(firstPid);
+    ASSERT_TRUE(connections.has_value());
+    EXPECT_EQ(connections->size(), 1U);
     expectOneOpenPerTable();
 
     // A failed UDP lookup must not force the next process to read TCP again.
-    constexpr int partialPid = 99;
+    constexpr int partialPid = 40;
     mockProc.buildProcess(partialPid).withName("partial").withFd(socketFd, "socket:[1001]").create();
-    mockProc.createSymlinkAt("99/ns/net", "net:[4026531840]");
-    mockProc.createSymlinkAt("99/net/tcp", "../../100/net/tcp");
-    mockProc.createSymlinkAt("99/net/tcp6", "../../100/net/tcp6");
-    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "99/net/udp"));
-    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 3);
+    mockProc.createSymlinkAt("40/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("40/net/tcp", "../../100/net/tcp");
+    mockProc.createSymlinkAt("40/net/tcp6", "../../100/net/tcp6");
+    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "40/net/udp"));
+    const auto readable = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(readable.has_value());
+    EXPECT_EQ(readable->size(), 4U);
     expectOneOpenPerTable();
 }
 

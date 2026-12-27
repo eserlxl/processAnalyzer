@@ -604,6 +604,17 @@ TEST_F(QueryNetworkFilterTest, FilterByLocalPortReturnsOnlyMatchingProcess) {
     EXPECT_EQ(result.value().front().pid, kNetPid);
 }
 
+TEST_F(QueryNetworkFilterTest, OtherFiltersStillApply) {
+    ProcessFilter filter;
+    filter.networkConnectionFilter.emplace().localPort = kListeningPort;
+    filter.nameContains = "silent";
+
+    const auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->empty());
+    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 0);
+}
+
 TEST_F(QueryNetworkFilterTest, FilterByNonMatchingPortReturnsEmpty) {
     ProcessFilter filter;
     ProcessFilter::NetworkFilterCriteria netCrit;

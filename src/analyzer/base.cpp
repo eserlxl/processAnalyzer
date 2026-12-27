@@ -175,6 +175,8 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
         auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
             co_yield *detailsResult;
+            // The caller may have taken its time, so a later process can use a socket that is too new for these tables.
+            sockets.tables->clear();
         }
     }
 }
