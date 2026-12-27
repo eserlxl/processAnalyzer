@@ -797,7 +797,7 @@ void printDescendants(const ProcessInfo& root, std::vector<ProcessInfo> descenda
     }
     std::cout << "\nDescendants:\n";
     descendants.insert(descendants.begin(), root);
-    printProcessForest(descendants, noTruncateCmdline);
+    printProcessForest(descendants, noTruncateCmdline, /*asTable=*/true);
 }
 
 void printOpenFiles(const std::vector<OpenFileDescriptorInfo>& fds) {

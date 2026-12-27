@@ -864,11 +864,17 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
     args.selectedColumns.clear();
     args.showDescendants = true;
     expectSuccess();
-    EXPECT_TRUE(out.str().ends_with("\nDescendants:\n100 parent\n  200 worker\n    300 grandchild\n")) << out.str();
+    EXPECT_TRUE(out.str().ends_with(
+        "\nDescendants:\n"
+        "PID      USER            STATE        RSS(KB)    NAME                     \n"
+        "-------- --------------- ------------ ---------- -------------------------\n"
+        "100      Unknown         R            120        parent\n"
+        "200      Unknown         R            300          worker\n"
+        "300      Unknown         R            0              grandchild\n")) << out.str();
 
     args.noTruncateCmdline = true;
     expectSuccess();
-    EXPECT_TRUE(out.str().ends_with("\n    300 grandchild  grandchild --leaf\n")) << out.str();
+    EXPECT_TRUE(out.str().ends_with("     grandchild  grandchild --leaf\n")) << out.str();
 }
 
 TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
@@ -909,7 +915,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
     args.showChildren = false;
     args.pid = parentPid;
     args.showDescendants = true;
-    expectFits(children, "  216 child\n");
+    expectFits(children, "\n216      Unknown         R            0            child\n");
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {

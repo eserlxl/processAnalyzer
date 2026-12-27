@@ -34,7 +34,8 @@ void printProcessField(const std::vector<ProcessInfo>& processes, std::string_vi
 void printVerticalProcessDetails(const ProcessInfo& info);
 // Render the processes as an indented parent/child forest keyed on ppid; any
 // process whose ppid is not present in the set is treated as a root.
-void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline);
+// As a table, it indents only the names, after the PID, user, state and RSS.
+void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline, bool asTable = false);
 // The disk table of `system`. As in df, available is what ordinary users can still write.
 void printDiskTable(const std::vector<MountPointInfo>& mounts);
 

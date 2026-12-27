@@ -435,7 +435,7 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--children` | Show direct child processes. |
-| `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) as an indented tree. `--no-truncate-cmdline` adds the command lines. |
+| `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. |
 | `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |

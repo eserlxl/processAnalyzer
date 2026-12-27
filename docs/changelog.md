@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear as `N/A` in text and `null` in JSON and NDJSON.
 - `show` and `pid` report failed sections on standard error, print the other sections, and exit with status 1 if any requested section fails. A process that ended meanwhile gives `Process not found`.
 - `show --threads` includes thread state and CPU ticks.
-- `show --descendants` prints an indented tree.
+- `show --descendants` indents the names as a tree and lists the process itself first.
 - `show --network` prints local and remote ports and widens the columns to fit IPv6 addresses.
 - UDP sockets show `ESTABLISHED` or `UNCONN`.
 - Sorted process lists put unknown values last in both directions for `uid`, `user`, `io-read`, and `io-write`. `top --io` also puts unreadable counters last and shows `N/A` in the table or `null` in JSON.
