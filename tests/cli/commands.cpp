@@ -661,6 +661,25 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
     EXPECT_EQ(output(), "pid,user,name,state,rss\n200,Unknown,worker,R,300\n");
 }
 
+TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
+    args.selectedColumns.clear();
+    args.outputFormat = "csv";
+    const auto header = [&] {
+        out.str("");
+        expectSuccess();
+        return out.str().substr(0, out.str().find('\n'));
+    };
+    EXPECT_EQ(header(), "pid,user,name,state,rss,vm,threads,cmdline");
+    args.briefMode = true;
+    EXPECT_EQ(header(), "pid,user,name,state,rss");
+    args.briefMode = false;
+    args.pid = workerPid;
+    for (const char* command : {"name", "user", "show"}) {
+        args.command = command;
+        EXPECT_EQ(header(), "pid,user,name,state,rss") << command;
+    }
+}
+
 TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
     mockProc.buildProcess(workerPid).withStatusField("Cpus_allowed_list", "0-2,5").create();
     args.command = "show";
