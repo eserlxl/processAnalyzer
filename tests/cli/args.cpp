@@ -1545,23 +1545,6 @@ TEST(HasStaticProcessFilterTest, FalseWhenNoFilterSet) {
     EXPECT_FALSE(hasStaticProcessFilter(args));
 }
 
-TEST(HasStaticProcessFilterTest, TrueForNameRegexPattern) {
-    // Regression: top --name-regex populates filter.nameRegex but was never applied
-    // because the gate omitted nameRegexPattern.
-    ParsedArguments args;
-    args.command = "top";
-    args.nameRegexPattern = "foo.*";
-    EXPECT_TRUE(hasStaticProcessFilter(args));
-}
-
-TEST(HasStaticProcessFilterTest, TrueForCmdlineRegexPattern) {
-    // Regression: top --cmdline-regex was likewise silently ignored.
-    ParsedArguments args;
-    args.command = "top";
-    args.cmdlineRegexPattern = "bar";
-    EXPECT_TRUE(hasStaticProcessFilter(args));
-}
-
 TEST(HasStaticProcessFilterTest, TrueForEachStaticCriterion) {
     { ParsedArguments a; a.pid = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.name = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }

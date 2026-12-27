@@ -954,14 +954,14 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
 }
 
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
-    constexpr unsigned long few = 4096;
-    constexpr unsigned long many = 1024 * few;
+    constexpr unsigned long unit = 1'000'000;
     const auto zero = MockProc::ProcIoStats{}.toString();
     for (const bool json : {false, true}) {
         SCOPED_TRACE(json ? "json" : "table");
-        // Writes decide the first ranking and reads the second.
-        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = json ? many : few}).create();
-        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = json ? few : many}).create();
+        // The writer comes first only when it reads as much as it writes: 3 + 3 against 4.
+        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
+        mockProc->buildProcess(workerPid).withName("writer")
+            .withIoStats({.readBytes = json ? 0 : 3 * unit, .writeBytes = 3 * unit}).create();
         const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
                                : parseCommand({"processAnalyzer", "top", "--io"});
         ASSERT_TRUE(args);
@@ -972,7 +972,7 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         const auto rows = json
             ? R"(\{"pid": 100, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": 0, "name": "reader"\}, )"
               R"(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": [1-9][0-9]*, "name": "writer"\})"
-            : R"(\n200 +0 +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n)";
+            : R"(\n200 +[1-9][0-9]* +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n)";
         EXPECT_TRUE(std::regex_search(output, std::regex(rows))) << output;
     }
 }
@@ -1056,8 +1056,23 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
         std::ostringstream out;
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
-        EXPECT_TRUE(out.str().ends_with("  python3\n")) << out.str();
+        EXPECT_TRUE(out.str().ends_with(byIo ? "\n200                 N/A            N/A  python3\n"
+                                             : "\n200           0.0  python3\n")) << out.str();
     }
+}
+
+TEST_F(UsageSamplingTest, TopDropsPidReusedAfterTheSample) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->buildProcess(parentPid).withName("idle").create();
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    const auto original = stat.toString();
+    ++stat.starttime;
+    mockProc->createStat(workerPid, stat);
+    const auto args = parseCommand({"processAnalyzer", "top", "--output", "json"});
+    ASSERT_TRUE(args.has_value());
+    // Both samples see the original process, the search for its name finds the new one.
+    const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", original, 2);
+    EXPECT_EQ(commandOutput(mockRootPath, *args), "[{\"pid\": 100, \"cpu_percent\": 0, \"name\": \"idle\"}]\n");
 }
 
 TEST_F(CliCommandsTest, PortsAreShown) {
