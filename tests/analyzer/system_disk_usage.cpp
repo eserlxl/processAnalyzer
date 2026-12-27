@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <sys/statvfs.h>
+#include <vector>
 
 class GetSystemDiskUsageTest : public ::testing::Test {
 protected:
@@ -69,47 +70,39 @@ TEST_F(GetSystemDiskUsageTest, AvailableSpaceExcludesReservedBlocks) {
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
-    std::string mountPoint = mockProc->getPath();
-    std::string mountsContent =
-        "proc /proc proc rw 0 0\n"
-        "sysfs /sys sysfs rw 0 0\n"
-        "tmpfs /run tmpfs rw 0 0\n"
-        "nsfs /proc/self nsfs rw 0 0\n" // of a type without a rule: left out because it has no blocks
-        "/dev/sda1 " + mountPoint + " ext4 rw,relatime 0 0\n";
+    const auto root = mockProc->getPath();
+    std::string mountsContent = "/dev/sda1 " + root + " ext4 rw 0 0\n";
+    for (const auto* type : {
+             "proc", "sysfs", "devtmpfs", "cgroup", "cgroup2", "tmpfs", "devpts",
+             "hugetlbfs", "mqueue", "debugfs", "tracefs", "securityfs", "pstore",
+             "bpf", "autofs", "fusectl", "efivarfs", "configfs", "binfmt_misc", "squashfs", "ramfs",
+         }) {
+        mockProc->createDirectoryAt(type);
+        mountsContent += "/dev/loop0 " + root + "/" + type + " " + type + " ro 0 0\n";
+    }
     mockProc->createFileAt("mounts", mountsContent);
 
-    auto result = analyzer.getSystemDiskUsage();
-    ASSERT_TRUE(result.has_value());
-    const auto& mounts = result.value();
-    ASSERT_EQ(mounts.size(), 1U);
-    EXPECT_EQ(mounts[0].filesystemType, "ext4");
+    const auto mounts = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(mounts.has_value());
+    std::vector<std::string> types;
+    for (const auto& mount : *mounts) types.push_back(mount.filesystemType);
+    EXPECT_EQ(types, std::vector<std::string>{"ext4"});
 }
 
-TEST_F(GetSystemDiskUsageTest, SkipsBinfmtMiscAndFuseEntries) {
-    std::string mountPoint = mockProc->getPath();
-    mockProc->createDirectoryAt("binfmt_misc");
-    std::string mountsContent =
-        "binfmt_misc " + mountPoint + "/binfmt_misc binfmt_misc rw 0 0\n"
-        "portal " + mountPoint + "/doc fuse.portal rw 0 0\n"
-        "gvfsd-fuse " + mountPoint + "/gvfs fuse.gvfsd-fuse rw 0 0\n"
-        "overlay " + mountPoint + "/overlay overlay rw 0 0\n"
-        "/dev/sda1 " + mountPoint + " ext4 rw,relatime 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+TEST_F(GetSystemDiskUsageTest, SkipsMountsWithoutCapacity) {
+    const auto mountPoint = mockProc->getPath();
+    mockProc->createFileAt("mounts",
+        "/dev/sda1 /proc ext4 rw 0 0\n"
+        "/dev/sda2 " + mountPoint + " ext4 rw 0 0\n");
 
-    auto result = analyzer.getSystemDiskUsage();
-    ASSERT_TRUE(result.has_value());
-    const auto& mounts = result.value();
-    // Only the ext4 entry (with real statvfs-queryable mount point) should survive.
-    ASSERT_EQ(mounts.size(), 1U);
-    EXPECT_EQ(mounts[0].filesystemType, "ext4");
+    const auto mounts = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(mounts.has_value());
+    ASSERT_EQ(mounts->size(), 1U);
+    EXPECT_EQ(mounts->front().mountPoint, mountPoint);
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
-    // A mount entry whose mount point does not exist on this system will cause
-    // statvfs() to fail, so getSystemDiskUsage() silently skips it.
-    std::string mountsContent =
-        "/dev/sda99 /nonexistent/mount/point ext4 rw 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc->createFileAt("mounts", "/dev/sda99 " + mockProc->getPath() + "/missing ext4 rw 0 0\n");
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -146,34 +139,29 @@ TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
 
 TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
     const std::string overlayPath = mockProc->getPath();
-    mockProc->createDirectoryAt("ntfs");
-    mockProc->createDirectoryAt("sshfs");
-    mockProc->createDirectoryAt("fuse");
-    const std::string ntfsPath = overlayPath + "/ntfs";
-    const std::string sshfsPath = overlayPath + "/sshfs";
-    const std::string fusePath = overlayPath + "/fuse";
+    for (const auto* dir : {"ntfs", "sshfs", "fuse", "doc", "gvfs"}) mockProc->createDirectoryAt(dir);
     std::string mountsContent =
         "overlay " + overlayPath + " overlay rw,relatime 0 0\n"
-        "/dev/sdb1 " + ntfsPath + " fuseblk rw,nosuid,nodev 0 0\n"
-        "user@host:/srv " + sshfsPath + " fuse.sshfs rw,nosuid,nodev 0 0\n"
-        "custom " + fusePath + " fuse rw 0 0\n"
-        "portal /nonexistent/fuse/portal fuse.portal rw 0 0\n";
+        "/dev/sdb1 " + overlayPath + "/ntfs fuseblk rw,nosuid,nodev 0 0\n"
+        "user@host:/srv " + overlayPath + "/sshfs fuse.sshfs rw,nosuid,nodev 0 0\n"
+        "custom " + overlayPath + "/fuse fuse rw 0 0\n"
+        "portal " + overlayPath + "/doc fuse.portal rw 0 0\n"
+        "gvfsd-fuse " + overlayPath + "/gvfs fuse.gvfsd-fuse rw 0 0\n";
     mockProc->createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
     const auto& mounts = result.value();
-    ASSERT_EQ(mounts.size(), 4U);
+    ASSERT_EQ(mounts.size(), 6U);
     EXPECT_EQ(mounts[0].device, "overlay");
     EXPECT_EQ(mounts[0].mountPoint, overlayPath);
     EXPECT_EQ(mounts[0].filesystemType, "overlay");
-    EXPECT_GT(mounts[0].totalSpaceBytes, 0ULL);
     EXPECT_EQ(mounts[1].filesystemType, "fuseblk");
-    EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
     EXPECT_EQ(mounts[2].filesystemType, "fuse.sshfs");
-    EXPECT_GT(mounts[2].totalSpaceBytes, 0ULL);
     EXPECT_EQ(mounts[3].filesystemType, "fuse");
-    EXPECT_GT(mounts[3].totalSpaceBytes, 0ULL);
+    EXPECT_EQ(mounts[4].filesystemType, "fuse.portal");
+    EXPECT_EQ(mounts[5].filesystemType, "fuse.gvfsd-fuse");
+    for (const auto& mount : mounts) EXPECT_GT(mount.totalSpaceBytes, 0ULL) << mount.filesystemType;
 }
 
 TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {

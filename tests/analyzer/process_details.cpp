@@ -651,20 +651,23 @@ TEST_F(ProcessRecordTest, FailedUserLookupIsNotRemembered) {
 
 TEST_F(ProcessRecordTest, ScanLimitsUserLookups) {
     constexpr int processCount = 10;
-    // Two users take turns.
-    for (int id = 1; id <= processCount; ++id) createProcessWithMockUid(id, id % 2 == 0 ? mockUid : mockUid + 1);
+    for (const int userCount : {1, 2}) {
+        SCOPED_TRACE(userCount);
+        for (int id = 1; id <= processCount; ++id) createProcessWithMockUid(id, mockUid + (id % userCount));
 
-    for (const auto& [serviceDown, lookups] : {std::pair{false, 2}, std::pair{true, 6}}) {
-        SCOPED_TRACE(serviceDown ? "service down" : "unknown user");
-        mockServiceDown = serviceDown;
-        mockLookups = 0;
-        const auto records = ProcessAnalyzer(mockRootPath).snapshot();
-        mockServiceDown = false;
-        ASSERT_TRUE(records.has_value());
-        for (const uid_t uid : {mockUid, mockUid + 1}) {
-            EXPECT_EQ(std::ranges::count(*records, std::to_string(uid), &ProcessInfo::username), processCount / 2);
+        for (const auto& [serviceDown, lookupsPerUser] : {std::pair{false, 1}, std::pair{true, 3}}) {
+            SCOPED_TRACE(serviceDown ? "service down" : "unknown user");
+            mockServiceDown = serviceDown;
+            mockLookups = 0;
+            const auto records = ProcessAnalyzer(mockRootPath).snapshot();
+            mockServiceDown = false;
+            ASSERT_TRUE(records.has_value());
+            for (int user = 0; user < userCount; ++user) {
+                const auto name = std::to_string(mockUid + user);
+                EXPECT_EQ(std::ranges::count(*records, name, &ProcessInfo::username), processCount / userCount);
+            }
+            EXPECT_EQ(mockLookups, userCount * lookupsPerUser);
         }
-        EXPECT_EQ(mockLookups, lookups);
     }
 }
 

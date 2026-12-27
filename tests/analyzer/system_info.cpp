@@ -318,8 +318,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenMeminfo) {
         "MemTotal: 12\n",
         "MemTotal: bad kB\n",
         "MemTotal: 12x kB\n",
-        "MemFree: -5 kB\n",
-        "SwapTotal: 12 kB extra\n",
+        "MemTotal: 12 kB\nMemFree: -5 kB\n",
+        "MemTotal: 12 kB\nSwapTotal: 12 kB extra\n",
     };
     for (const auto content : badMeminfo) {
         mockProc->createFileAt("meminfo", std::string(content));

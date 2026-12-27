@@ -7,7 +7,6 @@
 #include "cli/commands.h"
 #include "utils/testing_framework.h" // For MockProc
 
-#include <algorithm>
 #include <csignal>
 #include <filesystem>
 #include <memory>
@@ -28,11 +27,12 @@ protected:
     GetProcessEnvironmentTest() : analyzer("/proc") {}
 
     void SetUp() override {
+        using namespace std::string_literals;
         mockProc = std::make_unique<MockProc>("mock_proc_environ_test");
         originalProcPath = analyzer.getProcPath();
         analyzer.setProcPath(mockProc->getPath());
-        mockProc->buildProcess(kPid).withName("envproc").withParent(1)
-            .withEnviron({{"HOME", "/root"}, {"PATH", "/usr/bin"}}).create();
+        mockProc->buildProcess(kPid).withName("envproc").withParent(1).create();
+        mockProc->createProcFile(kPid, "environ", "Z=first\0A=second\0Z=third\0Z=third\0"s);
     }
 
     void TearDown() override {
@@ -44,11 +44,7 @@ protected:
 TEST_F(GetProcessEnvironmentTest, ReturnsEnvironmentEntries) {
     auto result = analyzer.getProcessEnvironment(kPid);
     ASSERT_TRUE(result.has_value());
-    const auto& env = result.value();
-
-    EXPECT_NE(std::ranges::find(env, "HOME=/root"), env.end());
-    EXPECT_NE(std::ranges::find(env, "PATH=/usr/bin"), env.end());
-    EXPECT_EQ(env.size(), 2U);
+    EXPECT_EQ(*result, (std::vector<std::string>{"Z=first", "A=second", "Z=third", "Z=third"}));
 }
 
 TEST_F(GetProcessEnvironmentTest, AbsentPidReturnsError) {
