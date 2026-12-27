@@ -418,18 +418,23 @@ protected:
     }
 };
 
-TEST_F(CommandLineFilterTest, ConnectionFiltersReachTheLibrary) {
+TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     mockProc->buildProcess(parentPid).withName("server").withFd(3, "socket:[10001]").create();
     mockProc->buildProcess(workerPid).withName("client").withFd(3, "socket:[10002]").create();
-    const std::string tcp =
+    mockProc->createSocketTable(parentPid, "tcp",
         "header\n"
-        "0: 0100007F:1F90 0100007F:C000 01 00000000:00000000 00:00000000 00000000 1000 0 10001\n"
-        "1: 0100007F:C000 0100007F:1F90 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n";
-    mockProc->createSocketTable(parentPid, "tcp", tcp);
-    mockProc->createSocketTable(workerPid, "tcp", tcp);
+        "0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 10001\n");
+    // 10.0.0.10 reads the same in both byte orders.
+    mockProc->createSocketTable(workerPid, "udp",
+        "header\n"
+        "0: 0100007F:C000 0A00000A:0035 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n");
 
     expectPid("--network", "8080", parentPid);
-    expectPid("--remote-port", "8080", workerPid);
+    expectPid("--remote-port", "53", workerPid);
+    expectPid("--remote-addr", "10.0.0", workerPid);
+    expectPid("--remote-addr-regex", R"(^10\.)", workerPid);
+    expectPid("--net-protocol", "udp", workerPid);
+    expectPid("--net-state", "listen", parentPid);
 }
 
 TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
@@ -437,6 +442,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         .withExe("/opt/bin/manager").withStatusField("Uid", "3999999999\t3999999999\t3999999999\t3999999999")
         .withStatusField("VmRSS", "120 kB").withStatusField("VmSize", "3000 kB").create();
     mockProc->buildProcess(workerPid).withName("worker").withParent(parentPid)
+        .withStat({.comm = "worker", .priority = 4})
         .withCmdline({"worker", "--batch"}).withStatusField("Uid", "42\t42\t42\t42")
         .withStatusField("VmRSS", "300 kB").withStatusField("VmSize", "1200 kB")
         .withStatusField("Threads", "4").create();
@@ -459,6 +465,11 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--max-vm", .value = "1200", .pid = workerPid},
         {.option = "--min-threads", .value = "4", .pid = workerPid},
         {.option = "--max-threads", .value = "1", .pid = parentPid},
+        {.option = "--min-priority", .value = "20", .pid = parentPid},
+        {.option = "--max-priority", .value = "4", .pid = workerPid},
+        {.option = "--name-regex", .value = "^work", .pid = workerPid},
+        {.option = "--cmdline-regex", .value = "batch$", .pid = workerPid},
+        {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
     });
     for (const auto& [option, value, pid] : cases) {
         expectPid(option, value, pid);
