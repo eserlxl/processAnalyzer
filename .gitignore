@@ -7,26 +7,20 @@
 ###############################################################################
 # GENERAL BUILD OUTPUT
 ###############################################################################
-# Generated test output; source files can share these names.
-*_test_*
-*_discovery_*
-!/src/**/*_test_*
-!/src/**/*_discovery_*
-!/include/**/*_test_*
-!/include/**/*_discovery_*
-!/tests/**/*_test_*
-!/tests/**/*_discovery_*
+# Generated output lies at the top level; sources below it can share these names.
+/*_test_*
+/*_discovery_*
 
 build/
 **/build-*/
 **/build_*/
 **/cmake-build-*/
-out/
-dist/
-target/
-bin/
-lib/
-artifacts/
+/out/
+/dist/
+/target/
+/bin/
+/lib/
+/artifacts/
 build_check/
 build-coverage/
 
@@ -77,12 +71,6 @@ Makefile
 Makefile.in
 *.mk
 *.make
-
-# Generated CMake files (test discovery, backup files, etc.)
-*_tests.cmake
-*_discovery_*.cmake
-*_setup_data.cmake
-*_include.cmake
 
 # CPack generated files
 CPack*.cmake
@@ -142,7 +130,7 @@ docs/audits/
 *.gcda
 *.gcno
 *.lcov
-coverage/
+/coverage/
 
 Testing/
 TestingTemporary/
@@ -265,7 +253,7 @@ dependency-reduced-pom.xml
 ###############################################################################
 # LANGUAGE: PHP
 ###############################################################################
-vendor/
+/vendor/
 composer.lock
 
 .phpunit.result.cache
@@ -284,7 +272,7 @@ __pycache__/
 
 .venv/
 venv/
-env/
+/env/
 env.bak/
 venv.bak/
 
@@ -305,7 +293,6 @@ htmlcov/
 ###############################################################################
 # LANGUAGE: RUST
 ###############################################################################
-target/
 rust-project.json
 
 ###############################################################################
