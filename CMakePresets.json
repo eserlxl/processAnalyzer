@@ -28,7 +28,10 @@
     {
       "name": "default",
       "configurePreset": "default",
-      "displayName": "Default Test"
+      "displayName": "Default Test",
+      "execution": {
+        "jobs": 4
+      }
     }
   ]
 }

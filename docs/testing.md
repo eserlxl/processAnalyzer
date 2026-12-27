@@ -13,6 +13,7 @@ After building the project, you can run tests in two ways:
     ```bash
     ctest --preset default --output-on-failure
     ```
+    The preset runs four tests at a time.
 
 2.  **Run the test executable directly**:
     This method allows for more granular control, such as running specific test cases or using GoogleTest flags. The single test executable is located at `build/tests/ProcessAnalyzerTests`.
