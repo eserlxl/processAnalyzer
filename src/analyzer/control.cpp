@@ -11,6 +11,14 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+// An older C library does not name these calls of Linux 5.1 and 5.3. The kernel answers the number -1 with ENOSYS.
+#ifndef SYS_pidfd_send_signal
+#define SYS_pidfd_send_signal (-1)
+#endif
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open (-1)
+#endif
+
 utils::Result<void> ProcessAnalyzer::sendSignal(int pid, int signal) const {
     // Open before the check so the descriptor still refers to the same process if the PID is reused.
     const utils::ScopedFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0U)));

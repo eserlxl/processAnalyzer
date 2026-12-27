@@ -11,11 +11,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <sys/syscall.h>
 #include <sys/types.h>
+#include <unistd.h>
 #include <utility> // For std::pair
 #include <vector>
 
 namespace fs = std::filesystem;
+
+// The C library has gettid() since glibc 2.30 only.
+inline pid_t currentThreadId() { return static_cast<pid_t>(::syscall(SYS_gettid)); }
 
 class MockProc; // Forward declaration
 

@@ -193,7 +193,7 @@ TEST_F(QueryProcessesTest, PidFilterForAbsentProcessReturnsEmpty) {
 }
 
 TEST(ThreadIdTest, PidFilterReturnsNoRows) {
-    const std::jthread worker([] { expectEmptyPidQuery(ProcessAnalyzer{}, ::gettid()); });
+    const std::jthread worker([] { expectEmptyPidQuery(ProcessAnalyzer{}, currentThreadId()); });
 }
 
 TEST_F(QueryProcessesTest, FilterByPpid) {

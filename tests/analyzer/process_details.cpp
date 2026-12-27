@@ -136,7 +136,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsAbsentPidReturnsError) {
 
 TEST(ThreadIdTest, ProcessDetailsReturnProcessNotFound) {
     const std::jthread worker([] {
-        const auto result = ProcessAnalyzer{}.getProcessDetails(::gettid());
+        const auto result = ProcessAnalyzer{}.getProcessDetails(currentThreadId());
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     });

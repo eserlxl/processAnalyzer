@@ -113,20 +113,21 @@ TEST(ProcessControlGuardTest, RefusesInvalidCpuLists) {
 TEST(ProcessControlGuardTest, RefusesThreadId) {
     const std::jthread worker([] {
         const ProcessAnalyzer analyzer;
-        const auto tid = ::gettid();
+        const auto tid = currentThreadId();
         const auto affinity = analyzer.getProcessCpuAffinity(tid);
         ASSERT_TRUE(affinity.has_value());
         expectRefused(analyzer, tid, utils::UtilsError::analyzerProcessNotFound, *affinity);
     });
 }
 
+#ifdef SYS_pidfd_open
 TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {
     if (utils::ScopedFd(static_cast<int>(::syscall(SYS_pidfd_open, ::getpid(), 0U))).get() < 0) {
         GTEST_SKIP() << "pidfd_open is unavailable.";
     }
     const std::jthread worker([] {
         // Without a Tgid line, only the kernel knows that this number is a thread.
-        const auto tid = ::gettid();
+        const auto tid = currentThreadId();
         MockProc mockProc("mock_proc_control_thread");
         mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
         mockProc.createFileAt(std::format("{}/status", tid), "Name:\ttest\n");
@@ -135,6 +136,7 @@ TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) 
         EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     });
 }
+#endif
 
 TEST(ProcessControlGuardTest, ReportsTooManyOpenFiles) {
     const ProcessAnalyzer analyzer;
