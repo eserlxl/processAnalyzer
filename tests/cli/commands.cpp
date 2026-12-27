@@ -512,6 +512,30 @@ TEST_F(RegexFilterTest, RejectsPatternThatOnlyCompilesWithWrapper) {
     EXPECT_EQ(err.str(), "Error: invalid regex for --cmdline-regex 'a)(b'.\n");
 }
 
+TEST_F(RegexFilterTest, SearchesOnlyProcessesThatPassTheOtherFilters) {
+    // The pattern would take minutes on the command line of the parent.
+    constexpr std::size_t textLength = 100'000;
+    constexpr rlimit cpuSeconds{.rlim_cur = 10, .rlim_max = 10};
+    mockProc.createCmdline(parentPid, {std::string(textLength, 'x')});
+    mockProc.createCmdline(workerPid, {"worker --flag"});
+    args.cmdlineRegexPattern = "(?=.*absent)|flag";
+    args.singleField = "pid";
+
+    const auto expectWorker = [&] {
+        EXPECT_EXIT({
+            ::setrlimit(RLIMIT_CPU, &cpuSeconds);
+            ::_exit(runCommand(args, analyzer) == 0 && out.str() == "200\n" ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    };
+    args.ppidFilter = parentPid;
+    expectWorker();
+
+    args.ppidFilter.reset();
+    args.command = "name";
+    args.name = "WORK";
+    expectWorker();
+}
+
 TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     constexpr std::size_t textLength = 100'000;
     // A backtracking matcher would need minutes for the first pattern and never end on the second.

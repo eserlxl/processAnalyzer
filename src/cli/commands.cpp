@@ -106,13 +106,16 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
         std::error_code noLink;
         self = std::filesystem::read_symlink(analyzer.getProcPath() / "self", noLink);
     }
-    if (args.name || !self.empty()) {
-        filter.customPredicate = [name = args.name.value_or(""), self](const ProcessInfo& process) {
-            return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self;
+    std::optional<std::regex> cmdline;
+    if (args.cmdlineRegexPattern) cmdline = compileFilterRegex(*args.cmdlineRegexPattern);
+    if (args.name || !self.empty() || cmdline) {
+        filter.customPredicate = [name = args.name.value_or(""), self, cmdline](const ProcessInfo& process) {
+            // The search in the command line can be slow, so only the network filter comes after it.
+            return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self &&
+                (!cmdline || std::regex_search(process.cmdline, *cmdline));
         };
     }
     if (args.nameRegexPattern) filter.nameRegex = compileFilterRegex(*args.nameRegexPattern);
-    if (args.cmdlineRegexPattern) filter.cmdlineRegex = compileFilterRegex(*args.cmdlineRegexPattern);
     if (args.executablePathFilter) filter.executablePathContains = *args.executablePathFilter;
     if (args.executablePathRegexPattern) filter.executablePathRegex = compileFilterRegex(*args.executablePathRegexPattern);
     if (args.user) filter.userFilter = *args.user;
