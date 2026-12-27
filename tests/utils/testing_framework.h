@@ -23,6 +23,11 @@ namespace fs = std::filesystem;
 // The C library has gettid() since glibc 2.30 only.
 inline pid_t currentThreadId() { return static_cast<pid_t>(::syscall(SYS_gettid)); }
 
+// Makes these system calls fail with `error` in this process, for good. Tests do that inside EXPECT_EXIT.
+[[nodiscard]] bool refuseSystemCalls(const std::vector<unsigned>& calls, unsigned error);
+// False where no filter can be installed.
+[[nodiscard]] bool canRefuseSystemCalls();
+
 class MockProc; // Forward declaration
 
 class ProcessBuilder; // Forward declaration

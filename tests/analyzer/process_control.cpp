@@ -9,18 +9,22 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <format>
+#include <fstream>
 #include <sched.h>
 #include <string>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -83,7 +87,7 @@ TEST(ProcessControlGuardTest, RefusesProcTreeOfAnotherNamespace) {
 
     // The mount of an outer namespace: this process has another number there, or the same one by chance.
     const auto number = std::to_string(::getpid());
-    for (const auto& outer : {std::string("4999999"), number}) {
+    for (const auto& outer : {std::string("4999999"), number, number + "0"}) {
         mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{0}\nNStgid:\t{0}\t{1}\n", outer, number));
         expectRefused(foreign, child.pid(), utils::UtilsError::invalidArgument);
     }
@@ -121,10 +125,47 @@ TEST(ProcessControlGuardTest, RefusesThreadId) {
 }
 
 #ifdef SYS_pidfd_open
-TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {
-    if (utils::ScopedFd(static_cast<int>(::syscall(SYS_pidfd_open, ::getpid(), 0U))).get() < 0) {
-        GTEST_SKIP() << "pidfd_open is unavailable.";
+bool hasPidfd() {
+    return utils::ScopedFd(static_cast<int>(::syscall(SYS_pidfd_open, ::getpid(), 0U))).get() >= 0;
+}
+
+TEST(ProcessControlGuardTest, OpensThePidfdBeforeItChecksTheTarget) {
+    if (!hasPidfd()) GTEST_SKIP() << "pidfd_open is unavailable.";
+    const ChildProcess child;
+    MockProc mockProc("mock_proc_control_order");
+    mockProc.createDirectoryAt(std::to_string(child.pid()));
+    const auto status = fs::path(mockProc.getPath()) / std::to_string(child.pid()) / "status";
+    ASSERT_EQ(::mkfifo(status.c_str(), S_IRUSR | S_IWUSR), 0);
+    EXPECT_EXIT({
+        mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
+        const std::jthread kernel([&] {
+            std::ofstream file(status); // This waits until the check reads the file.
+            const rlimit none{};
+            ::setrlimit(RLIMIT_NOFILE, &none); // It is too late to open a descriptor now.
+            file << std::format("Name:\ttest\nTgid:\t{}\n", child.pid());
+        });
+        ::_exit(ProcessAnalyzer(mockProc.getPath()).sendSignal(child.pid(), 0) ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
+
+TEST(ProcessControlGuardTest, SendsByNumberOnlyWithoutPidfd) {
+    if (!hasPidfd() || !canRefuseSystemCalls()) GTEST_SKIP() << "pidfd_open or a system call filter is unavailable.";
+    const ProcessAnalyzer analyzer;
+    const ChildProcess child;
+    // The descriptor needs no kill(). An old kernel and the filter of some containers leave nothing but kill().
+    for (const auto& [call, error] : std::to_array<std::pair<unsigned, unsigned>>({
+             {SYS_kill, EPERM}, {SYS_pidfd_open, ENOSYS}, {SYS_pidfd_open, EPERM},
+         })) {
+        SCOPED_TRACE(std::format("system call {}, error {}", call, error));
+        EXPECT_EXIT({
+            if (!refuseSystemCalls({call}, error)) ::_exit(2);
+            ::_exit(analyzer.sendSignal(child.pid(), 0) ? EXIT_SUCCESS : EXIT_FAILURE);
+        }, testing::ExitedWithCode(EXIT_SUCCESS), "");
     }
+}
+
+TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {
+    if (!hasPidfd()) GTEST_SKIP() << "pidfd_open is unavailable.";
     const std::jthread worker([] {
         // Without a Tgid line, only the kernel knows that this number is a thread.
         const auto tid = currentThreadId();
@@ -137,6 +178,17 @@ TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) 
     });
 }
 #endif
+
+TEST(ProcessControlGuardTest, ReportsRefusedPriority) {
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed.";
+    const ProcessAnalyzer analyzer;
+    const ChildProcess child;
+    EXPECT_EXIT({
+        if (!refuseSystemCalls({SYS_setpriority}, EACCES)) ::_exit(2);
+        const auto result = analyzer.setProcessPriority(child.pid(), 0);
+        ::_exit(!result && result.error() == utils::UtilsError::analyzerPermissionDenied ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
 
 TEST(ProcessControlGuardTest, ReportsTooManyOpenFiles) {
     const ProcessAnalyzer analyzer;

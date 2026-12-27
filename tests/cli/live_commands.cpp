@@ -22,15 +22,12 @@
 #include <format>
 #include <fstream>
 #include <iostream>
-#include <linux/filter.h>
-#include <linux/seccomp.h>
 #include <optional>
 #include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <sys/inotify.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -376,26 +373,10 @@ TEST_F(CliCommandsTest, SystemJson) {
 #define SYS_clone3 SYS_clone // An older C library knows and uses only clone().
 #endif
 
-// Makes every start of a thread in this process fail with `error`.
-bool refuseThreads(unsigned error) {
-    std::array filter{
-        sock_filter{.code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offsetof(seccomp_data, nr)},
-        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 1, .jf = 0, .k = SYS_clone3},
-        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 0, .jf = 1, .k = SYS_clone},
-        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ERRNO | error},
-        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
-    };
-    const sock_fprog program{.len = filter.size(), .filter = filter.data()};
-    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0;
-}
-
 using SystemWithoutThreadsTest = CliCommandsTest;
 
 TEST_F(SystemWithoutThreadsTest, PrintsReport) {
-    // Where a filter may be installed, only the missing program is wrong.
-    if (::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, nullptr) != -1 || errno != EFAULT) {
-        GTEST_SKIP() << "No system call filter can be installed";
-    }
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed";
     populateSystemTree();
     args.command = "system";
     // A thread limit answers with EAGAIN, a container whose filter does not know clone3() with EPERM.
@@ -403,7 +384,7 @@ TEST_F(SystemWithoutThreadsTest, PrintsReport) {
         const auto section = json ? "\"system_activity_rates\"" : "=== System Activity Rates (200 ms sample) ===";
         SCOPED_TRACE(std::strerror(error));
         EXPECT_EXIT({
-            if (!refuseThreads(error)) ::_exit(2);
+            if (!refuseSystemCalls({SYS_clone3, SYS_clone}, error)) ::_exit(2);
             if (json) args.outputFormat = "json";
             err.str(""); // GoogleTest warns here when a thread of an earlier test is still ending.
             // A measurement that fails leaves its message behind.

@@ -7,11 +7,14 @@
 #include <cctype>
 #include <cerrno>
 #include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -701,6 +704,22 @@ ScopedPermissionsGuard::~ScopedPermissionsGuard() {
     if (originalPerms == fs::perms::unknown) return;
     std::error_code ec;
     fs::permissions(targetPath, originalPerms, fs::perm_options::replace, ec);
+}
+
+bool refuseSystemCalls(const std::vector<unsigned>& calls, unsigned error) {
+    std::vector filter{sock_filter{.code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offsetof(seccomp_data, nr)}};
+    for (const auto call : calls) {
+        filter.push_back({.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 0, .jf = 1, .k = call});
+        filter.push_back({.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ERRNO | error});
+    }
+    filter.push_back({.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW});
+    const sock_fprog program{.len = static_cast<unsigned short>(filter.size()), .filter = filter.data()};
+    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0;
+}
+
+bool canRefuseSystemCalls() {
+    // Where a filter may be installed, only the missing program is wrong.
+    return ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, nullptr) == -1 && errno == EFAULT;
 }
 
 ChildProcess::ChildProcess() {

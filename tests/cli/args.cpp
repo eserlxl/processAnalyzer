@@ -657,6 +657,9 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"affinity", "4242", "0,2-3"},
         {"affinity", "4242", "0"},
         {"show", "--pid", "1", "--affinity"},
+        {"show", "--pid", "1", "--descendants", "--env", "--maps", "--limits", "--cgroup"},
+        {"show", "--pid", "1", "--environment"},
+        {"list", "--brief", "--no-truncate-cmdline"},
         {"list", "--pid", "1"},
         {"list", "--ppid", "1"},
         {"list", "--name", "nginx"},
@@ -708,7 +711,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         expectParse(args);
         for (const auto& arg : args) {
             if (arg.starts_with("--")) {
-                EXPECT_TRUE(help.contains(arg + ' ')) << arg;
+                EXPECT_TRUE(help.contains(arg + ' ') || help.contains(arg + ',')) << arg;
             }
         }
     }
