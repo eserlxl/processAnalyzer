@@ -552,7 +552,11 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
              std::tuple{R"([^/]+(?=\.war ))", 'x', ""},
              std::tuple{"(?=.*!)(?=.*x)", 'x', "200\n"},
              std::tuple{"(?=.*x).*!", 'x', "200\n"},
-             std::tuple{"(?!.*absent).*!", 'x', "200\n"},
+             std::tuple{"(?=x+!).*!", 'x', "200\n"},
+             std::tuple{"(?=x{2,}!).*!", 'x', "200\n"},
+             std::tuple{"(?=(x|y).*!).*!", 'x', "200\n"},
+             std::tuple{"(?!-)(?!.*absent).*!", 'x', "200\n"},
+             std::tuple{"(?!-)x+y", 'x', ""},
              std::tuple{"x(?!.*absent)", 'x', "200\n"},
          }) {
         SCOPED_TRACE(pattern);

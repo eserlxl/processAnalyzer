@@ -1213,7 +1213,7 @@ TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
     const std::string text = "forked worker";
     for (const std::string pattern : {
              "(?=^worker)worker", "(?!^)worker", R"(k(?=\B))", R"(k(?=\b))",
-             "[^f]+(?=^worker)", "work(?=er$)", "work(?!er)",
+             "[^f]+(?=^worker)", "work(?=er$)", "work(?!er)", "(?!f)work", "(?=.*er)work",
          }) {
         SCOPED_TRACE(pattern);
         const auto regex = compileFilterRegex(pattern);
