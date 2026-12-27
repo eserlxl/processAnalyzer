@@ -104,6 +104,20 @@ TEST(FilterHelpersTest, ExecutablePathRegexHitAndMiss) {
     EXPECT_FALSE(Internal::passesStaticFilters(miss, makeProcess()));
 }
 
+TEST(FilterHelpersTest, UnknownExecutablePathNeverMatches) {
+    ProcessInfo process = makeProcess();
+    process.executablePath.clear();
+    ProcessFilter filter;
+    EXPECT_TRUE(Internal::passesStaticFilters(filter, process));
+    filter.executablePathContains = "";
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, process));
+    filter.executablePathContains.reset();
+    filter.executablePathRegex = std::regex("^(?!/usr/)");
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, process));
+    process.executablePath = "/opt/tool";
+    EXPECT_TRUE(Internal::passesStaticFilters(filter, process));
+}
+
 TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
     const auto process = makeProcess();
     const std::vector<NetworkConnection> connections{makeConn(kSshPort, "LISTEN", "TCP", "10.0.0.5")};

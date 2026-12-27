@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `list`, `name`, `user`, `top`, and `summary` apply `--pid` together with the other filters. A thread ID other than the process ID matches no process and is refused by `show` and `pid`. `top --mem --pid <pid>` reads only the requested process record.
 - `name` and `--name` ignore ASCII case.
+- Filters for executable paths no longer match processes without a known path, such as kernel threads.
 - Regular expression filters honor anchors in lookaheads. Patterns without back-references or lookaheads avoid excessive backtracking on long inputs.
 - `--state t` selects tracing stops.
 - `--uid` accepts values through 4294967294 and skips processes with an unknown owner.

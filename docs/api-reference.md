@@ -117,6 +117,8 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 | At least one matching socket | `networkConnectionFilter` with `localPort`, `remotePort`, `remoteAddressContains`, `remoteAddressRegex`, `protocol` or `state` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
+A process whose executable path is unknown, such as a kernel thread, matches no condition on the path, whatever the pattern.
+
 On a very long command line, `std::regex` can be slow and, with an older `libstdc++`, run out of stack. The CLI avoids both with the flags `std::regex::ECMAScript | std::regex_constants::__polynomial`, which refuse back-references.
 
 `ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.

@@ -25,6 +25,7 @@
 #include "cli/args.h"
 #include "cli/output.h"
 #include "cli/summary.h"
+#include "utils/filesystem_attributes.h"
 #include "utils/string.h"
 #include "utils/time.h"
 
@@ -749,16 +750,18 @@ void explainNoMatch(const ParsedArguments& args, ProcessFilter filter, const Pro
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
-    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
+    const bool byConnection = filter.networkConnectionFilter.has_value();
+    if (!byConnection && !filter.executablePathContains && !filter.executablePathRegex) return;
     filter.networkConnectionFilter.reset();
     filter.executablePathContains.reset();
     filter.executablePathRegex.reset();
     const auto candidates = analyzer.queryProcesses(filter);
-    // Whoever may read this link may read the links to the sockets as well.
     const auto isLocked = [&](const ProcessInfo& process) {
-        const auto link = analyzer.getProcPath() / std::to_string(process.pid) / "exe";
+        const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         char firstLetter = 0;
-        return ::readlink(link.c_str(), &firstLetter, 1) < 0 && errno == EACCES;
+        if (::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES) return true;
+        // Without CAP_DAC_READ_SEARCH, root in a container can read all links, but not find those to the sockets.
+        return byConnection && !utils::isReadable(folder / "fd").value_or(true);
     };
     if (candidates && std::ranges::any_of(*candidates, isLocked)) {
         std::cerr << "Note: some processes were skipped. "

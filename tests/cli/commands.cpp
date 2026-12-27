@@ -413,6 +413,13 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.networkPortFilter = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
+    if (::geteuid() == 0) return; // Root can read a locked folder.
+    mockProc.createDirectoryAt("200/fd");
+    fs::permissions(analyzer.getProcPath() / "200/fd", fs::perms::none);
+    EXPECT_TRUE(note().contains("some processes were skipped")) << err.str();
+    args.networkPortFilter.reset();
+    args.executablePathFilter = "/no such program";
+    EXPECT_EQ(note(), "");
 }
 
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
