@@ -69,14 +69,14 @@ TEST(SummaryTest, EmptySetIsAllZero) {
 
 TEST(SummaryTest, PrintsCompleteJsonForTwoStates) {
     const std::vector<ProcessInfo> procs = {
-        makeProc("S", 2, 100, 1000),
+        makeProc("Z", 2, 100, 1000),
         makeProc("R", 1, 50, 500),
     };
     testing::internal::CaptureStdout();
     printProcessSummary(summarizeProcesses(procs), /*asJson=*/true);
     const std::string out = testing::internal::GetCapturedStdout();
 
-    EXPECT_EQ(out, "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"S\": 1}, \"zombie_count\": 0, "
+    EXPECT_EQ(out, "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"Z\": 1}, \"zombie_count\": 1, "
                    "\"total_threads\": 3, \"total_resident_kb\": 150, \"total_virtual_kb\": 1500}\n");
 }
 

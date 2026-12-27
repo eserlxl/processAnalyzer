@@ -115,6 +115,7 @@ TEST_F(HelpOutputTest, PrintsOnlyUsage) {
     const auto usage = out.str();
     out.str("");
 
+    args.command = "signal"; // It must send nothing.
     args.showHelp = true;
     expectSuccess();
     EXPECT_EQ(out.str(), usage);
@@ -415,7 +416,10 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.name = "fifteen-letters";
     EXPECT_EQ(note(), "");
     args.name = "sixteen-letters!";
-    EXPECT_TRUE(note().contains("15 bytes")) << err.str();
+    for (const auto* command : {"name", "list"}) {
+        args.command = command;
+        EXPECT_TRUE(note().contains("15 bytes")) << command << err.str();
+    }
     // The kernel gives its own threads longer names.
     mockProc.buildProcess(workerPid).withName("kworker/u64:1-events_unbound").create();
     args.name = "u64:1-events_unbound";
@@ -496,6 +500,7 @@ TEST_F(RegexFilterTest, PreservesSearchMatches) {
         std::pair{"worker$", false},
         std::pair{"^missing|--flag", true},
         std::pair{"^missing|absent$", false},
+        std::pair{"^(missing|abab)", false}, // This bar ends no alternative.
         std::pair{"WORKER", false},
         std::pair{"", true},
         std::pair{R"((ab)\1$)", true},
@@ -587,6 +592,7 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
              std::tuple{"x(?!(?:y|z)/).*y", 'x', ""},
              // Each alternative is searched in the way that suits it.
              std::tuple{"y(?!.*absent)|x+y", 'x', ""},
+             std::tuple{"y(?!.*absent).*z|x+y", 'x', ""},
              std::tuple{R"(\||x+y|y(?!.*absent))", 'x', ""},
              std::tuple{"x+z|x(?!.*absent).*!", 'x', "200\n"},
              // None of these has a lookahead.

@@ -105,7 +105,7 @@ public:
     struct ProcMapEntry {
         std::string addressRange; // e.g., "7f000000-7f010000"
         std::string perms;        // e.g., "r-xp"
-        unsigned long offset = 0;
+        uint64_t offset = 0;
         std::string dev = "00:00";
         uint64_t inode = 0;
         fs::path pathname;

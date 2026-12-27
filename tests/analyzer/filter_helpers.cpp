@@ -280,6 +280,27 @@ TEST(FilterHelpersTest, NetworkFilterNoMatch) {
     EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
 }
 
+TEST(FilterHelpersTest, FiltersMatchNoMoreThanTheyName) {
+    ProcessFilter filter;
+    filter.userFilter = "ali"; // only a part of the name
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, makeProcess()));
+
+    // The connection has each of these values in another place or as a part of a longer one.
+    const std::vector connections{makeConn(kSshPort, "CLOSE_WAIT", "TCP6", "::ffff:10.0.0.5")};
+    using Criteria = ProcessFilter::NetworkFilterCriteria;
+    const auto matches = [&connections](auto member, const auto& value) {
+        Criteria criteria;
+        criteria.*member = value;
+        return Internal::passesNetworkFilter(criteria, connections);
+    };
+    EXPECT_FALSE(matches(&Criteria::localPort, kHttpsRemotePort));
+    EXPECT_FALSE(matches(&Criteria::remotePort, kSshPort));
+    EXPECT_FALSE(matches(&Criteria::protocol, "TCP"));
+    EXPECT_FALSE(matches(&Criteria::state, "CLOSE"));
+    EXPECT_FALSE(matches(&Criteria::remoteAddressContains, "127.0.0.1"));
+    EXPECT_TRUE(matches(&Criteria::remoteAddressContains, "10.0.0")); // not only from the start
+}
+
 TEST(FilterHelpersTest, NetworkFilterEmptyConnectionsFails) {
     ProcessFilter::NetworkFilterCriteria crit;
     crit.state = "LISTEN";

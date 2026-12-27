@@ -57,7 +57,7 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesMissingFile) {
     mockProc.createDirectoryAt("net");
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(statsResult.has_value());
-    EXPECT_EQ(statsResult.error().value(), static_cast<int>(utils::UtilsError::fileNotFound));
+    EXPECT_EQ(statsResult.error(), utils::UtilsError::fileNotFound);
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, ReportsPermissionDeniedForLockedFile) {
@@ -86,7 +86,7 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(statsResult.has_value());
     // Expect analyzerParsingError because it's empty
-    EXPECT_EQ(statsResult.error().value(), static_cast<int>(utils::UtilsError::analyzerParsingError)); 
+    EXPECT_EQ(statsResult.error(), utils::UtilsError::analyzerParsingError); 
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, ParsesWideCountersGeneratedByMockProc) {

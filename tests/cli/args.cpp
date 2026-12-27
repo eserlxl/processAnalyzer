@@ -482,19 +482,14 @@ TEST_F(PidOptionTest, RejectsPidOptionAfterPositionalPid) {
     EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
 }
 
-TEST_F(PidOptionTest, RejectsPidOptionForSignal) {
-    auto argv = makeArgv({"processAnalyzer", "signal", "1234", "0", "--pid", "5678"});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
-}
-
-TEST_F(PidOptionTest, RejectsPidOptionForRenice) {
-    auto argv = makeArgv({"processAnalyzer", "renice", "1234", "5", "--pid", "5678"});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
-}
-
-TEST_F(PidOptionTest, RejectsShortPidOptionForAffinity) {
-    auto argv = makeArgv({"processAnalyzer", "affinity", "1234", "0", "-p", "5678"});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+TEST_F(PidOptionTest, RejectsPidOptionForControlCommands) {
+    for (const char* command : {"signal", "renice", "affinity"}) {
+        for (const char* option : {"--pid", "-p"}) {
+            SCOPED_TRACE(std::string(command) + " " + option);
+            auto argv = makeArgv({"processAnalyzer", command, "1234", "0", option, "5678"});
+            EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+        }
+    }
 }
 
 TEST_F(PidOptionTest, RejectsPidOptionForSystem) {
@@ -705,8 +700,17 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "www-data", "--output", "json"},
     });
 
+    testing::internal::CaptureStdout();
+    printUsage();
+    const std::string help = testing::internal::GetCapturedStdout();
+
     for (const auto& args : examples) {
         expectParse(args);
+        for (const auto& arg : args) {
+            if (arg.starts_with("--")) {
+                EXPECT_TRUE(help.contains(arg + ' ')) << arg;
+            }
+        }
     }
 }
 
@@ -1492,8 +1496,8 @@ TEST_F(ArgsTestFixture, PrintUsageMentionsSignalCommand) {
 }
 
 TEST_F(ArgsTestFixture, ParseReniceCommandWithPositiveNice) {
-    constexpr int kNice = 10;
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice", "1234", "10"});
+    constexpr int kNice = 19;
+    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice", "1234", "19"});
     std::optional<ParsedArguments> parsedArgs =
         parseCommandLine(static_cast<int>(argv.size()), argv);
 
@@ -1623,6 +1627,9 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
     for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--remote-addr", "--remote-port"}) {
         expectRejection({"list", option}, {option + " requires a"});
     }
+    for (const std::string columns : {"", "pid,", "pid,,name"}) { // from an empty variable in a script
+        expectRejection({"list", "--columns=" + columns}, {"Invalid column ''"});
+    }
     expectRejection({"show"}, {"'show' command requires a PID"});
 }
 
@@ -1644,7 +1651,7 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
              {.command = "signal", .missing = "'signal' command requires a signal name or number", .invalid = "Invalid signal",
               .values = {"NOPE", "999", "-1"},},
              {.command = "renice", .missing = "'renice' command requires a nice value (-20..19)", .invalid = "Invalid nice value",
-              .values = {"20", "-21", "lots", "+-5"},},
+              .values = {"20", "-21", "lots", "+-5", "+"},},
              {.command = "affinity", .missing = "'affinity' command requires a CPU list (e.g. 0,2-3)", .invalid = "Invalid CPU list",
               .values = {"3-1", "0,x", "0-", "x-1"},},
          })) {

@@ -184,7 +184,7 @@ TEST_F(FileResultTest, ReadThroughRegularFileReturnsFileNotFound) {
 
 TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
     constexpr size_t payloadSize = 20000;
-    constexpr size_t byteModulus = 251; // no power of two, so that each block has another text
+    constexpr size_t byteModulus = 257; // All bytes occur, and each block has another text.
     std::string payload;
     payload.reserve(payloadSize);
     for (size_t i = 0; i < payloadSize; ++i) {

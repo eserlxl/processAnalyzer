@@ -152,18 +152,20 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
-    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->createFileAt("stat", "cpu 0 0 0 0\ncpu0 0 0 0 0\ncpu1 0 0 0 0\ncpu2 0 0 0 0\ncpu3 0 0 0 0\n");
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
-    mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = hoursOfTicks});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
     auto args = parseCommand({"processAnalyzer", "top", "--count", "1"});
     ASSERT_TRUE(args);
-    for (const auto* expected : {
-             "=== Top processes by CPU (500 ms sample) ===\nPID         CPU%  NAME\n200        100.0  busy\n",
-             "[{\"pid\": 200, \"cpu_percent\": 100, \"name\": \"busy\"}]\n",
+    for (const auto& [ticks, expected] : {
+             std::pair{hoursOfTicks, R"(=== Top processes by CPU \(500 ms sample\) ===\nPID         CPU%  NAME\n200        100\.0  busy\n)"},
+             // One tick is less than 1% of four CPUs, but more than none.
+             {1UL, R"(\[\{"pid": 200, "cpu_percent": 0\.[0-9]+, "name": "busy"\}\]\n)"},
          }) {
+        mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = ticks});
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
-        EXPECT_EQ(commandOutput(mockRootPath, *args), expected);
+        const auto output = commandOutput(mockRootPath, *args);
+        EXPECT_TRUE(std::regex_match(output, std::regex(expected))) << output;
         args->outputFormat = "json";
     }
 }
@@ -301,6 +303,7 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
     ParsedArguments args;
     args.command = "top";
     args.topByIo = true;
+    args.topCount = 1;
     args.name = "worker";
     args.outputFormat = "json";
     std::ostringstream out;

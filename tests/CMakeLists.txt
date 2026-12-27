@@ -35,7 +35,7 @@ endfunction()
 add_program_test(HelpSucceeds --help 0 "^Usage: processAnalyzer")
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(UnknownCommandFails unknown-command 1 "^$" "Error: Unknown command 'unknown-command'.\n")
-add_program_test(FailedCommandFails "pid;2147483647" 1 "^$")
+add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: Analyzer: Process not found\n")
 
 # Another project exports both libraries but uses only the core.
 add_test(NAME Program.EmbedsInAnotherProject

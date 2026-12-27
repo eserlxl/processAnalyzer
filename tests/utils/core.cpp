@@ -9,26 +9,8 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
-#include <vector>
 
 namespace fs = std::filesystem;
-
-// Helper for tests
-utils::Result<std::vector<std::string>> readLines(const fs::path& path) {
-    auto contentResult = utils::readTextFile(path);
-    if (!contentResult.has_value()) {
-        return std::unexpected(contentResult.error());
-    }
-    const std::string& content = contentResult.value();
-    if (content.empty()) {
-        return std::vector<std::string>{};
-    }
-    auto lines = utils::split(content, '\n', false);
-    if (!lines.empty() && lines.back().empty()) {
-        lines.pop_back();
-    }
-    return lines;
-}
 
 class UtilsTest : public TempDirTest {
 protected:
@@ -119,23 +101,6 @@ TEST_F(UtilsTest, AppendToNonExistentFile) {
     auto readResult = utils::readTextFile(filePath);
     ASSERT_TRUE(readResult.has_value());
     EXPECT_EQ(readResult.value(), content);
-}
-
-TEST_F(UtilsTest, ReadLines) {
-    std::string content = "line 1\nline 2\nline 3\n";
-    auto filePath = createTestFile("lines.txt", content);
-
-    auto result = readLines(filePath);
-    ASSERT_TRUE(result.has_value());
-    std::vector<std::string> expected = {"line 1", "line 2", "line 3"};
-    EXPECT_EQ(result.value(), expected);
-}
-
-TEST_F(UtilsTest, ReadLinesEmptyFile) {
-    auto filePath = createTestFile("lines_empty.txt", "");
-    auto result = readLines(filePath);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result.value().empty());
 }
 
 // --- Directory Operations Tests ---

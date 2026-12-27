@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr size_t crossFsPayloadSize = 16384;
-constexpr size_t crossFsByteModulus = 251; // no power of two, so that each block has another text
+constexpr size_t crossFsByteModulus = 257; // All bytes occur, and each block has another text.
 constexpr mode_t customFileMode = 0750;
 constexpr mode_t modeMask = 07777;
 constexpr mode_t expectedTempFileMode = 0600;

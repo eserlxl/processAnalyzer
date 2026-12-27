@@ -13,6 +13,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <regex>
 #include <stdexcept>
 #include <string>
@@ -314,6 +315,12 @@ TEST_F(QueryProcessesTest, PredicateVisitsPidsInAscendingOrderBeforeSorting) {
         ASSERT_FALSE(visited.empty());
         EXPECT_EQ(info.pid, visited.back());
     }
+    EXPECT_EQ(visited, (std::vector<pid_t>{kPidAlphaA, kPidBravo, kPidAlphaB, kPidCharlie}));
+
+    visited.clear();
+    const auto descending = analyzer.streamQueryProcesses(filter, ProcessSortField::pid, SortOrder::desc)
+                          | std::ranges::to<std::vector>();
+    EXPECT_EQ(pids(descending), (std::vector<pid_t>{kPidCharlie, kPidAlphaB, kPidBravo, kPidAlphaA}));
     EXPECT_EQ(visited, (std::vector<pid_t>{kPidAlphaA, kPidBravo, kPidAlphaB, kPidCharlie}));
 }
 
@@ -732,14 +739,15 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         const char* cwd;
     };
     constexpr unsigned long kb = 1024;
+    constexpr unsigned long long big = 0x1'0000'0000; // needs more than 32 bits
     // Each field has its own order, including numeric UIDs and their text usernames.
     const auto rows = std::to_array<Row>({
         {
             .stat = {
                 .pid = 1, .comm = "c", .state = 'R', .ppid = 2, .utime = 3, .stime = 4,
-                .priority = 4, .num_threads = 3, .starttime = 2, .vsize = 3 * kb, .rss = 4,
+                .priority = 20, .num_threads = 3, .starttime = 2, .vsize = 3 * kb, .rss = 4,
             },
-            .io = {.readBytes = 4, .writeBytes = 2}, .uids = "20\t3\t100\t4",
+            .io = {.readBytes = big, .writeBytes = 2}, .uids = "20\t3\t100\t4",
             .exe = "/bin/b", .cmdline = "cmd-c", .cwd = "/work/a",
         },
         {
@@ -755,7 +763,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .pid = 3, .comm = "a", .state = 'S', .ppid = 1, .utime = 2, .stime = 1,
                 .priority = 3, .num_threads = 1, .starttime = 3, .vsize = 4 * kb, .rss = 3,
             },
-            .io = {.readBytes = 2, .writeBytes = 4}, .uids = "100\t4\t20\t3",
+            .io = {.readBytes = 2, .writeBytes = big}, .uids = "100\t4\t20\t3",
             .exe = "/bin/d", .cmdline = "cmd-b", .cwd = "/work/c",
         },
         {

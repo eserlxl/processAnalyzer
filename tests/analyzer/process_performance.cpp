@@ -343,7 +343,7 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     ++stat.stime;
     mockProc->createProcFile(samplePid, "stat.next", stat.toString());
     constexpr unsigned long bytes = 10000;
-    constexpr unsigned long firstBytes = 0xFFFF'F000; // The second count needs more than 32 bits.
+    constexpr unsigned long long firstBytes = 0xFFFF'F000; // The second count needs more than 32 bits.
     mockProc->createIo(samplePid, {.readBytes = firstBytes, .writeBytes = firstBytes});
 
     const auto dir = mockRootPath / std::to_string(samplePid);
@@ -427,6 +427,12 @@ TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
     ASSERT_EQ(all->size(), 1U);
     EXPECT_EQ(all->front().pid, samplePid);
     EXPECT_EQ(all->front().cpuPercentage, 100.0);
+    const auto disk = sample([&] {
+        return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo);
+    });
+    ASSERT_TRUE(disk);
+    ASSERT_EQ(disk->size(), 1U);
+    EXPECT_EQ(disk->front().cpuPercentage, 0.0); // This mode does not count the CPUs.
 }
 
 TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {
@@ -453,6 +459,12 @@ TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {
         EXPECT_GT(usage.readBytesPerSec, 0);
         EXPECT_GT(usage.writeBytesPerSec, usage.readBytesPerSec);
     }
+
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    const auto cpu = analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);
+    ASSERT_TRUE(cpu);
+    ASSERT_EQ(cpu->size(), 1U);
+    EXPECT_FALSE(cpu->front().ioAvailable); // This mode does not read the counters.
 }
 
 TEST_F(UsageSamplingTest, IoReadableOnlyOnSecondReadIsUnavailable) {

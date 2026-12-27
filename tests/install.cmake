@@ -10,16 +10,17 @@ set(ENV{DESTDIR} "${stage}")
 
 # A real install has left the list of its files in the build folder, perhaps as root.
 set(manifest "${build}/install_manifest.txt")
-file(RENAME "${manifest}" "${manifest}.before-test" RESULT ignored)
+file(RENAME "${manifest}" "${manifest}.before-test" NO_REPLACE RESULT ignored) # keeps the one of an interrupted test
 execute_process(COMMAND "${CMAKE_COMMAND}" --install "${build}" --prefix / --config "${config}"
     RESULT_VARIABLE status)
 file(REMOVE "${manifest}")
 file(RENAME "${manifest}.before-test" "${manifest}" RESULT ignored)
 
 file(GLOB_RECURSE files "${stage}/*")
+find_program(program processAnalyzer PATHS "${stage}/${bindir}" NO_DEFAULT_PATH) # finds only what can be executed
 file(REMOVE_RECURSE "${stage}")
 set(expected "${stage}/${bindir}/processAnalyzer")
 cmake_path(NORMAL_PATH expected)
-if(NOT status STREQUAL "0" OR NOT files STREQUAL expected)
-    message(FATAL_ERROR "Install returned '${status}' with files '${files}', expected '${expected}'.")
+if(NOT status STREQUAL "0" OR NOT files STREQUAL expected OR NOT program)
+    message(FATAL_ERROR "Install returned '${status}' with files '${files}' and program '${program}', expected '${expected}'.")
 endif()

@@ -611,7 +611,8 @@ TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
 TEST_F(ProcessRecordTest, ElapsedTimeForProcessStartedDaysAgo) {
     using std::chrono::days;
     using std::chrono::system_clock;
-    const auto bootTime = system_clock::to_time_t(system_clock::now() - days{3});
+    // Half an hour more than whole days, so that a corrected clock changes nothing.
+    const auto bootTime = system_clock::to_time_t(system_clock::now() - days{3} - std::chrono::minutes{30});
     mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + '\n');
     const auto dayAfterBoot = std::chrono::seconds(days{1}).count() * ProcessAnalyzer::getSystemClockTicksPerSecond().value();
     mockProc->buildProcess(pid)
