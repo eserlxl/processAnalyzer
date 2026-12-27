@@ -579,13 +579,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const auto runTopOnce = [&](bool firstFrame) {
         const StreamFormatGuard formatGuard(std::cout);
         if (args.topByMem) {
-            auto query = analyzer.queryProcesses(filter);
+            const auto query = analyzer.queryProcesses(filter, ProcessSortField::rss, SortOrder::desc);
             if (!query) {
                 std::cerr << "Error reading process snapshot: " << query.error().message() << "\n";
                 return 1;
             }
-            auto& procs = *query;
-            std::ranges::stable_sort(procs, std::ranges::greater{}, &ProcessInfo::residentMemory);
+            const auto& procs = *query;
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
                 std::ostringstream out;
@@ -649,15 +648,16 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::ranges::stable_sort(*usages, std::ranges::greater{}, &ProcessUsage::cpuPercentage);
         }
 
-        const auto nameOf = [&](const ProcessUsage& usage) -> std::optional<std::string> {
+        const auto nameOf = [&](const ProcessUsage& usage) -> utils::Result<std::string> {
+            const auto notFound = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
             if (topFiltering && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
-                return std::nullopt;
+                return notFound;
             }
-            if (const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)) {
-                auto info = directory->readStat();
-                if (info && info->startTimeTicks == usage.startTimeTicks) return std::move(info->name);
-            }
-            return std::nullopt;
+            auto info = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)
+                .and_then([](const auto& directory) { return directory.readStat(); });
+            if (!info) return std::unexpected(info.error());
+            if (info->startTimeTicks != usage.startTimeTicks) return notFound;
+            return std::move(info->name);
         };
 
         std::ostringstream out;
@@ -679,7 +679,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         for (const auto& u : *usages) {
             if (shown == topCount) break;
             const auto name = nameOf(u);
-            if (!name) continue;
+            if (!name) {
+                if (Internal::isResourceExhaustion(name.error())) return samplingError(name.error());
+                continue;
+            }
             const auto rateText = [&](long long rate) {
                 return u.ioAvailable ? std::to_string(rate) : unknownRate;
             };

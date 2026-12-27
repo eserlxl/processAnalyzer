@@ -31,6 +31,7 @@
 #include <string_view>
 #include <sys/inotify.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <thread>
@@ -115,7 +116,7 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
 }
 
 // The first reads of the file get another text. None of them can finish before the file for the next one is in place.
-std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1) {
+std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1, void (*onLastRead)() = nullptr) {
     const auto withLeft = [file](int left) { return file.string() + "." + std::to_string(left); };
     fs::rename(file, withLeft(0));
     for (int left = 1; left <= reads; ++left) {
@@ -126,6 +127,7 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
         for (int left = reads - 1; left >= 0; --left) {
             std::ofstream fifo(file);
             fs::rename(withLeft(left), file);
+            if (left == 0 && onLastRead != nullptr) onLastRead();
             fifo << text;
         }
     });
@@ -229,10 +231,12 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
     if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
     for (int pid = 1; pid <= limit + 1; ++pid) {
-        mockProc->buildProcess(pid).withName("worker").create();
-        const auto status = mockRootPath / std::to_string(pid) / "status";
-        ASSERT_GE(::inotify_add_watch(events.get(), status.c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+        mockProc->buildProcess(pid).withName("worker").withIoStats({}).create();
     }
+    const auto hidden = mockRootPath / std::to_string(limit + 1);
+    ASSERT_GE(::inotify_add_watch(events.get(), (hidden / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+    const int ioWatch = ::inotify_add_watch(events.get(), (hidden / "io").c_str(), IN_OPEN);
+    ASSERT_GE(ioWatch, 0);
     ProcessAnalyzer analyzer(mockRootPath);
     ParsedArguments args;
     args.command = "top";
@@ -242,15 +246,39 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_EQ(std::ranges::count(out.str(), '\n'), limit + 2);
 
-    int opens = 0;
+    int statOpens = 0;
+    int ioOpens = 0;
     while (true) {
         inotify_event event{};
         const auto size = ::read(events.get(), &event, sizeof(event));
         if (size < 0 && errno == EAGAIN) break;
         ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
-        if ((event.mask & IN_OPEN) != 0U) ++opens;
+        if ((event.mask & IN_OPEN) == 0U) continue;
+        if (event.wd == ioWatch) ++ioOpens;
+        else ++statOpens;
     }
-    EXPECT_LE(opens, limit);
+    EXPECT_EQ(statOpens, 2);
+    EXPECT_EQ(ioOpens, 0);
+}
+
+TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    const MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker"};
+    mockProc->createStat(workerPid, stat);
+    ProcessAnalyzer analyzer(mockRootPath);
+    const auto args = parseCommand({"processAnalyzer", "top", "--output", "json"});
+    ASSERT_TRUE(args);
+    EXPECT_EXIT({
+        // The second sample already has its descriptor. The name lookup needs the next one.
+        const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", stat.toString(), 2, [] {
+            const rlimit none{};
+            if (::setrlimit(RLIMIT_NOFILE, &none) != 0) ::_exit(2);
+        });
+        std::ostringstream out;
+        const ScopedCoutBuf redirect(out.rdbuf());
+        const int result = runCommand(*args, analyzer);
+        ::_exit(out.view().empty() ? result : 2);
+    }, testing::ExitedWithCode(1), std::format("Error sampling process CPU usage: {}", std::strerror(EMFILE)));
 }
 
 TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
