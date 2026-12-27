@@ -340,9 +340,7 @@ TEST_F(ArgsTestFixture, ParseSystemWatchDefaultsInterval) {
     std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
 
     ASSERT_TRUE(parsedArgs.has_value());
-    ASSERT_TRUE(parsedArgs.value().watchIntervalSeconds.has_value());
-    EXPECT_EQ(parsedArgs.value().watchIntervalSeconds.value(),
-              ParsedArguments::kDefaultWatchIntervalSeconds);
+    EXPECT_EQ(parsedArgs.value().watchIntervalSeconds, 2);
 }
 
 TEST_F(ArgsTestFixture, ParseWatchRejectedOutsideSystem) {
@@ -1095,10 +1093,14 @@ TEST_F(ArgsTestFixture, MaxPriorityFilterIsSet) {
 }
 
 TEST_F(ArgsTestFixture, EnvFlagIsSet) {
-    auto argv = makeArgv({"processAnalyzer", "show", "--pid", "1", "--env"});
-    auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
-    ASSERT_TRUE(parsed.has_value());
-    EXPECT_TRUE(parsed->showEnv);
+    for (const std::string option : {"--env", "--environment"}) {
+        SCOPED_TRACE(option);
+        auto argv = makeArgv({"processAnalyzer", "show", "--pid", "1", option});
+        auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_TRUE(parsed->showEnv);
+        EXPECT_FALSE(parsed->showMemoryMaps);
+    }
 }
 
 TEST_F(ArgsTestFixture, MapsFlagIsSet) {
@@ -1605,7 +1607,6 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
     for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--remote-addr", "--remote-port"}) {
         expectRejection({"list", option}, {option + " requires a"});
     }
-    expectRejection({"list", "--remote-port", "65536"}, {"--remote-port requires a port in 1-65535"});
     expectRejection({"show"}, {"'show' command requires a PID"});
 }
 
@@ -1771,8 +1772,17 @@ TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
 }
 
 TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
-    for (const auto* port : {"65536", "-1", "abc"}) {
+    for (const auto* port : {"0", "65536", "-1", "abc"}) {
         expectRejection({"list", "--network", port}, {"Invalid port", port, "--network", "1-65535"});
+        expectRejection({"list", "--remote-port", port}, {"--remote-port requires a port in 1-65535"});
+    }
+    constexpr uint16_t highestPort = 65535;
+    for (const uint16_t port : {uint16_t{1}, highestPort}) {
+        const auto text = std::to_string(port);
+        const auto ports = parse({"list", "--network", text, "--remote-port", text});
+        ASSERT_TRUE(ports);
+        EXPECT_EQ(ports->networkPortFilter, port);
+        EXPECT_EQ(ports->networkRemotePort, port);
     }
     constexpr std::string_view intervalRange = "Use a positive integer up to 2147483647.";
     for (const auto* value : {"0", "2147483648"}) {
@@ -1794,7 +1804,7 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
 TEST_F(NetworkOptionTest, LeavesOptionsAndWordsAfterOptionalNumbers) {
     const auto parsed = parse({"top", "--watch", "--state=Z"});
     ASSERT_TRUE(parsed);
-    EXPECT_EQ(parsed->watchIntervalSeconds, ParsedArguments::kDefaultWatchIntervalSeconds);
+    EXPECT_EQ(parsed->watchIntervalSeconds, 2);
     EXPECT_EQ(parsed->stateFilter, 'Z');
     expectRejection({"pid", "42", "--perf", "fast"}, {"Unexpected argument 'fast'"});
 }

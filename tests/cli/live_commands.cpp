@@ -118,36 +118,61 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
     });
 }
 
-TEST_F(UsageSamplingTest, PerfShowsReadsAndWrites) {
+constexpr unsigned long hoursOfTicks = 1'000'000; // more than any sample can last, so a share ends at 100%
+
+TEST_F(UsageSamplingTest, PerfShowsUsage) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr unsigned long written = 1'000'000;
-    mockProc->buildProcess(workerPid).withName("worker").withIoStats({.writeBytes = written}).create();
+    const auto busy = MockProc::ProcStatData{.pid = workerPid, .comm = "worker", .utime = hoursOfTicks};
+    mockProc->buildProcess(workerPid).withStat(busy).withIoStats({.writeBytes = written}).create();
     const auto args = parseCommand({"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--perf", "20"});
     ASSERT_TRUE(args.has_value());
     // The process record takes the first read.
-    const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "io", MockProc::ProcIoStats{}.toString(), 2);
+    const auto dir = mockRootPath / std::to_string(workerPid);
+    const auto io = serveFirstReads(dir / "io", MockProc::ProcIoStats{}.toString(), 2);
+    const auto stat = serveFirstReads(dir / "stat", MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString(), 2);
     const auto output = commandOutput(mockRootPath, *args);
     EXPECT_TRUE(std::regex_search(output, std::regex(
-        "\nPerformance \\(20 ms sample\\):\n  CPU:         0\\.0%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
+        "\nPerformance \\(20 ms sample\\):\n  CPU:         100\\.0%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
-    const auto args = parseCommand({"processAnalyzer", "top", "--count", "1", "--output", "json"});
-    ASSERT_TRUE(args);
     mockProc->createSystemStat(MockProc::SystemStatData{});
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
-    MockProc::ProcStatData worker{.pid = workerPid, .comm = "busy"};
-    const auto first = worker.toString();
-    constexpr unsigned long busyTicks = 100;
-    worker.utime = busyTicks;
-    mockProc->createStat(workerPid, worker);
-    const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
+    mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = hoursOfTicks});
+    const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
+    auto args = parseCommand({"processAnalyzer", "top", "--count", "1"});
+    ASSERT_TRUE(args);
+    for (const auto* expected : {
+             "=== Top processes by CPU (500 ms sample) ===\nPID          CPU%  NAME\n200         100.0  busy\n",
+             "[{\"pid\": 200, \"cpu_percent\": 100, \"name\": \"busy\"}]\n",
+         }) {
+        const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
+        EXPECT_EQ(commandOutput(mockRootPath, *args), expected);
+        args->outputFormat = "json";
+    }
+}
 
-    const auto output = commandOutput(mockRootPath, *args);
-    constexpr std::string_view prefix = R"([{"pid": 200, "cpu_percent": )";
-    ASSERT_TRUE(output.starts_with(prefix)) << output;
-    EXPECT_GT(std::stod(output.substr(prefix.size())), 0.0);
-    EXPECT_EQ(std::ranges::count(output, '{'), 1) << output;
+TEST_F(UsageSamplingTest, TopShowsFifteenEqualValuesInPidOrder) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr int processes = 40;
+    for (int pid = 1; pid <= processes; ++pid) {
+        mockProc->buildProcess(pid).withStatusField("VmRSS", "400 kB").withIoStats({}).create();
+    }
+    const std::vector expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    const std::regex row("\n([0-9]+) ");
+    auto args = parseCommand({"processAnalyzer", "top"});
+    ASSERT_TRUE(args);
+    for (const auto& [byMemory, byIo] : {std::pair{false, false}, {false, true}, {true, false}}) {
+        args->topByMem = byMemory;
+        args->topByIo = byIo;
+        const auto output = commandOutput(mockRootPath, *args);
+        std::vector<int> pids;
+        for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
+            pids.push_back(std::stoi((*match)[1]));
+        }
+        EXPECT_EQ(pids, expected) << output;
+    }
 }
 
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {

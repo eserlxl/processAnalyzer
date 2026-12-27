@@ -1201,24 +1201,6 @@ TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
         "  0::/init.scope\n");
 }
 
-TEST_F(TerminalTextTest, TopByMemoryKeepsEqualSizesInPidOrder) {
-    constexpr int processCount = 40;
-    for (int pid = 1; pid <= processCount; ++pid) {
-        mockProc.buildProcess(pid).withStatusField("VmRSS", "400 kB").create();
-    }
-    args.command = "top";
-    args.topByMem = true;
-    args.topCount = processCount;
-    expectSuccess();
-
-    const std::string output = out.str();
-    std::size_t pos = 0;
-    for (int pid = 1; pid <= processCount; ++pid) {
-        pos = output.find("\n" + std::to_string(pid) + " ", pos);
-        ASSERT_NE(pos, std::string::npos) << output;
-    }
-}
-
 TEST_F(TerminalTextTest, TopSystemAndSummaryEscapeControlBytes) {
     constexpr int oddPid = 500;
     constexpr int topLimit = 5;

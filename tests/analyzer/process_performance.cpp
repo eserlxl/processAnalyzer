@@ -285,16 +285,20 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
 TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr int endedPid = samplePid - 1;
+    constexpr int otherPid = samplePid - 2;
     mockProc->buildProcess(samplePid).create();
-    const auto usages = analyzer.getProcessUsage({samplePid - 1, samplePid}, sampleWait);
+    mockProc->buildProcess(otherPid).create();
+    const auto usages = analyzer.getProcessUsage({samplePid, endedPid, otherPid}, sampleWait);
     ASSERT_TRUE(usages);
-    ASSERT_EQ(usages->size(), 1U);
+    ASSERT_EQ(usages->size(), 2U);
     EXPECT_EQ(usages->front().pid, samplePid);
+    EXPECT_EQ(usages->back().pid, otherPid);
 
     // Without any process there is nothing to wait for.
     constexpr std::chrono::seconds longWait{2};
     const auto start = std::chrono::steady_clock::now();
-    const auto none = analyzer.getProcessUsage({samplePid - 1}, longWait);
+    const auto none = analyzer.getProcessUsage({endedPid}, longWait);
     EXPECT_TRUE(none && none->empty());
     EXPECT_LT(std::chrono::steady_clock::now() - start, longWait);
 }
@@ -387,16 +391,23 @@ TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
 TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->createSystemStat(MockProc::SystemStatData{});
-    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker"};
-    mockProc->createStat(samplePid, stat);
-    constexpr unsigned long hoursOfTicks = 1'000'000;
-    stat.utime = hoursOfTicks;
-    mockProc->createProcFile(samplePid, "next", stat.toString());
     const auto dir = mockRootPath / std::to_string(samplePid);
-    const auto usage = sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); },
-                                        [&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
+    const auto sample = [&](auto read) {
+        MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker"};
+        mockProc->createStat(samplePid, stat);
+        constexpr unsigned long hoursOfTicks = 1'000'000;
+        stat.utime = hoursOfTicks;
+        mockProc->createProcFile(samplePid, "next", stat.toString());
+        return sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); }, read);
+    };
+    const auto usage = sample([&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
     ASSERT_TRUE(usage);
     EXPECT_EQ(usage->cpuPercentage, 100.0);
+    const auto all = sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); });
+    ASSERT_TRUE(all);
+    ASSERT_EQ(all->size(), 1U);
+    EXPECT_EQ(all->front().pid, samplePid);
+    EXPECT_EQ(all->front().cpuPercentage, 100.0);
 }
 
 TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {

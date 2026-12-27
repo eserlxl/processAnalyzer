@@ -77,7 +77,7 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsTotal) {
 TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
     mockProc->createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
-        "intr 1000000 500 200 300\n"
+        "intr 1000000 500 0 300\n"
         "ctxt 54321\n"
         "processes 678\n");
 
@@ -86,7 +86,7 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
     const SystemActivityStats& stats = result.value();
     ASSERT_EQ(stats.interruptsByNumber.size(), 3ULL);
     EXPECT_EQ(stats.interruptsByNumber.at(0), 500ULL);
-    EXPECT_EQ(stats.interruptsByNumber.at(1), 200ULL);
+    EXPECT_EQ(stats.interruptsByNumber.at(1), 0ULL);
     EXPECT_EQ(stats.interruptsByNumber.at(2), 300ULL);
 }
 
@@ -378,8 +378,8 @@ TEST_F(SystemRatesTest, NetworkRatesZeroRestartedCountersAndOmitUnmatchedInterfa
 
 TEST_F(SystemRatesTest, DiskIoRatesZeroRestartedCountersAndOmitUnmatchedDevices) {
     const std::string sample1 =
-        "   8   0 sda 10000 0 500000 100 8000 0 400000 100 0 100 200 0 0 0 0 0 0\n"
-        "   8  16 sdb 100 0 200 10 100 0 200 10 0 10 20 0 0 0 0 0 0\n";
+        "   8  16 sdb 100 0 200 10 100 0 200 10 0 10 20 0 0 0 0 0 0\n"
+        "   8   0 sda 10000 0 500000 100 8000 0 400000 100 0 100 200 0 0 0 0 0 0\n";
     const std::string sample2 =
         "   8   0 sda 10 0 50 1 8 0 40 1 0 1 2 0 0 0 0 0 0\n"
         "   8  32 sdc 500 0 1000 10 500 0 1000 10 0 10 20 0 0 0 0 0 0\n";

@@ -6,6 +6,7 @@
 
 #include "gtest/gtest.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -106,7 +107,7 @@ public:
         std::string perms;        // e.g., "r-xp"
         unsigned long offset = 0;
         std::string dev = "00:00";
-        unsigned long inode = 0;
+        uint64_t inode = 0;
         fs::path pathname;
         [[nodiscard]] std::string toString() const;
     };
