@@ -63,7 +63,6 @@ add_library(processAnalyzerCliLib STATIC
     src/cli/output.cpp
     src/cli/summary.cpp
 )
-target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # Before glibc 2.34, threads are in a library of their own.
 find_package(Threads REQUIRED)
 target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib PRIVATE ${CMAKE_THREAD_LIBS_INIT})
@@ -73,6 +72,12 @@ if(NOT PROJECT_IS_TOP_LEVEL)
     return()
 endif()
 
+add_executable(processAnalyzer src/main.cpp)
+# Since CMake 3.24. A user can switch it off with --compile-no-warning-as-error.
+set_target_properties(processAnalyzerLib processAnalyzerCliLib processAnalyzer PROPERTIES COMPILE_WARNING_AS_ERROR ON)
+target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
+target_compile_options(processAnalyzer PRIVATE ${WARNING_OPTIONS})
+
 # Code Coverage
 option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
 if(ENABLE_COVERAGE)
@@ -81,7 +86,7 @@ if(ENABLE_COVERAGE)
         target_compile_options(processAnalyzerLib PRIVATE --coverage)
         target_link_options(processAnalyzerLib PUBLIC --coverage)
         target_compile_options(processAnalyzerCliLib PRIVATE --coverage)
-        target_link_options(processAnalyzerCliLib PUBLIC --coverage)
+        target_compile_options(processAnalyzer PRIVATE --coverage)
 
         find_program(GCOVR_COMMAND gcovr)
         if(GCOVR_COMMAND)
@@ -105,7 +110,7 @@ if(ENABLE_COVERAGE)
             endif()
             add_custom_target(coverage
                 COMMAND ${GCOVR_COMMAND} ${GCOVR_READER} --root "${CMAKE_SOURCE_DIR}" -e ".*tests/.*"
-                        --html --html-details -o coverage.html
+                        --html --html-details -o coverage.html "${CMAKE_BINARY_DIR}/CMakeFiles"
                 WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
                 COMMENT "Generating code coverage report..."
                 VERBATIM
@@ -117,13 +122,6 @@ if(ENABLE_COVERAGE)
         message(WARNING "Code coverage is not supported for this compiler.")
     endif()
 endif()
-
-add_executable(processAnalyzer src/main.cpp)
-# Since CMake 3.24. A user can switch it off with --compile-no-warning-as-error.
-set_target_properties(processAnalyzerLib processAnalyzerCliLib processAnalyzer PROPERTIES COMPILE_WARNING_AS_ERROR ON)
-target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
-target_compile_options(processAnalyzer PRIVATE ${WARNING_OPTIONS})
 
 include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

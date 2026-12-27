@@ -14,14 +14,9 @@
   ],
   "buildPresets": [
     {
-      "name": "nproc",
-      "hidden": true,
-      "jobs": 4
-    },
-    {
       "name": "default",
-      "inherits": "nproc",
-      "configurePreset": "default"
+      "configurePreset": "default",
+      "jobs": 4
     }
   ],
   "testPresets": [
@@ -30,7 +25,8 @@
       "configurePreset": "default",
       "displayName": "Default Test",
       "execution": {
-        "jobs": 4
+        "jobs": 4,
+        "noTestsAction": "error"
       }
     }
   ]

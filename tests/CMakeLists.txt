@@ -10,10 +10,7 @@ file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "*.cpp")
 add_executable(ProcessAnalyzerTests ${TEST_SOURCES})
 
 # Link the single test executable
-target_include_directories(ProcessAnalyzerTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/tests
-)
+target_include_directories(ProcessAnalyzerTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_link_libraries(ProcessAnalyzerTests PRIVATE
     processAnalyzerLib processAnalyzerCliLib GTest::gtest_main)
 target_compile_options(ProcessAnalyzerTests PRIVATE ${WARNING_OPTIONS})
@@ -39,10 +36,19 @@ add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(UnknownCommandFails unknown-command 1 "^$")
 add_program_test(FailedCommandFails "pid;2147483647" 1 "^$")
 
-# Another project adds this one as a subdirectory and exports its libraries.
+# Another project exports both libraries but uses only the core.
 add_test(NAME Program.EmbedsInAnotherProject
-    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/consumer" -B "${CMAKE_CURRENT_BINARY_DIR}/consumer"
-        -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
+        --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-target consumer --build-noclean --build-options
         "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
-        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
-set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES TIMEOUT 120)
+        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
+# It compiles the core library again with four jobs, which takes minutes on a small machine.
+set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")
+
+add_test(NAME Program.InstallsOnlyExecutable
+    COMMAND "${CMAKE_COMMAND}" "-Dbuild=${CMAKE_BINARY_DIR}" "-Dbindir=${CMAKE_INSTALL_BINDIR}"
+        "-Dconfig=$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/install.cmake")
+set_tests_properties(Program.InstallsOnlyExecutable PROPERTIES TIMEOUT 120)
