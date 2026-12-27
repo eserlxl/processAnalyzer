@@ -235,6 +235,7 @@ TEST_F(SocketTableTest, DecodesConnectedAndUnconnectedUdpStates) {
     ASSERT_EQ(result->size(), 2U);
     EXPECT_EQ(result->front().state, "ESTABLISHED");
     EXPECT_EQ(result->front().remoteAddress, "192.0.2.1");
+    EXPECT_EQ(result->front().addressFamily, AddressFamily::iPv4);
     EXPECT_EQ(result->back().state, "UNCONN");
     EXPECT_EQ(result->back().remoteAddress, "*");
     EXPECT_EQ(result->back().remotePort, 0U);

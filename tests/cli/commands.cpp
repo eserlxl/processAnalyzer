@@ -395,6 +395,22 @@ TEST_F(CliCommandsTest, ListFiltersByPid) {
     EXPECT_EQ(out.str(), "[\n  {\n    \"pid\": 200,\n    \"name\": \"worker\"\n  }\n]\n");
 }
 
+TEST_F(CliCommandsTest, NoTruncateCmdlineKeepsOnlyTheCommandLineWhole) {
+    constexpr std::size_t length = 60;
+    const std::string arguments(length, 'x');
+    mockProc.buildProcess(workerPid).withName(std::string(length, 'n')).withCmdline({arguments}).create();
+    args.pid = workerPid;
+    args.selectedColumns = {"name", "cmdline"};
+    const std::string shortName = std::string(24, 'n') + "~ ";
+
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with('\n' + shortName + std::string(39, 'x') + "~\n")) << out.str();
+
+    args.noTruncateCmdline = true;
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with('\n' + shortName + arguments + '\n')) << out.str();
+}
+
 auto parseCommand(std::vector<std::string> words) {
     std::vector<char*> argv(words.size());
     std::ranges::transform(words, argv.begin(), [](std::string& word) { return word.data(); });
@@ -1441,37 +1457,24 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
 
 TEST_F(CliCommandsTest, NoScreenCodesInFiles) {
     populateSystemTree();
+    args.watchIntervalSeconds = 0;
     const StdoutFdCapture captureFd;
-
-    args.command = "system";
-    args.watchIntervalSeconds = 0;
-    {
-        StopOnSecondMarkerBuf systemBuf("=== System Information ===\n");
-        const ScopedCoutBuf redirect(&systemBuf);
+    const std::string cpuTitle = "=== Top processes by CPU (500 ms sample) ===\n";
+    const std::string memoryTitle = "=== Top processes by resident memory ===\n";
+    const std::string systemTitle = "=== System Information ===\n";
+    for (const auto& title : {systemTitle, memoryTitle, cpuTitle}) {
+        SCOPED_TRACE(title);
+        args.command = title == systemTitle ? "system" : "top";
+        args.topByMem = title == memoryTitle;
+        err.str("");
+        StopOnSecondMarkerBuf frames(title);
+        const ScopedCoutBuf redirect(&frames);
         EXPECT_EQ(runCommand(args, analyzer), 1);
         EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
-        EXPECT_EQ(systemBuf.str().find('\033'), std::string::npos) << systemBuf.str();
-        EXPECT_TRUE(systemBuf.str().starts_with("=== System Information ===\n")) << systemBuf.str();
-        EXPECT_NE(systemBuf.str().find("\n\n=== System Information ===\n"), std::string::npos)
-            << systemBuf.str();
-    }
-
-    err.str("");
-    err.clear();
-    args.command = "top";
-    args.topByMem = true;
-    args.watchIntervalSeconds = 0;
-    {
-        StopOnSecondMarkerBuf topBuf("=== Top processes by resident memory ===\n");
-        const ScopedCoutBuf redirect(&topBuf);
-        EXPECT_EQ(runCommand(args, analyzer), 1);
-        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
-        EXPECT_EQ(topBuf.str().find('\033'), std::string::npos) << topBuf.str();
-        EXPECT_TRUE(topBuf.str().starts_with("=== Top processes by resident memory ===\n"))
-            << topBuf.str();
-        EXPECT_NE(topBuf.str().find("\n\n=== Top processes by resident memory ===\n"),
-                  std::string::npos)
-            << topBuf.str();
+        EXPECT_FALSE(frames.str().contains('\033')) << frames.str();
+        EXPECT_TRUE(frames.str().starts_with(title)) << frames.str();
+        EXPECT_TRUE(frames.str().ends_with("\n\n" + title)) << frames.str();
+        EXPECT_FALSE(frames.str().ends_with("\n\n\n" + title)) << frames.str();
     }
 }
 

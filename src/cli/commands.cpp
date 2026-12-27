@@ -739,13 +739,13 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return 0;
 }
 
-void printChildren(const std::vector<ProcessInfo>& children, bool noTruncateCmdline) {
+void printChildren(const std::vector<ProcessInfo>& children) {
     if (children.empty()) {
         std::cout << "\nNo children found.\n";
         return;
     }
     std::cout << "\nChildren:\n";
-    printProcessTable(children, getDefaultColumnsForTable(false), noTruncateCmdline);
+    printProcessTable(children, getDefaultColumnsForTable(false), /*noTruncateCmdline=*/false);
 }
 
 void printDescendants(const ProcessInfo& root, std::vector<ProcessInfo> descendants, bool noTruncateCmdline) {
@@ -947,8 +947,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             if (check(result, name)) print(std::move(*result));
         };
         printVerticalProcessDetails(*infoResult);
-        section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children",
-                [&](const auto& children) { printChildren(children, args.noTruncateCmdline); });
+        section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children", printChildren);
         section(args.showDescendants, &ProcessAnalyzer::getAllDescendantProcesses, "descendants",
                 [&](auto descendants) { printDescendants(*infoResult, std::move(descendants), args.noTruncateCmdline); });
         section(args.showOpenFiles, &ProcessAnalyzer::getProcessOpenFileDetails, "open files", printOpenFiles);
