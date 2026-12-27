@@ -373,19 +373,17 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
     try {
         // First the pattern by itself, so that the group cannot complete a broken one like "a)(b".
         regex = std::regex(pattern);
-        // The prefix checks all start positions in one pass, but can make libstdc++
-        // treat the start of a lookahead as the start of the text for ^, \b and \B.
-        // It also goes on after the first match, which is slow with a (?=.* at each position.
+        // The prefix checks all start positions in one pass up to the first match, but can make
+        // libstdc++ treat the start of a lookahead as the start of the text for ^, \b and \B.
         bool omitPrefix = false;
         if (pattern.contains("(?=") || pattern.contains("(?!")) {
             auto caret = pattern.find('^');
             while (caret != std::string::npos && caret != 0 && pattern[caret - 1] == '[') {
                 caret = pattern.find('^', caret + 1);
             }
-            omitPrefix = pattern.starts_with("(?=.*") || caret != std::string::npos ||
-                pattern.contains(R"(\b)") || pattern.contains(R"(\B)");
+            omitPrefix = caret != std::string::npos || pattern.contains(R"(\b)") || pattern.contains(R"(\B)");
         }
-        regex = std::regex(omitPrefix ? pattern : R"(^[\s\S]*(?:)" + pattern + ')',
+        regex = std::regex(omitPrefix ? pattern : R"(^[\s\S]*?(?:)" + pattern + ')',
                            std::regex::ECMAScript | std::regex_constants::__polynomial);
     } catch (const std::regex_error& error) {
         // Only that matcher refuses back-references; they keep the plain pattern.
