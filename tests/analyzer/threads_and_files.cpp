@@ -181,6 +181,18 @@ TEST_F(GetOpenFilesTest, ClassifiesFdTypes) {
     EXPECT_EQ(typeByFd[3], OpenFileType::file);
 }
 
+TEST_F(GetOpenFilesTest, KeepsADescriptorWithAnUnreadableLink) {
+    constexpr int unreadableFd = 4;
+    mockProc->createProcFile(kPid, "fd/" + std::to_string(unreadableFd), "");
+
+    const auto result = analyzer.getProcessOpenFileDetails(kPid);
+    ASSERT_TRUE(result.has_value());
+    const auto it = std::ranges::find(*result, unreadableFd, &OpenFileDescriptorInfo::fd);
+    ASSERT_NE(it, result->end());
+    EXPECT_EQ(it->path, "[unknown]");
+    EXPECT_EQ(it->type, OpenFileType::unknown);
+}
+
 TEST_F(GetOpenFilesTest, AbsentFdDirReturnsError) {
     auto result = analyzer.getProcessOpenFileDetails(kAbsentPid);
     EXPECT_FALSE(result.has_value());

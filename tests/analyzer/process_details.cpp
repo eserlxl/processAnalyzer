@@ -10,6 +10,7 @@
 #include "utils/types.h"             // For UtilsError / make_error_code
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -862,7 +864,19 @@ TEST_F(HierarchyScanTest, UnlistableProcRootReturnsPermissionDenied) {
     EXPECT_EQ(descendants.error(), denied);
 }
 
-TEST(ControlResultTest, KeepsAnUnexpectedSystemError) {
-    errno = ENOMEM;
-    EXPECT_EQ(Internal::controlResult(-1), std::unexpected(std::make_error_code(std::errc::not_enough_memory)));
+TEST(ControlResultTest, MapsErrnoToExpectedResult) {
+    const auto cases = std::to_array<std::pair<int, std::error_code>>({
+        {ESRCH, utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)},
+        {EPERM, utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)},
+        {EACCES, utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)},
+        {EINVAL, utils::make_error_code(utils::UtilsError::invalidArgument)},
+        {ENOMEM, std::make_error_code(std::errc::not_enough_memory)},
+    });
+    for (const auto& [error, expected] : cases) {
+        SCOPED_TRACE(error);
+        errno = error;
+        EXPECT_EQ(Internal::controlResult(-1), std::unexpected(expected));
+    }
+    // A call that succeeds leaves errno as an earlier failure set it.
+    EXPECT_TRUE(Internal::controlResult(0).has_value());
 }
