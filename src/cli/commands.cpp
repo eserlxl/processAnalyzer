@@ -889,9 +889,10 @@ void printResourceLimits(const ResourceLimitInfo& info) {
         std::cout << "\nNo resource limits found.\n";
         return;
     }
-    constexpr int resourceWidth = 28;
-    constexpr int limitWidth = 22;
-    constexpr int separatorWidth = 79;
+    constexpr int resourceWidth = 25;
+    constexpr int limitWidth = 20;
+    constexpr int longestUnitWidth = 9;
+    constexpr int separatorWidth = resourceWidth + (2 * limitWidth) + 3 + longestUnitWidth;
     std::cout << "\nResource Limits:\n";
     std::cout << "  " << std::left << std::setw(resourceWidth) << "Limit"
               << ' ' << std::setw(limitWidth) << "Soft Limit"

@@ -567,6 +567,18 @@ TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {
     EXPECT_EQ(out.find("12345678909"), std::string::npos) << out;
 }
 
+TEST(OutputTest, TableShowsLongElapsedTimesCompletely) {
+    ProcessInfo info = makeProcess();
+    info.startTimeKnown = true;
+    info.elapsedTime = "100d 12h 34m 56s";
+
+    testing::internal::CaptureStdout();
+    printProcessTable({info}, {"pid", "elapsed-time", "name"}, false);
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_TRUE(out.contains("100d 12h 34m 56s bash")) << out;
+}
+
 TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
     constexpr std::size_t longArgLen = 50;
     ProcessInfo info = makeProcess();

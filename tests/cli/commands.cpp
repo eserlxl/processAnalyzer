@@ -644,6 +644,28 @@ TEST_F(CliCommandsTest, ShowPrintsDetailsAndChildren) {
     EXPECT_NE(output.find("worker", children), std::string::npos);
 }
 
+TEST_F(CliCommandsTest, ResourceLimitsFitIn80Columns) {
+    mockProc.createProcFile(parentPid, "limits",
+        "Limit                     Soft Limit           Hard Limit           Units\n"
+        "Max processes             18446744073709551615 18446744073709551615 processes\n");
+    args.command = "show";
+    args.pid = parentPid;
+    args.selectedColumns.clear();
+    args.showLimits = true;
+
+    expectSuccess();
+
+    const std::string output = out.str();
+    const auto section = output.find("Resource Limits:\n");
+    ASSERT_NE(section, std::string::npos) << output;
+    ASSERT_NE(output.find(" processes\n", section), std::string::npos) << output;
+    constexpr std::size_t terminalWidth = 80;
+    std::istringstream lines{output.substr(section)};
+    for (std::string line; std::getline(lines, line);) {
+        EXPECT_LE(line.size(), terminalWidth) << line;
+    }
+}
+
 TEST_F(CliCommandsTest, ShowMissingPidReportsError) {
     args.command = "show";
     args.pid = absentPid;

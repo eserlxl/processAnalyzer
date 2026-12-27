@@ -109,7 +109,7 @@ namespace {
             {.name = "threads",      .width = 8,  .numeric = true},
             {.name = "cmdline",      .width = 40, .numeric = false},
             {.name = "start-time",   .width = 22, .numeric = false},
-            {.name = "elapsed-time", .width = 14, .numeric = false},
+            {.name = "elapsed-time", .width = 16, .numeric = false},
             {.name = "exec-path",    .width = 30, .numeric = false},
             {.name = "nice",         .width = 6,  .numeric = true},
             {.name = "cwd",          .width = 30, .numeric = false},
