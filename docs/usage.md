@@ -265,7 +265,9 @@ connection filters from `--network <port>` through `--net-state`.
 
 Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
 leave out the running `processAnalyzer`, whose own command line contains the
-pattern, but not a `sudo` or shell that started it.
+pattern, but not a `sudo` or shell that started it. To look for two words in any
+order, use `--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can
+take seconds for long command lines.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |

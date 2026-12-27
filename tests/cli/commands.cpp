@@ -27,6 +27,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -511,25 +512,26 @@ TEST_F(RegexFilterTest, RejectsPatternThatOnlyCompilesWithWrapper) {
     EXPECT_EQ(err.str(), "Error: invalid regex for --cmdline-regex 'a)(b'.\n");
 }
 
-TEST_F(RegexFilterTest, LongTextWithoutMatchEnds) {
+TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     constexpr std::size_t textLength = 100'000;
     // A backtracking matcher would need minutes for the first pattern and never end on the second.
     constexpr rlimit cpuSeconds{.rlim_cur = 10, .rlim_max = 10};
     args.pid = workerPid;
     args.singleField = "pid";
 
-    for (const auto& [pattern, fill] : {
-             std::pair{"x.*y", 'x'},
-             std::pair{"(a+)+$", 'a'},
-             std::pair{R"(\S+(?=\.war ))", 'x'},
-             std::pair{R"([^/]+(?=\.war ))", 'x'},
+    for (const auto& [pattern, fill, expected] : {
+             std::tuple{"x.*y", 'x', ""},
+             std::tuple{"(a+)+$", 'a', ""},
+             std::tuple{R"(\S+(?=\.war ))", 'x', ""},
+             std::tuple{R"([^/]+(?=\.war ))", 'x', ""},
+             std::tuple{"(?=.*!)(?=.*x)", 'x', "200\n"},
          }) {
         SCOPED_TRACE(pattern);
         mockProc.createCmdline(workerPid, {std::string(textLength, fill) + '!'});
         args.cmdlineRegexPattern = pattern;
         EXPECT_EXIT({
             ::setrlimit(RLIMIT_CPU, &cpuSeconds);
-            ::_exit(runCommand(args, analyzer) == 0 && out.str().empty() ? 0 : 1);
+            ::_exit(runCommand(args, analyzer) == 0 && out.str() == expected ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
     }
 }

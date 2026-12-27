@@ -375,13 +375,15 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
         regex = std::regex(pattern);
         // The prefix checks all start positions in one pass, but can make libstdc++
         // treat the start of a lookahead as the start of the text for ^, \b and \B.
+        // It also goes on after the first match, which is slow with a (?=.* at each position.
         bool omitPrefix = false;
         if (pattern.contains("(?=") || pattern.contains("(?!")) {
             auto caret = pattern.find('^');
             while (caret != std::string::npos && caret != 0 && pattern[caret - 1] == '[') {
                 caret = pattern.find('^', caret + 1);
             }
-            omitPrefix = caret != std::string::npos || pattern.contains(R"(\b)") || pattern.contains(R"(\B)");
+            omitPrefix = pattern.starts_with("(?=.*") || caret != std::string::npos ||
+                pattern.contains(R"(\b)") || pattern.contains(R"(\B)");
         }
         regex = std::regex(omitPrefix ? pattern : R"(^[\s\S]*(?:)" + pattern + ')',
                            std::regex::ECMAScript | std::regex_constants::__polynomial);
