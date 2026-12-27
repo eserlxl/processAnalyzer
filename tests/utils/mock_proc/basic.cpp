@@ -170,7 +170,7 @@ TEST_F(MockProcTest, CreateStatus) {
         {"Name", "my_process"},
         {"State", "R (running)"},
         {"Pid", std::to_string(testPid)},
-        {"PPid", "1"}
+        {"PPid", "1"},
     };
     mockProc->createStatus(testPid, statusData);
     fs::path statusPath = mockRootPath / std::to_string(testPid) / "status";
@@ -219,7 +219,7 @@ TEST_F(MockProcTest, CreateFdDir) {
         {0, "/dev/stdin"},
         {1, "/dev/stdout"},
         {2, "/dev/stderr"},
-        {fd10, "/path/to/some/file"}
+        {fd10, "/path/to/some/file"},
     };
     mockProc->createFdDir(testPid, fds);
     fs::path fdDirPath = mockRootPath / std::to_string(testPid) / "fd";

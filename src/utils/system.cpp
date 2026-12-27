@@ -47,8 +47,7 @@ namespace {
 } // namespace
 
 Result<::std::string> getEnv(::std::string_view name) {
-    if (name.empty() || name.find('=') != ::std::string_view::npos ||
-        name.find('\0') != ::std::string_view::npos) {
+    if (name.empty() || name.contains('=') || name.contains('\0')) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 
@@ -128,9 +127,7 @@ Result<CommandOutput> executeCommand(::std::string_view command) {
 
 // setEnv: Sets or modifies an environment variable.
 Result<void> setEnv(::std::string_view name, ::std::string_view value) {
-    if (name.empty() || name.find('=') != ::std::string_view::npos ||
-        name.find('\0') != ::std::string_view::npos ||
-        value.find('\0') != ::std::string_view::npos) {
+    if (name.empty() || name.contains('=') || name.contains('\0') || value.contains('\0')) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 
@@ -145,8 +142,7 @@ Result<void> setEnv(::std::string_view name, ::std::string_view value) {
 
 // unsetEnv: Unsets or removes an environment variable.
 Result<void> unsetEnv(::std::string_view name) {
-    if (name.empty() || name.find('=') != ::std::string_view::npos ||
-        name.find('\0') != ::std::string_view::npos) {
+    if (name.empty() || name.contains('=') || name.contains('\0')) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
 

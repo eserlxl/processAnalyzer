@@ -131,7 +131,7 @@ TEST_F(MockProcTest, ProcMapEntryToString) {
         .offset = mapOffset,
         .dev = "08:01",
         .inode = inode,
-        .pathname = "/usr/lib/mylib.so"
+        .pathname = "/usr/lib/mylib.so",
     };
     std::string expected = "7f000000-7f010000 r-xp 0000000000001000 08:01 12345 /usr/lib/mylib.so";
     ASSERT_EQ(entry.toString(), expected);
@@ -146,7 +146,7 @@ TEST_F(MockProcTest, CreateMaps) {
             .offset = mapOffset,
             .dev = "08:01",
             .inode = inode,
-            .pathname = "/usr/lib/mylib.so"
+            .pathname = "/usr/lib/mylib.so",
         },
         {
             .addressRange = "7f010000-7f020000",
@@ -154,8 +154,8 @@ TEST_F(MockProcTest, CreateMaps) {
             .offset = 0x0,
             .dev = "00:00",
             .inode = 0,
-            .pathname = "[anon_heap]"
-        }
+            .pathname = "[anon_heap]",
+        },
     };
     mockProc->createMaps(testPid, entries);
     fs::path mapsPath = mockRootPath / std::to_string(testPid) / "maps";
@@ -279,7 +279,7 @@ TEST_F(MockProcTest, AddProcessMinimal) {
     ASSERT_TRUE(fs::exists(pidPath / "status"));
     auto statusContent = readFileContent(pidPath / "status");
     if (statusContent) {
-        EXPECT_TRUE(statusContent.value().find("Name:\tmin_proc") != std::string::npos);
+        EXPECT_TRUE(statusContent.value().contains("Name:\tmin_proc"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -360,8 +360,8 @@ TEST_F(MockProcTest, AddProcessWithEnviron) {
     ASSERT_TRUE(fs::exists(pidPath / "environ"));
     auto environContent = readFileContent(pidPath / "environ");
     if (environContent) {
-        EXPECT_TRUE(environContent.value().find("LANG=C") != std::string::npos);
-        EXPECT_TRUE(environContent.value().find("TERM=xterm") != std::string::npos);
+        EXPECT_TRUE(environContent.value().contains("LANG=C"));
+        EXPECT_TRUE(environContent.value().contains("TERM=xterm"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -397,8 +397,8 @@ TEST_F(MockProcTest, AddProcessWithIoStats) {
     ASSERT_TRUE(fs::exists(pidPath / "io"));
     auto content = readFileContent(pidPath / "io");
     if (content) {
-        EXPECT_TRUE(content.value().find("rchar: 5000") != std::string::npos);
-        EXPECT_TRUE(content.value().find("write_bytes: 10000") != std::string::npos);
+        EXPECT_TRUE(content.value().contains("rchar: 5000"));
+        EXPECT_TRUE(content.value().contains("write_bytes: 10000"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -422,8 +422,8 @@ TEST_F(MockProcTest, AddProcessWithStatData) {
     ASSERT_TRUE(fs::exists(pidPath / "stat"));
     auto statContent = readFileContent(pidPath / "stat");
     if (statContent) {
-        EXPECT_TRUE(statContent.value().find(std::to_string(testPid) + " (stat_proc_comm) S 10 ") != std::string::npos);
-        EXPECT_TRUE(statContent.value().find(" 123 45 ") != std::string::npos);
+        EXPECT_TRUE(statContent.value().contains(std::to_string(testPid) + " (stat_proc_comm) S 10 "));
+        EXPECT_TRUE(statContent.value().contains(" 123 45 "));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -442,8 +442,8 @@ TEST_F(MockProcTest, AddProcessWithPopulateDefaultStat) {
     ASSERT_TRUE(fs::exists(pidPath / "stat"));
     auto statContent = readFileContent(pidPath / "stat");
     if (statContent) {
-        EXPECT_TRUE(statContent.value().find(std::to_string(testPid) + " (default_stat_proc) ") != std::string::npos);
-        EXPECT_TRUE(statContent.value().find(" (default_stat_proc) R ") != std::string::npos);
+        EXPECT_TRUE(statContent.value().contains(std::to_string(testPid) + " (default_stat_proc) "));
+        EXPECT_TRUE(statContent.value().contains(" (default_stat_proc) R "));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -475,8 +475,8 @@ TEST_F(MockProcTest, AddProcessCombinedOptions) {
     
     auto environContent = readFileContent(pidPath / "environ");
     if (environContent) {
-        EXPECT_TRUE(environContent.value().find("LANG=C") != std::string::npos);
-        EXPECT_TRUE(environContent.value().find("TERM=xterm") != std::string::npos);
+        EXPECT_TRUE(environContent.value().contains("LANG=C"));
+        EXPECT_TRUE(environContent.value().contains("TERM=xterm"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -486,14 +486,14 @@ TEST_F(MockProcTest, AddProcessCombinedOptions) {
     
     auto ioContent = readFileContent(pidPath / "io");
     if (ioContent) {
-        EXPECT_TRUE(ioContent.value().find("rchar: 1") != std::string::npos);
+        EXPECT_TRUE(ioContent.value().contains("rchar: 1"));
     } else {
         FAIL() << "Expected to read file content.";
     }
     
     auto statContent = readFileContent(pidPath / "stat");
     if (statContent) {
-        EXPECT_TRUE(statContent.value().find(std::to_string(testPid) + " (combined_comm) Z ") != std::string::npos);
+        EXPECT_TRUE(statContent.value().contains(std::to_string(testPid) + " (combined_comm) Z "));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -528,7 +528,7 @@ TEST_F(MockProcTest, ProcessBuilderFluentApi) {
     
     auto statContent = readFileContent(pidPath / "stat");
     if (statContent) {
-        EXPECT_TRUE(statContent.value().find(" 50 ") != std::string::npos);
+        EXPECT_TRUE(statContent.value().contains(" 50 "));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -548,8 +548,8 @@ TEST_F(MockProcTest, ProcessBuilderWithMaps) {
     ASSERT_TRUE(fs::exists(mapsPath));
     auto mapsContent = readFileContent(mapsPath);
     if (mapsContent) {
-        EXPECT_TRUE(mapsContent.value().find("1000-2000 r-xp") != std::string::npos);
-        EXPECT_TRUE(mapsContent.value().find("/lib/libc.so") != std::string::npos);
+        EXPECT_TRUE(mapsContent.value().contains("1000-2000 r-xp"));
+        EXPECT_TRUE(mapsContent.value().contains("/lib/libc.so"));
     } else {
         FAIL() << "Expected to read file content.";
     }

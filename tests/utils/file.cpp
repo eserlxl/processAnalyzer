@@ -17,10 +17,6 @@
 
 namespace fs = std::filesystem;
 
-namespace {
-    const std::vector<std::byte> testData = {std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
-}
-        
 // Test fixture for new API tests
 class UtilsNewApiTest : public TempDirTest {
 };
@@ -82,7 +78,7 @@ TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
 
 TEST_F(UtilsNewApiTest, ReadWriteBinaryFile) {
     auto binaryFile = testDir / "binary.dat";
-    std::vector<std::byte> data = testData;
+    const std::vector<std::byte> data{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
 
     // Write
     auto writeResult = utils::writeTextFile(binaryFile, std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
@@ -108,7 +104,7 @@ TEST_F(UtilsNewApiTest, TemporaryFiles) {
     
     std::string filename = tempFile.value().filename().string();
     EXPECT_TRUE(filename.find("test_prefix_") == 0);
-    EXPECT_TRUE(filename.find(".tmp") != std::string::npos);
+    EXPECT_TRUE(filename.contains(".tmp"));
 
     auto tempDir = utils::createTemporaryDirectory("test_dir_");
     ASSERT_TRUE(tempDir.has_value());

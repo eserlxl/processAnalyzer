@@ -149,9 +149,9 @@ TEST_F(MockProcTest, CreateSystemStat) {
     ASSERT_TRUE(fs::exists(statPath));
     auto content = readFileContent(statPath);
     if (content) {
-        EXPECT_TRUE(content->find("cpu  100 0 0 200") != std::string::npos);
-        EXPECT_TRUE(content->find("ctxt 5000") != std::string::npos);
-        EXPECT_TRUE(content->find("processes 10") != std::string::npos);
+        EXPECT_TRUE(content->contains("cpu  100 0 0 200"));
+        EXPECT_TRUE(content->contains("ctxt 5000"));
+        EXPECT_TRUE(content->contains("processes 10"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -180,9 +180,9 @@ TEST_F(MockProcTest, CreatePerCpuStat) {
     fs::path statPath = mockRootPath / "stat";
     auto content = readFileContent(statPath);
     if (content) {
-        EXPECT_TRUE(content->find("cpu  200") != std::string::npos);
-        EXPECT_TRUE(content->find("cpu0 100") != std::string::npos);
-        EXPECT_TRUE(content->find("cpu1 100") != std::string::npos);
+        EXPECT_TRUE(content->contains("cpu  200"));
+        EXPECT_TRUE(content->contains("cpu0 100"));
+        EXPECT_TRUE(content->contains("cpu1 100"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -194,7 +194,7 @@ TEST_F(MockProcTest, CreateUptime) {
     ASSERT_TRUE(fs::exists(uptimePath));
     auto content = readFileContent(uptimePath);
     if (content) {
-        EXPECT_TRUE(content->find("1234.56 789.01") != std::string::npos);
+        EXPECT_TRUE(content->contains("1234.56 789.01"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -228,9 +228,9 @@ TEST_F(MockProcTest, CreateNetDev) {
     ASSERT_TRUE(fs::exists(netDevPath));
     auto content = readFileContent(netDevPath);
     if (content) {
-        EXPECT_TRUE(content->find("eth0:") != std::string::npos);
-        EXPECT_TRUE(content->find("1000") != std::string::npos);
-        EXPECT_TRUE(content->find("2000") != std::string::npos);
+        EXPECT_TRUE(content->contains("eth0:"));
+        EXPECT_TRUE(content->contains("1000"));
+        EXPECT_TRUE(content->contains("2000"));
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -481,7 +481,7 @@ TEST_F(MockProcTest, UnixLineEndings) {
     // Example: "MemTotal:       1024 kB\nMemFree:        0 kB\n..."
     // Each logical line should end with '\n'
     if (content.has_value()) {
-        EXPECT_TRUE(content->find('\n') != std::string::npos); // Ensure at least one newline
+        EXPECT_TRUE(content->contains('\n')); // Ensure at least one newline
     }
 }
 

@@ -46,10 +46,8 @@ protected:
     fs::path createTestDir(const std::string& dirname) {
         fs::path dirPath = testDir / dirname;
         std::error_code ec;
-        if (!fs::create_directories(dirPath, ec)) {
-             if (!fs::is_directory(dirPath)) {
-                 throw std::runtime_error("Failed to create test directory: " + dirPath.string());
-             }
+        if (!fs::create_directories(dirPath, ec) && !fs::is_directory(dirPath)) {
+            throw std::runtime_error("Failed to create test directory: " + dirPath.string());
         }
         return dirPath;
     }
