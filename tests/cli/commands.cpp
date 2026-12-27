@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <optional>
 #include <regex>
 #include <sched.h>
 #include <sstream>
@@ -1314,6 +1315,36 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     EXPECT_EQ(runOnTerminal(), 1);
     EXPECT_TRUE(err.str().starts_with("Error sampling process CPU usage: ")) << err.str();
     EXPECT_TRUE(out.str().empty()) << out.str();
+}
+
+TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
+    using Clock = std::chrono::steady_clock;
+    class FrameBuffer : public StopOnSecondMarkerBuf {
+    public:
+        using StopOnSecondMarkerBuf::StopOnSecondMarkerBuf;
+        std::optional<Clock::time_point> flushed;
+        std::optional<Clock::duration> pause;
+
+        int sync() override {
+            flushed = Clock::now();
+            return 0;
+        }
+
+        int_type overflow(int_type ch) override {
+            if (flushed && !pause) pause = Clock::now() - *flushed;
+            return StopOnSecondMarkerBuf::overflow(ch);
+        }
+    };
+    args.command = "top";
+    args.topByMem = true;
+    args.watchIntervalSeconds = 1;
+    FrameBuffer buffer("=== Top processes by resident memory ===\n");
+    const ScopedCoutBuf redirect(&buffer);
+
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+
+    ASSERT_TRUE(buffer.pause);
+    EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
 }
 
 TEST_F(CliCommandsTest, NoScreenCodesInFiles) {

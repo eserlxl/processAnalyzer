@@ -17,7 +17,7 @@ namespace {
 
 utils::Result<std::vector<ProcessInfo>> snapshotForParent(const ProcessAnalyzer& analyzer, int pid) {
     const auto& procPath = analyzer.getProcPath();
-    const auto parent = Internal::checkPidPathExistsAndPermissions(procPath, pid);
+    const auto parent = Internal::checkDirectory(procPath / std::to_string(pid), utils::UtilsError::analyzerProcessNotFound);
     if (parent) return analyzer.snapshot();
     if (parent.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(parent.error());
 

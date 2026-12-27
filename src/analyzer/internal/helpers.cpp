@@ -124,10 +124,6 @@ utils::Result<void> checkDirectory(const fs::path& path, utils::UtilsError missi
     return {};
 }
 
-utils::Result<void> checkPidPathExistsAndPermissions(const fs::path& procPath, pid_t pid) {
-    return checkDirectory(procPath / std::to_string(pid), utils::UtilsError::analyzerProcessNotFound);
-}
-
 bool isNonLeaderThread(pid_t pid, std::string_view status) {
     constexpr std::string_view prefix = "Tgid:";
     for (const auto line : status | std::views::split('\n')) {

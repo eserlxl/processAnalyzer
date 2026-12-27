@@ -168,6 +168,17 @@ void beginWatchFrame(bool firstFrame) {
     }
 }
 
+// Prints one frame, or with an interval (--watch) one after the other until one fails or the output closes.
+int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
+    for (bool firstFrame = true;; firstFrame = false) {
+        const int rc = printFrame(firstFrame);
+        if (rc != 0 || !seconds) return rc;
+        std::cout.flush();
+        if (!std::cout) return 1;
+        std::this_thread::sleep_for(std::chrono::seconds(*seconds));
+    }
+}
+
 // Names every section that cannot be read and remembers whether any worked and whether any failed.
 struct SectionCheck {
     bool anySucceeded = false;
@@ -531,22 +542,9 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return printSystemJson(analyzer);
     }
 
-    // --watch repeats the human-readable report until interrupted (Ctrl-C);
-    // without it the body runs exactly once and returns immediately.
-    const bool watchMode = args.watchIntervalSeconds.has_value();
-    bool firstFrame = true;
-    while (true) {
-        const int rc = printSystemReport(analyzer, watchMode, firstFrame);
-        if (rc != 0 || !watchMode) {
-            return rc;
-        }
-        firstFrame = false;
-        std::cout.flush();
-        if (!std::cout) {
-            return 1;
-        }
-        std::this_thread::sleep_for(std::chrono::seconds(*args.watchIntervalSeconds));
-    }
+    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
+        return printSystemReport(analyzer, args.watchIntervalSeconds.has_value(), firstFrame);
+    });
 }
 
 int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -574,10 +572,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool asJson = (args.outputFormat == "json");
     const bool topFiltering = hasStaticProcessFilter(args);
     const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
-    bool firstFrame = true;
 
-    // Render one frame of the ranking; --watch repeats this below.
-    auto runTopOnce = [&] {
+    const auto runTopOnce = [&](bool firstFrame) {
         const StreamFormatGuard formatGuard(std::cout);
         if (args.topByMem) {
             auto query = analyzer.queryProcesses(filter);
@@ -712,18 +708,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return 0;
     };  // runTopOnce
 
-    while (true) {
-        const int rc = runTopOnce();
-        if (rc != 0 || !watchMode) {
-            return rc;
-        }
-        firstFrame = false;
-        std::cout.flush();
-        if (!std::cout) {
-            return 1;
-        }
-        std::this_thread::sleep_for(std::chrono::seconds(*args.watchIntervalSeconds));
-    }
+    return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, runTopOnce);
 }
 
 void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>& processesToDisplay) {
