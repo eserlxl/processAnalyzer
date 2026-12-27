@@ -28,7 +28,7 @@ After building the project, you can run tests in two ways:
 
 ## Code Coverage
 
-Install `gcovr` and the reader for your compiler. GCC uses `gcov`. For Clang, install `llvm-cov` from the same major release. CMake tries `llvm-cov-<major>` then `llvm-cov` and passes `llvm-cov gcov` to `gcovr`. Without a match, CMake warns and leaves the default reader in place.
+Install `gcovr` and the reader from the same major release as your compiler, `gcov` for GCC and `llvm-cov` for Clang. CMake looks for a name with the release number first, such as `gcov-14`, and passes the reader to `gcovr`. If no `llvm-cov` matches a Clang compiler, CMake warns and leaves the default reader in place.
 
 ```bash
 cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON

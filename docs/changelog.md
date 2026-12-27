@@ -81,9 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once. A 32-bit build also lists disks over 16 TiB.
 - `system` measures rates over elapsed time, matches CPUs by number, skips missing devices, and treats counter resets as zero.
 - `signal` uses a PID file descriptor and falls back to signaling by PID only if `pidfd_open` returns `ENOSYS` or `EPERM`.
-- Clang builds work with libstdc++ 14. The top-level build treats warnings as errors only in project code and honors a supplied `CMAKE_CXX_CLANG_TIDY`.
+- Clang builds work with libstdc++ 14. The top-level build treats warnings as errors only in project code, skips a `clang-tidy` older than 19, and honors a supplied `CMAKE_CXX_CLANG_TIDY`.
 - Builds without tests skip GoogleTest. Test builds accept an installed GoogleTest package only if it declares a compatible version of 1.14 or newer.
-- Coverage builds instrument both libraries. Clang coverage uses a matching `llvm-cov` when available.
+- Coverage builds instrument both libraries and use the `gcov` or `llvm-cov` that matches the compiler when available.
 
 ### Added
 
