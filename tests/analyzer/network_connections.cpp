@@ -16,7 +16,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <memory>
 #include <netinet/in.h>
 #include <optional>
 #include <set>
@@ -48,38 +47,26 @@ std::string loopbackTcpTable() {
 // against the inode column of /proc/<pid>/net/{tcp,tcp6,udp,udp6}.
 class GetNetworkConnectionsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
     static constexpr int kSocketFd = 10;
     static constexpr int kMatchingPid = 100;
     static constexpr int kNonMatchingPid = 200;
     static constexpr uint16_t kExpectedLocalPort = 8080;  // 0x1F90
     static constexpr uint16_t kExpectedRemotePort = 80;   // 0x0050
 
-    GetNetworkConnectionsTest() : analyzer("/proc") {}
+    MockProc mockProc{"mock_proc_net_conn_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_net_conn_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         // A process owning a socket fd whose inode (12345) appears in net/tcp.
-        mockProc->buildProcess(kMatchingPid).withName("netproc").withParent(1)
+        mockProc.buildProcess(kMatchingPid).withName("netproc").withParent(1)
             .withFd(kSocketFd, "socket:[12345]").create();
         // A process whose socket inode (99999) is absent from net/tcp.
-        mockProc->buildProcess(kNonMatchingPid).withName("lonely").withParent(1)
+        mockProc.buildProcess(kNonMatchingPid).withName("lonely").withParent(1)
             .withFd(kSocketFd, "socket:[99999]").create();
 
         const auto tcpContent = loopbackTcpTable();
-        mockProc->createSocketTable(kMatchingPid, "tcp", tcpContent);
-        mockProc->createSocketTable(kNonMatchingPid, "tcp", tcpContent);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
+        mockProc.createSocketTable(kMatchingPid, "tcp", tcpContent);
+        mockProc.createSocketTable(kNonMatchingPid, "tcp", tcpContent);
     }
 };
 

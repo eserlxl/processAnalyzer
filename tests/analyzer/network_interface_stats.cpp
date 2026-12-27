@@ -9,29 +9,13 @@
 #include <vector>
 #include <string>
 #include <filesystem>
-#include <memory>
 #include <unistd.h>
 
 // Test suite for ProcessAnalyzer::getNetworkInterfaceStats
 class GetNetworkInterfaceStatsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    GetNetworkInterfaceStatsTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_net_stats_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-        mockProc->createDirectoryAt("net");
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_net_stats_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetNetworkInterfaceStatsTest, ParsesValidDevFile) {
@@ -41,7 +25,7 @@ TEST_F(GetNetworkInterfaceStatsTest, ParsesValidDevFile) {
         "    lo: 16186026  163821    0    0    0     0          0         0 16186026  163821    0    0    0     0       0          0\n"
         "  eth0: 12345678    1000    1    2    3     4          5         6 87654321    2000    7    8    9    10      11          12\n";
     
-    mockProc->createFileAt("net/dev", mockDevContent);
+    mockProc.createFileAt("net/dev", mockDevContent);
 
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_TRUE(statsResult.has_value());
@@ -70,6 +54,7 @@ TEST_F(GetNetworkInterfaceStatsTest, ParsesValidDevFile) {
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, HandlesMissingFile) {
+    mockProc.createDirectoryAt("net");
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(statsResult.has_value());
     EXPECT_EQ(statsResult.error().value(), static_cast<int>(utils::UtilsError::fileNotFound));
@@ -78,7 +63,7 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesMissingFile) {
 TEST_F(GetNetworkInterfaceStatsTest, ReportsPermissionDeniedForLockedFile) {
     if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
 
-    mockProc->createFileAt("net/dev", "");
+    mockProc.createFileAt("net/dev", "");
     fs::permissions(analyzer.getProcPath() / "net/dev", fs::perms::none);
     const auto stats = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(stats);
@@ -90,14 +75,14 @@ TEST_F(GetNetworkInterfaceStatsTest, RejectsOneBrokenRowAmongInterfaces) {
                              "eth0: 1 2 3 4 5 6 7 8 9 10 11 ";
     for (const auto* counter : {"", "-1", "12x", "18446744073709551616", "12 13 14 15 bad", "12\nwlan0 1 2"}) {
         SCOPED_TRACE(counter);
-        mockProc->createFileAt("net/dev", rows + counter + '\n');
+        mockProc.createFileAt("net/dev", rows + counter + '\n');
         EXPECT_EQ(analyzer.getNetworkInterfaceStats(),
                   std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
     }
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {
-    mockProc->createFileAt("net/dev", "");
+    mockProc.createFileAt("net/dev", "");
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_FALSE(statsResult.has_value());
     // Expect analyzerParsingError because it's empty
@@ -125,7 +110,7 @@ TEST_F(GetNetworkInterfaceStatsTest, ParsesWideCountersGeneratedByMockProc) {
     wide.tx_errs = wideTxErrs;
     wide.tx_drop = wideTxDrop;
 
-    mockProc->createNetDev({wide});
+    mockProc.createNetDev({wide});
 
     auto statsResult = analyzer.getNetworkInterfaceStats();
     ASSERT_TRUE(statsResult.has_value());

@@ -14,7 +14,6 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <latch>
-#include <memory>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -22,33 +21,19 @@
 
 class GetSystemActivityStatsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
     static constexpr unsigned long long kCtxt = 54321;
     static constexpr unsigned long long kProcesses = 678;
     static constexpr unsigned long long kIntrTotal = 1000000;
 
-    GetSystemActivityStatsTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_activity_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_activity_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetSystemActivityStatsTest, ParsesCtxtAndProcesses) {
     MockProc::SystemStatData data;
     data.ctxt = kCtxt;
     data.processes = kProcesses;
-    mockProc->createSystemStat(data);
+    mockProc.createSystemStat(data);
 
     auto result = analyzer.getSystemActivityStats();
     ASSERT_TRUE(result.has_value());
@@ -58,7 +43,7 @@ TEST_F(GetSystemActivityStatsTest, ParsesCtxtAndProcesses) {
 }
 
 TEST_F(GetSystemActivityStatsTest, ParsesInterruptsTotal) {
-    mockProc->createFileAt("stat",
+    mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
         "intr 1000000 500 200 300\n"
         "ctxt 54321\n"
@@ -73,7 +58,7 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsTotal) {
 }
 
 TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
-    mockProc->createFileAt("stat",
+    mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
         "intr 1000000 500 0 300\n"
         "ctxt 54321\n"
@@ -111,21 +96,11 @@ TEST(SystemActivityRatesTest, MissingStatReturnsError) {
 
 class SystemRatesTest : public ::testing::Test {
 protected:
-    std::unique_ptr<MockProc> mockProc;
-    std::unique_ptr<ProcessAnalyzer> analyzer;
-
     static constexpr std::chrono::milliseconds sampleWait{150};
     static constexpr std::chrono::milliseconds fifoHold{150};
 
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_system_rates");
-        analyzer = std::make_unique<ProcessAnalyzer>(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        analyzer.reset();
-        mockProc.reset();
-    }
+    MockProc mockProc{"mock_proc_system_rates"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 
     template <typename Fn>
     auto runWithDelayedFifo(
@@ -135,9 +110,9 @@ protected:
         std::chrono::milliseconds betweenReadsDelay,
         Fn&& sampleFn,
         double& totalCallSeconds) {
-        const std::filesystem::path fifoPath = std::filesystem::path(mockProc->getPath()) / relativePath;
+        const auto fifoPath = analyzer.getProcPath() / relativePath;
         if (relativePath.has_parent_path()) {
-            mockProc->createDirectoryAt(relativePath.parent_path());
+            mockProc.createDirectoryAt(relativePath.parent_path());
         }
         constexpr mode_t fifoMode = 0600;
         const auto nextFifo = fifoPath.string() + ".next";
@@ -228,7 +203,7 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     constexpr auto noWait = std::chrono::milliseconds::zero();
     double elapsed = 0.0;
     const auto result = runWithDelayedFifo("stat", sample1, sample2, noWait,
-        [&] { return analyzer->getPerCpuUsage(noWait); }, elapsed);
+        [&] { return analyzer.getPerCpuUsage(noWait); }, elapsed);
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->cpuUsages.size(), 2ULL);
@@ -264,12 +239,12 @@ TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
         SCOPED_TRACE(second);
         double elapsed = 0.0;
         const auto machine = runWithDelayedFifo("stat", first, second, noWait,
-            [&] { return analyzer->getSystemCpuUsage(noWait); }, elapsed);
+            [&] { return analyzer.getSystemCpuUsage(noWait); }, elapsed);
         ASSERT_TRUE(machine);
         EXPECT_DOUBLE_EQ(machine->cpuPercentage, 40.0);
 
         const auto perCpu = runWithDelayedFifo("stat", first, second, noWait,
-            [&] { return analyzer->getPerCpuUsage(noWait); }, elapsed);
+            [&] { return analyzer.getPerCpuUsage(noWait); }, elapsed);
         ASSERT_TRUE(perCpu);
         ASSERT_EQ(perCpu->cpuUsages.size(), 1U);
         EXPECT_DOUBLE_EQ(perCpu->cpuUsages.front().cpuPercentage, 40.0);
@@ -281,7 +256,7 @@ TEST_F(SystemRatesTest, SystemCpuUsageClampsFallingIowaitToValidRange) {
     const std::string sample2 = "cpu  110 0 0 800 5 0 0 0 0 0\n";
 
     auto result = runWithReplacedFile("stat", sample1, sample2, [&] {
-        return analyzer->getSystemCpuUsage(sampleWait);
+        return analyzer.getSystemCpuUsage(sampleWait);
     });
 
     ASSERT_TRUE(result.has_value());
@@ -301,7 +276,7 @@ TEST_F(SystemRatesTest, PerCpuUsageClampsFallingIowaitToValidRange) {
         "cpu1 110 0 0 830 5 0 0 0 0 0\n";
 
     auto result = runWithReplacedFile("stat", sample1, sample2, [&] {
-        return analyzer->getPerCpuUsage(sampleWait);
+        return analyzer.getPerCpuUsage(sampleWait);
     });
 
     ASSERT_TRUE(result.has_value());
@@ -325,7 +300,7 @@ TEST_F(SystemRatesTest, NetworkRatesZeroRestartedCountersAndOmitUnmatchedInterfa
         "  eth2:    9000      90    0    0    0     0          0         0    9000      90    0    0    0     0       0          0\n";
 
     auto result = runWithReplacedFile("net/dev", sample1, sample2, [&] {
-        return analyzer->getNetworkInterfaceRates(sampleWait);
+        return analyzer.getNetworkInterfaceRates(sampleWait);
     });
 
     ASSERT_TRUE(result.has_value());
@@ -346,7 +321,7 @@ TEST_F(SystemRatesTest, DiskIoRatesZeroRestartedCountersAndOmitUnmatchedDevices)
         "   8  32 sdc 500 0 1000 10 500 0 1000 10 0 10 20 0 0 0 0 0 0\n";
 
     auto result = runWithReplacedFile("diskstats", sample1, sample2, [&] {
-        return analyzer->getSystemDiskIoRates(sampleWait);
+        return analyzer.getSystemDiskIoRates(sampleWait);
     });
 
     ASSERT_TRUE(result.has_value());
@@ -371,7 +346,7 @@ TEST_F(SystemRatesTest, ActivityRatesZeroRestartedCounters) {
         "processes 2\n";
 
     auto result = runWithReplacedFile("stat", sample1, sample2, [&] {
-        return analyzer->getSystemActivityRates(sampleWait);
+        return analyzer.getSystemActivityRates(sampleWait);
     });
 
     ASSERT_TRUE(result.has_value());
@@ -395,7 +370,7 @@ TEST_F(SystemRatesTest, ActivityRatesUseMeasuredElapsedTime) {
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "stat", sample1, sample2, fifoHold,
-        [&] { return analyzer->getSystemActivityRates(std::chrono::milliseconds(1)); },
+        [&] { return analyzer.getSystemActivityRates(std::chrono::milliseconds(1)); },
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
@@ -419,7 +394,7 @@ TEST_F(SystemRatesTest, DiskIoRatesUseMeasuredElapsedTime) {
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "diskstats", sample1, sample2, fifoHold,
-        [&] { return analyzer->getSystemDiskIoRates(std::chrono::milliseconds(1)); },
+        [&] { return analyzer.getSystemDiskIoRates(std::chrono::milliseconds(1)); },
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
@@ -456,7 +431,7 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "net/dev", sample1, sample2, fifoHold,
-        [&] { return analyzer->getNetworkInterfaceRates(std::chrono::milliseconds(1)); },
+        [&] { return analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1)); },
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
@@ -479,26 +454,26 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
 }
 
 TEST_F(SystemRatesTest, NonPositiveDurationReturnsZeroForStaticSnapshots) {
-    mockProc->createFileAt("stat",
+    mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
         "intr 2000 500\n"
         "ctxt 1000\n"
         "processes 100\n");
-    mockProc->createFileAt("diskstats",
+    mockProc.createFileAt("diskstats",
         "   8   0 sda 1000 0 5000 100 2000 0 6000 100 0 100 200 0 0 0 0 0 0\n");
-    mockProc->createFileAt("net/dev",
+    mockProc.createFileAt("net/dev",
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
         "  eth0:    1000      10    0    0    0     0          0         0    2000      20    0    0    0     0       0          0\n");
 
     for (const auto duration : {std::chrono::milliseconds(0), std::chrono::milliseconds(-10)}) {
-        auto act = analyzer->getSystemActivityRates(duration);
+        auto act = analyzer.getSystemActivityRates(duration);
         ASSERT_TRUE(act.has_value());
         EXPECT_DOUBLE_EQ(act->contextSwitchesPerSec, 0.0);
         EXPECT_DOUBLE_EQ(act->interruptsPerSec, 0.0);
         EXPECT_DOUBLE_EQ(act->processForkRate, 0.0);
 
-        auto disk = analyzer->getSystemDiskIoRates(duration);
+        auto disk = analyzer.getSystemDiskIoRates(duration);
         ASSERT_TRUE(disk.has_value());
         ASSERT_EQ(disk->size(), 1ULL);
         EXPECT_DOUBLE_EQ(disk->at(0).readsPerSec, 0.0);
@@ -506,7 +481,7 @@ TEST_F(SystemRatesTest, NonPositiveDurationReturnsZeroForStaticSnapshots) {
         EXPECT_DOUBLE_EQ(disk->at(0).sectorsReadPerSec, 0.0);
         EXPECT_DOUBLE_EQ(disk->at(0).sectorsWrittenPerSec, 0.0);
 
-        auto net = analyzer->getNetworkInterfaceRates(duration);
+        auto net = analyzer.getNetworkInterfaceRates(duration);
         ASSERT_TRUE(net.has_value());
         ASSERT_EQ(net->size(), 1ULL);
         EXPECT_DOUBLE_EQ(net->at(0).rxBytesPerSec, 0.0);

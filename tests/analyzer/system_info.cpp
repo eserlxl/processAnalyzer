@@ -10,39 +10,23 @@
 
 #include <array>
 #include <chrono>
-#include <filesystem>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
 class GetSystemInfoTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
     static constexpr double kUptimeSecs = 7200.0;
     static constexpr double kIdleSecs = 100.0;
 
-    GetSystemInfoTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_sysinfo_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_sysinfo_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetSystemInfoTest, ParsesUptimeKernelAndHostname) {
-    mockProc->createUptime(kUptimeSecs, kIdleSecs);
-    mockProc->createVersion("Linux version 6.1.0-test (gcc) #1 SMP");
-    mockProc->createFileAt("sys/kernel/hostname", "testhost\n");
+    mockProc.createUptime(kUptimeSecs, kIdleSecs);
+    mockProc.createVersion("Linux version 6.1.0-test (gcc) #1 SMP");
+    mockProc.createFileAt("sys/kernel/hostname", "testhost\n");
 
     auto result = analyzer.getSystemInfo();
     ASSERT_TRUE(result.has_value());
@@ -53,15 +37,15 @@ TEST_F(GetSystemInfoTest, ParsesUptimeKernelAndHostname) {
 }
 
 TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
-    mockProc->createUptime(kUptimeSecs, kIdleSecs);
-    mockProc->createVersion("Linux version 6.1.0");
+    mockProc.createUptime(kUptimeSecs, kIdleSecs);
+    mockProc.createVersion("Linux version 6.1.0");
     const auto osName = [&] {
         const auto info = analyzer.getSystemInfo();
         return info ? info->osName : info.error().message();
     };
     // Without <proc>/etc/os-release the file of the host counts.
     const auto fromHost = osName();
-    mockProc->createFileAt("etc/os-release", utils::readTextFile("/etc/os-release").value_or(""));
+    mockProc.createFileAt("etc/os-release", utils::readTextFile("/etc/os-release").value_or(""));
     EXPECT_EQ(fromHost, osName());
 
     for (const auto& [osRelease, expected] : std::to_array<std::pair<const char*, const char*>>({
@@ -71,19 +55,19 @@ TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
              {"ID=mock\n", "Linux"},
          })) {
         SCOPED_TRACE(osRelease);
-        mockProc->createFileAt("etc/os-release", osRelease);
+        mockProc.createFileAt("etc/os-release", osRelease);
         EXPECT_EQ(osName(), expected);
     }
 }
 
 TEST_F(GetSystemInfoTest, MissingUptimeReturnsError) {
-    mockProc->createVersion("Linux version 6.1.0");
+    mockProc.createVersion("Linux version 6.1.0");
     auto result = analyzer.getSystemInfo();
     EXPECT_FALSE(result.has_value());
 }
 
 TEST_F(GetSystemInfoTest, MissingVersionReturnsError) {
-    mockProc->createUptime(kUptimeSecs, kIdleSecs);
+    mockProc.createUptime(kUptimeSecs, kIdleSecs);
     auto result = analyzer.getSystemInfo();
     EXPECT_FALSE(result.has_value());
 }
@@ -264,24 +248,14 @@ TEST(NetworkInterfaceRatesTest, MissingNetDevReturnsError) {
 
 class BrokenProcTextTest : public ::testing::Test {
 protected:
-    std::unique_ptr<MockProc> mockProc;
-    std::unique_ptr<ProcessAnalyzer> analyzer;
+    MockProc mockProc{"mock_proc_broken_text_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
     const std::error_code parseError = utils::make_error_code(utils::UtilsError::analyzerParsingError);
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_broken_text_test");
-        analyzer = std::make_unique<ProcessAnalyzer>(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        analyzer.reset();
-        mockProc.reset();
-    }
 };
 
 TEST_F(BrokenProcTextTest, RejectsBrokenUptime) {
     EXPECT_EQ(SystemInfo{}.uptime, std::chrono::seconds{0});
-    mockProc->createVersion("Linux version 6.1.0");
+    mockProc.createVersion("Linux version 6.1.0");
     constexpr std::array<std::string_view, 7> badUptimes{
         "bad\n",
         "\n",
@@ -292,21 +266,21 @@ TEST_F(BrokenProcTextTest, RejectsBrokenUptime) {
         "123abc 0.0\n",
     };
     for (const auto content : badUptimes) {
-        mockProc->createFileAt("uptime", std::string(content));
-        auto result = analyzer->getSystemInfo();
+        mockProc.createFileAt("uptime", std::string(content));
+        auto result = analyzer.getSystemInfo();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
 }
 
 TEST_F(BrokenProcTextTest, SkipsBrokenPerCpuLabels) {
-    mockProc->createFileAt("stat",
+    mockProc.createFileAt("stat",
         "cpu  200 0 100 1600 0 0 0 0 0 0\n"
         "cpu999999999999 100 0 50 800 0 0 0 0 0 0\n"
         "cpu0X 100 0 50 800 0 0 0 0 0 0\n"
         "cpu-1 100 0 50 800 0 0 0 0 0 0\n"
         "cpu0 120 0 60 800 0 0 0 0 0 0\n");
-    auto mixed = analyzer->getPerCpuUsage(std::chrono::milliseconds(1));
+    auto mixed = analyzer.getPerCpuUsage(std::chrono::milliseconds(1));
     ASSERT_TRUE(mixed.has_value());
     ASSERT_EQ(mixed->cpuUsages.size(), 1U);
     EXPECT_EQ(mixed->cpuUsages[0].cpuId, 0);
@@ -322,8 +296,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenMeminfo) {
         "MemTotal: 12 kB\nSwapTotal: 12 kB extra\n",
     };
     for (const auto content : badMeminfo) {
-        mockProc->createFileAt("meminfo", std::string(content));
-        auto result = analyzer->getSystemMemoryInfo();
+        mockProc.createFileAt("meminfo", std::string(content));
+        auto result = analyzer.getSystemMemoryInfo();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
@@ -338,8 +312,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenLoadAverage) {
         "0.52 1.23\n",
     };
     for (const auto content : badLoadavg) {
-        mockProc->createFileAt("loadavg", std::string(content));
-        auto result = analyzer->getSystemLoadAverage();
+        mockProc.createFileAt("loadavg", std::string(content));
+        auto result = analyzer.getSystemLoadAverage();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
@@ -354,8 +328,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenStatActivityBootTimeAndCpu) {
         "intr 100 bad 50\n",
     };
     for (const auto content : badActivity) {
-        mockProc->createFileAt("stat", std::string(content));
-        auto result = analyzer->getSystemActivityStats();
+        mockProc.createFileAt("stat", std::string(content));
+        auto result = analyzer.getSystemActivityStats();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
@@ -367,8 +341,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenStatActivityBootTimeAndCpu) {
         "btime 1700000000 extra\n",
     };
     for (const auto content : badBootTime) {
-        mockProc->createFileAt("stat", std::string(content));
-        auto result = analyzer->getSystemBootTimeUnix();
+        mockProc.createFileAt("stat", std::string(content));
+        auto result = analyzer.getSystemBootTimeUnix();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
@@ -379,8 +353,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenStatActivityBootTimeAndCpu) {
         "cpu  100 0 50 800 0 0 0 0 bad 0\n",
     };
     for (const auto content : badCpu) {
-        mockProc->createFileAt("stat", std::string(content));
-        auto result = analyzer->getSystemCpuStats();
+        mockProc.createFileAt("stat", std::string(content));
+        auto result = analyzer.getSystemCpuStats();
         ASSERT_FALSE(result.has_value()) << content;
         EXPECT_EQ(result.error(), parseError) << content;
     }
@@ -400,9 +374,9 @@ TEST_F(BrokenProcTextTest, RejectsBrokenCpuAffinityList) {
         "1a",
     };
     for (const auto list : badLists) {
-        mockProc->buildProcess(pid).withName("badcpu").withParent(1)
+        mockProc.buildProcess(pid).withName("badcpu").withParent(1)
             .withStatusField("Cpus_allowed_list", std::string(list)).create();
-        auto result = analyzer->getProcessCpuAffinity(pid);
+        auto result = analyzer.getProcessCpuAffinity(pid);
         ASSERT_FALSE(result.has_value()) << list;
         EXPECT_EQ(result.error(), parseError) << list;
     }
@@ -410,7 +384,7 @@ TEST_F(BrokenProcTextTest, RejectsBrokenCpuAffinityList) {
 
 TEST_F(BrokenProcTextTest, RejectsBrokenResourceLimits) {
     constexpr int pid = 6101;
-    mockProc->buildProcess(pid).withName("badlim").withParent(1).create();
+    mockProc.buildProcess(pid).withName("badlim").withParent(1).create();
     const std::string header =
         "Limit                     Soft Limit           Hard Limit           Units     \n";
     constexpr std::array<std::string_view, 6> badRows{
@@ -422,8 +396,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenResourceLimits) {
         "Max cpu time\n",
     };
     for (const auto row : badRows) {
-        mockProc->createFileAt(std::to_string(pid) + "/limits", header + std::string(row));
-        auto result = analyzer->getProcessResourceLimits(pid);
+        mockProc.createFileAt(std::to_string(pid) + "/limits", header + std::string(row));
+        auto result = analyzer.getProcessResourceLimits(pid);
         ASSERT_FALSE(result.has_value()) << row;
         EXPECT_EQ(result.error(), parseError) << row;
     }
@@ -431,7 +405,7 @@ TEST_F(BrokenProcTextTest, RejectsBrokenResourceLimits) {
 
 TEST_F(BrokenProcTextTest, RejectsBrokenMemoryMaps) {
     constexpr int pid = 6102;
-    mockProc->buildProcess(pid).withName("badmap").withParent(1).create();
+    mockProc.buildProcess(pid).withName("badmap").withParent(1).create();
     constexpr std::array<std::string_view, 6> badRows{
         "7f0000000000-7f0000010000 r-xp nothex 08:01 1234 /usr/bin/ls\n",
         "7f0000000000-7f0000010000 r-xp 00001000 08:01 bad /usr/bin/ls\n",
@@ -441,8 +415,8 @@ TEST_F(BrokenProcTextTest, RejectsBrokenMemoryMaps) {
         "7f0000000000-7f0000010000 r-xp\n",
     };
     for (const auto row : badRows) {
-        mockProc->createFileAt(std::to_string(pid) + "/maps", std::string(row));
-        auto result = analyzer->getProcessMemoryMaps(pid);
+        mockProc.createFileAt(std::to_string(pid) + "/maps", std::string(row));
+        auto result = analyzer.getProcessMemoryMaps(pid);
         ASSERT_FALSE(result.has_value()) << row;
         EXPECT_EQ(result.error(), parseError) << row;
     }

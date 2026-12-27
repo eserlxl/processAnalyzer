@@ -6,38 +6,22 @@
 #include "analyzer/system_model.h"
 #include "utils/testing_framework.h"
 
-#include <filesystem>
-#include <memory>
 #include <string>
 #include <sys/statvfs.h>
 #include <vector>
 
 class GetSystemDiskUsageTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    GetSystemDiskUsageTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_diskusage_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_diskusage_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetSystemDiskUsageTest, ParsesRealMountPoint) {
-    // Use mockProc->getPath() as the mount point — it's a real directory statvfs can query.
-    std::string mountPoint = mockProc->getPath();
+    // Use mockProc.getPath() as the mount point — it's a real directory statvfs can query.
+    std::string mountPoint = mockProc.getPath();
     std::string mountsContent =
         "/dev/sda1 " + mountPoint + " ext4 rw,relatime 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc.createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -53,7 +37,7 @@ TEST_F(GetSystemDiskUsageTest, ParsesRealMountPoint) {
 }
 
 TEST_F(GetSystemDiskUsageTest, AvailableSpaceExcludesReservedBlocks) {
-    mockProc->createFileAt("mounts", "/dev/sda1 / ext4 rw,relatime 0 0\n");
+    mockProc.createFileAt("mounts", "/dev/sda1 / ext4 rw,relatime 0 0\n");
     const auto reservedBytes = [] {
         struct statvfs stats{};
         EXPECT_EQ(::statvfs("/", &stats), 0);
@@ -70,17 +54,17 @@ TEST_F(GetSystemDiskUsageTest, AvailableSpaceExcludesReservedBlocks) {
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
-    const auto root = mockProc->getPath();
+    const auto root = mockProc.getPath();
     std::string mountsContent = "/dev/sda1 " + root + " ext4 rw 0 0\n";
     for (const auto* type : {
              "proc", "sysfs", "devtmpfs", "cgroup", "cgroup2", "tmpfs", "devpts",
              "hugetlbfs", "mqueue", "debugfs", "tracefs", "securityfs", "pstore",
              "bpf", "autofs", "fusectl", "efivarfs", "configfs", "binfmt_misc", "squashfs", "ramfs",
          }) {
-        mockProc->createDirectoryAt(type);
+        mockProc.createDirectoryAt(type);
         mountsContent += "/dev/loop0 " + root + "/" + type + " " + type + " ro 0 0\n";
     }
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc.createFileAt("mounts", mountsContent);
 
     const auto mounts = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(mounts.has_value());
@@ -90,8 +74,8 @@ TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsMountsWithoutCapacity) {
-    const auto mountPoint = mockProc->getPath();
-    mockProc->createFileAt("mounts",
+    const auto mountPoint = mockProc.getPath();
+    mockProc.createFileAt("mounts",
         "/dev/sda1 /proc ext4 rw 0 0\n"
         "/dev/sda2 " + mountPoint + " ext4 rw 0 0\n");
 
@@ -102,7 +86,7 @@ TEST_F(GetSystemDiskUsageTest, SkipsMountsWithoutCapacity) {
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
-    mockProc->createFileAt("mounts", "/dev/sda99 " + mockProc->getPath() + "/missing ext4 rw 0 0\n");
+    mockProc.createFileAt("mounts", "/dev/sda99 " + mockProc.getPath() + "/missing ext4 rw 0 0\n");
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -110,9 +94,9 @@ TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
 }
 
 TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
-    mockProc->createDirectoryAt("my disk101");
-    mockProc->createDirectoryAt("other\tdir\n\\");
-    const std::string plainPath = mockProc->getPath();
+    mockProc.createDirectoryAt("my disk101");
+    mockProc.createDirectoryAt("other\tdir\n\\");
+    const std::string plainPath = mockProc.getPath();
     const std::string realPath = plainPath + "/my disk101";
     const std::string escapedPath = plainPath + "/my\\040disk101";
     const std::string specialRealPath = plainPath + "/other\tdir\n\\";
@@ -121,7 +105,7 @@ TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
         "/dev/sda1 " + plainPath + " ext4 rw,relatime 0 0\n"
         "label\\043disk\\0401 " + escapedPath + " ext4 rw,relatime 0 0\n"
         "/dev/sd\\134040\\0111\\012x " + specialEscapedPath + " ext4 rw,relatime 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc.createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -138,8 +122,8 @@ TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
 }
 
 TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
-    const std::string overlayPath = mockProc->getPath();
-    for (const auto* dir : {"ntfs", "sshfs", "fuse", "doc", "gvfs"}) mockProc->createDirectoryAt(dir);
+    const std::string overlayPath = mockProc.getPath();
+    for (const auto* dir : {"ntfs", "sshfs", "fuse", "doc", "gvfs"}) mockProc.createDirectoryAt(dir);
     std::string mountsContent =
         "overlay " + overlayPath + " overlay rw,relatime 0 0\n"
         "/dev/sdb1 " + overlayPath + "/ntfs fuseblk rw,nosuid,nodev 0 0\n"
@@ -147,7 +131,7 @@ TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
         "custom " + overlayPath + "/fuse fuse rw 0 0\n"
         "portal " + overlayPath + "/doc fuse.portal rw 0 0\n"
         "gvfsd-fuse " + overlayPath + "/gvfs fuse.gvfsd-fuse rw 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc.createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -165,9 +149,9 @@ TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
 }
 
 TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
-    const std::string overmountedPath = mockProc->getPath();
-    mockProc->createDirectoryAt("hidden_by_tmpfs");
-    mockProc->createDirectoryAt("automounted");
+    const std::string overmountedPath = mockProc.getPath();
+    mockProc.createDirectoryAt("hidden_by_tmpfs");
+    mockProc.createDirectoryAt("automounted");
     const std::string hiddenPath = overmountedPath + "/hidden_by_tmpfs";
     const std::string autoPath = overmountedPath + "/automounted";
     std::string mountsContent =
@@ -177,7 +161,7 @@ TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
         "tmpfs " + hiddenPath + " tmpfs rw,nosuid,nodev 0 0\n"
         "systemd-1 " + autoPath + " autofs rw,relatime 0 0\n"
         "/dev/sdd1 " + autoPath + " ext4 rw,relatime 0 0\n";
-    mockProc->createFileAt("mounts", mountsContent);
+    mockProc.createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
@@ -194,10 +178,10 @@ TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
 }
 
 TEST_F(GetSystemDiskUsageTest, UnnamedTmpfsHidesOlderMountAndCarriageReturnStaysInPath) {
-    const auto root = mockProc->getPath();
-    mockProc->createDirectoryAt("disk\rname");
+    const auto root = mockProc.getPath();
+    mockProc.createDirectoryAt("disk\rname");
     const auto path = root + "/disk\rname";
-    mockProc->createFileAt("mounts",
+    mockProc.createFileAt("mounts",
         "/dev/sda1 " + root + " ext4 rw 0 0\n"
         " " + root + " tmpfs rw 0 0\n"
         " " + path + " fuse.my\\040type rw 0 0\n"

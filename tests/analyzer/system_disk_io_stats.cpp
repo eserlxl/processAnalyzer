@@ -8,32 +8,16 @@
 
 #include <chrono>
 #include <cmath>
-#include <filesystem>
-#include <memory>
 #include <string>
 
 class GetSystemDiskIoStatsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    GetSystemDiskIoStatsTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_diskio_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_diskio_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetSystemDiskIoStatsTest, ParsesDiskstatsEntry) {
-    mockProc->createFileAt("diskstats",
+    mockProc.createFileAt("diskstats",
         "   8   0 sda 1000 200 50000 1200 500 100 20000 600 0 800 1800 0 0 0 0 0 0\n");
 
     auto result = analyzer.getSystemDiskIoStats();
@@ -56,7 +40,7 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesDiskstatsEntry) {
 }
 
 TEST_F(GetSystemDiskIoStatsTest, ParsesNonZeroIoInProgress) {
-    mockProc->createFileAt("diskstats",
+    mockProc.createFileAt("diskstats",
         "   8   0 sda 1000 200 50000 1200 500 100 20000 600 3 800 1800 0 0 0 0 0 0\n");
 
     auto result = analyzer.getSystemDiskIoStats();
@@ -69,7 +53,7 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesNonZeroIoInProgress) {
 }
 
 TEST_F(GetSystemDiskIoStatsTest, ParsesMultipleDevices) {
-    mockProc->createFileAt("diskstats",
+    mockProc.createFileAt("diskstats",
         "   8   0 sda 1000 200 50000 1200 500 100 20000 600 0 800 1800 0 0 0 0 0 0\n"
         "   8   1 sda1 100 20 5000 120 50 10 2000 60 0 80 180 0 0 0 0 0 0\n");
 
@@ -90,7 +74,7 @@ TEST_F(GetSystemDiskIoStatsTest, RejectsOneBrokenRowAmongDevices) {
                              "8 1 sdb 1 2 3 4 5 6 7 8 9 10 ";
     for (const auto* counter : {"", "-1", "11x", "18446744073709551616", "11 bad"}) {
         SCOPED_TRACE(counter);
-        mockProc->createFileAt("diskstats", rows + counter + '\n');
+        mockProc.createFileAt("diskstats", rows + counter + '\n');
         EXPECT_EQ(analyzer.getSystemDiskIoStats(),
                   std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError)));
     }

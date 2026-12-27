@@ -6,15 +6,8 @@
 #include "analyzer/system_model.h"
 #include "utils/testing_framework.h" // For MockProc
 
-#include <filesystem>
-#include <memory>
-
 class GetSystemMemoryInfoTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
     static constexpr unsigned long kMemTotal = 16384;
     static constexpr unsigned long kMemFree = 8192;
     static constexpr unsigned long kMemAvailable = 10000;
@@ -23,18 +16,8 @@ protected:
     static constexpr unsigned long kSwapTotal = 2048;
     static constexpr unsigned long kSwapFree = 2000;
 
-    GetSystemMemoryInfoTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_meminfo_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
+    MockProc mockProc{"mock_proc_meminfo_test"};
+    ProcessAnalyzer analyzer{mockProc.getPath()};
 };
 
 TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
@@ -47,7 +30,7 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
     data.swapTotalKb = kSwapTotal;
     data.swapFreeKb = kSwapFree;
     // Real files also have a label that contains another one, and lines without a unit.
-    mockProc->createFileAt("meminfo", data.toString() + "SwapCached: 1 kB\nHugePages_Total: 0\n");
+    mockProc.createFileAt("meminfo", data.toString() + "SwapCached: 1 kB\nHugePages_Total: 0\n");
 
     auto result = analyzer.getSystemMemoryInfo();
     ASSERT_TRUE(result.has_value());
@@ -69,7 +52,7 @@ TEST_F(GetSystemMemoryInfoTest, MissingMeminfoReturnsError) {
 TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {
     for (const auto* contents : {"MemFree: 12 kB\n", "MemTotal: 0 kB\n"}) {
         SCOPED_TRACE(contents);
-        mockProc->createFileAt("meminfo", contents);
+        mockProc.createFileAt("meminfo", contents);
         const auto result = analyzer.getSystemMemoryInfo();
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
@@ -78,7 +61,7 @@ TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {
 
 TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoWithoutSwapFields) {
     // Meminfo with no swap lines — swapTotal and swapFree must default to 0.
-    mockProc->createFileAt("meminfo",
+    mockProc.createFileAt("meminfo",
         "MemTotal:      16384 kB\n"
         "MemFree:        8192 kB\n"
         "MemAvailable:  10000 kB\n"

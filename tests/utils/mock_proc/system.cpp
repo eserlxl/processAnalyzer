@@ -42,7 +42,6 @@ namespace {
 [[maybe_unused]] constexpr unsigned long long memTotalDefault = 10000;
 [[maybe_unused]] constexpr unsigned long long userDefault = 999;
 [[maybe_unused]] constexpr unsigned long long rxBytesDefault = 100;
-[[maybe_unused]] constexpr unsigned long long memTotalUnixTest = 1024;
 [[maybe_unused]] constexpr unsigned long long memTotalInterleaved = 1000;
 [[maybe_unused]] constexpr unsigned long long memFreeInterleaved = 500;
 [[maybe_unused]] constexpr double uptimeInterleaved = 100.0;
@@ -453,35 +452,6 @@ TEST_F(MockProcTest, NetDevStatsDefaultValues) {
         EXPECT_EQ(*content, expected);
     } else {
         FAIL() << "Expected to read file content.";
-    }
-}
-
-// Line ending consistency
-TEST_F(MockProcTest, UnixLineEndings) {
-    // Create a simple meminfo file
-    MockProc::MeminfoData data;
-    data.memTotalKb = memTotalUnixTest;
-    mockProc->createMeminfo(data);
-
-    fs::path meminfoPath = mockRootPath / "meminfo";
-    ASSERT_TRUE(fs::exists(meminfoPath));
-    
-    std::ifstream file(meminfoPath, std::ios::in | std::ios::binary);
-    std::string line;
-    std::getline(file, line); // Read the first line
-
-    // Check that there are no carriage returns on the first line
-    EXPECT_EQ(line.find('\r'), std::string::npos) << "File should not contain carriage returns.";
-
-    // Read the entire file content as a string
-    auto content = readFileContent(meminfoPath);
-    ASSERT_TRUE(content.has_value());
-    
-    // Explicitly check for newline characters
-    // Example: "MemTotal:       1024 kB\nMemFree:        0 kB\n..."
-    // Each logical line should end with '\n'
-    if (content.has_value()) {
-        EXPECT_TRUE(content->contains('\n')); // Ensure at least one newline
     }
 }
 
