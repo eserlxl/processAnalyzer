@@ -118,7 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `queryProcesses()`, `snapshot()`, and process usage scans stop and return the system error when a process read runs out of file descriptors or memory.
 - `getParentProcess()` recognizes PID 1 as a parent. `getAllDescendantProcesses()` returns descendants once each, level by level.
 - `getNetworkConnections()` reports socket table and descriptor read errors. Connection filters skip unreadable processes.
-- `getProcessOpenFileDetails()` classifies deleted regular files as `file` and sockets opened with `O_PATH` as `socket`. It skips descriptors that are gone when checked and omits its own directory handle when listing the calling process.
+- `getProcessOpenFileDetails()` classifies deleted regular files as `file` and sockets opened with `O_PATH` as `socket`. It skips descriptors that are gone when checked and omits its own directory handle when listing the calling process. It does not wait for a network mount whose server is gone.
 - `getProcessEnvironment()` returns a vector of `KEY=VALUE` strings, empty for zombies.
 - `getProcessDetails()`, `sendSignal()`, `setProcessPriority()`, and `setProcessCpuAffinity()` return `analyzerProcessNotFound` for thread IDs other than the process ID. Control operations that fail with `EINVAL` return `invalidArgument`.
 - `getSystemMemoryInfo()` returns `analyzerParsingError` if `MemTotal` is missing or zero.

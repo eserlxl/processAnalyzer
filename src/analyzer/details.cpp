@@ -8,6 +8,8 @@
 #include "utils/time.h"
 #include "analyzer/internal/helpers.h"
 
+#include <cerrno>
+#include <fcntl.h>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -16,6 +18,7 @@
 #include <limits>
 #include <linux/magic.h>
 #include <ranges>
+#include <sys/stat.h>
 #include <sys/vfs.h>
 #include <type_traits>
 #include <unistd.h>
@@ -108,15 +111,20 @@ bool isGone(const std::error_code& error) {
 // The entry in the fd folder leads to the open file itself, also when that was
 // deleted or renamed. The text of the link may name another file by now.
 OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& ec) {
-    switch (std::filesystem::status(entry, ec).type()) {
-        case std::filesystem::file_type::regular:
+    struct statx info{};
+    // With a sync, a network mount whose server is gone would block the call.
+    if (::statx(AT_FDCWD, entry.c_str(), AT_STATX_DONT_SYNC, STATX_TYPE, &info) != 0) {
+        ec.assign(errno, std::generic_category());
+    }
+    switch (info.stx_mode & S_IFMT) {
+        case S_IFREG:
             return OpenFileType::file;
-        case std::filesystem::file_type::character:
-        case std::filesystem::file_type::block:
+        case S_IFCHR:
+        case S_IFBLK:
             return OpenFileType::device;
-        case std::filesystem::file_type::fifo:
+        case S_IFIFO:
             return OpenFileType::pipe;
-        case std::filesystem::file_type::socket:
+        case S_IFSOCK:
             return OpenFileType::socket;
         default:
             return OpenFileType::other;
