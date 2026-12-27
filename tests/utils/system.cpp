@@ -7,11 +7,16 @@
 #include "utils/types.h"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 constexpr const char* kTestVarName = "PROC_ANALYZER_TEST_VAR";
@@ -237,6 +242,33 @@ TEST_F(ExecuteCommandTest, KilledBySignalReportsSignalExitCode) {
     auto result = utils::executeCommand("kill -TERM $$");
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value().exitCode, signalExitBase + SIGTERM);
+}
+
+TEST_F(ExecuteCommandTest, KeepsOutputWhenHandlerReapsShell) {
+    std::array<int, 2> gate{};
+    ASSERT_EXIT({
+        // The background reader holds both output pipes open until the handler
+        // reaps the shell and closes the write end of this pipe on descriptor 1.
+        if (::prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) ::_exit(EXIT_FAILURE);
+        ::close(STDIN_FILENO);
+        ::close(STDOUT_FILENO);
+        if (::pipe(gate.data()) != 0) ::_exit(EXIT_FAILURE);
+
+        struct sigaction action {};
+        action.sa_handler = [](int) {
+            const int saved = errno;
+            int status = 0;
+            while (::waitpid(-1, &status, WNOHANG) > 0) ::close(STDOUT_FILENO);
+            errno = saved;
+        };
+        ::sigemptyset(&action.sa_mask);
+        if (::sigaction(SIGCHLD, &action, nullptr) != 0) ::_exit(EXIT_FAILURE);
+
+        const auto result = utils::executeCommand("echo out; echo err >&2; exec 3<&0; read line <&3 &");
+        ::waitpid(-1, nullptr, 0); // Collect the reader if the handler hasn't already.
+        ::_exit(result && result->exitCode == -1 && result->stdoutStr == "out\n" && result->stderrStr == "err\n"
+                    ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(ExecuteCommandTest, RejectsEmbeddedNul) {

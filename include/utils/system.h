@@ -19,6 +19,8 @@ struct CommandOutput {
 };
 // Runs the text through /bin/sh -c, so text from outside must be escaped by the
 // caller or it can run any command. The exit code is 128 + N after signal N.
+// If the status is no longer available (ECHILD), the captured output is
+// returned with exitCode set to -1.
 Result<CommandOutput> executeCommand(std::string_view command);
 
 

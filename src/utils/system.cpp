@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace utils {
 
@@ -31,8 +32,14 @@ namespace {
     int spawnShell(std::string command, int stdoutFd, int stderrFd, pid_t& child) {
         posix_spawn_file_actions_t actions;
         if (const int err = ::posix_spawn_file_actions_init(&actions); err != 0) return err;
-        int err = ::posix_spawn_file_actions_adddup2(&actions, stdoutFd, STDOUT_FILENO);
-        if (err == 0) err = ::posix_spawn_file_actions_adddup2(&actions, stderrFd, STDERR_FILENO);
+        std::array redirects{std::pair{stdoutFd, STDOUT_FILENO}, std::pair{stderrFd, STDERR_FILENO}};
+        // Redirecting stdout first would overwrite the error pipe if it occupies fd 1.
+        if (stderrFd == STDOUT_FILENO) std::swap(redirects[0], redirects[1]);
+        int err = 0;
+        for (const auto& [from, to] : redirects) {
+            err = ::posix_spawn_file_actions_adddup2(&actions, from, to);
+            if (err != 0) break;
+        }
         if (err == 0) {
             std::string shell = "/bin/sh";
             std::string flag = "-c";
@@ -115,11 +122,17 @@ Result<CommandOutput> executeCommand(::std::string_view command) {
     stderrRead.close();
 
     int status = 0;
-    while (::waitpid(child, &status, 0) < 0) {
-        if (errno != EINTR) return failure(errno);
+    pid_t waited = -1;
+    do {
+        waited = ::waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited < 0) {
+        if (errno != ECHILD) return failure(errno);
+        output.exitCode = -1;
+    } else {
+        output.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : signalExitCodeBase + WTERMSIG(status);
     }
     if (readError != 0) return failure(readError);
-    output.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : signalExitCodeBase + WTERMSIG(status);
     return output;
 }
 
