@@ -24,6 +24,13 @@ TEST_F(PathSpellingTest, MakeRelativeHandlesMissingPathsWithOrWithoutLeadingDot)
     fs::current_path(original);
 }
 
+TEST(PathUtilsTest, MakeRelativeTakesAnEmptyPathForTheCurrentDirectory) {
+    EXPECT_EQ(utils::makeRelative("report.csv", utils::getParentPath("index.html")), "report.csv");
+    EXPECT_EQ(utils::makeRelative("a/b", ""), "a/b");
+    EXPECT_EQ(utils::makeRelative("", "a"), "..");
+    EXPECT_EQ(utils::makeRelative("", ""), ".");
+}
+
 using EmbeddedNulTest = TempDirTest;
 
 TEST_F(EmbeddedNulTest, RejectsInvalidPathInEitherPosition) {

@@ -18,11 +18,12 @@ Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path) {
 }
 
 Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base) {
-    auto absolutePath = getAbsolutePath(path);
+    // An empty path, such as the parent of a bare file name, stands for the current directory.
+    auto absolutePath = getAbsolutePath(path.empty() ? "." : path);
     if (!absolutePath) {
         return absolutePath;
     }
-    auto absoluteBase = getAbsolutePath(base);
+    auto absoluteBase = getAbsolutePath(base.empty() ? "." : base);
     if (!absoluteBase) {
         return absoluteBase;
     }

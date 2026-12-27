@@ -257,6 +257,18 @@ TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
     }
 }
 
+TEST_F(FileResultTest, LargeFilesFitInMemoryOnce) {
+    constexpr size_t size = 5'000'000;
+    ASSERT_TRUE(utils::writeTextFile(testDir / "large", std::string(size, 'x')));
+    const auto bytes = utils::readBinaryFile(testDir / "large");
+    const auto text = utils::readTextFile(testDir / "large");
+    ASSERT_TRUE(bytes.has_value() && text.has_value());
+    EXPECT_EQ(bytes->size(), size);
+    EXPECT_EQ(bytes->capacity(), size);
+    EXPECT_EQ(text->size(), size);
+    EXPECT_EQ(text->capacity(), size);
+}
+
 TEST_F(FileResultTest, ScopedFdCloseLeavesReusedDescriptorOpen) {
     const int number = ::dup(STDERR_FILENO);
     ASSERT_GE(number, 0);

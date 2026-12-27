@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <limits>
+#include <sys/stat.h>
 #include <type_traits>
 #include <unistd.h>
 #include <vector>
@@ -73,6 +74,12 @@ Result<Container> readFromPath(int directoryFd, const ::std::filesystem::path& p
     const auto count = static_cast<size_t>(bytesRead);
     if (count > content.max_size() || content.size() > content.max_size() - count) {
       return ::std::unexpected(make_error_code(UtilsError::fileTooLarge));
+    }
+
+    // Without its size, a large file would be copied again each time the buffer grows.
+    struct stat status{};
+    if (content.empty() && count == chunk.size() && ::fstat(fd.get(), &status) == 0 && S_ISREG(status.st_mode)) {
+      content.reserve(static_cast<size_t>(status.st_size));
     }
 
     if constexpr (::std::is_same_v<Container, ::std::string>) {

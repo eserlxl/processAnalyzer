@@ -216,7 +216,7 @@ int main() {
 Include `utils/path.h`.
 
 - `Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path)`: Returns the canonical path.
-- `Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base)` makes `path` relative to `base`. A leading `./` on either argument leaves the result unchanged, even for missing paths.
+- `Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base)` makes `path` relative to `base`. An empty argument stands for the current directory. A leading `./` on either argument leaves the result unchanged, even for missing paths.
 - `Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2)` checks whether both paths refer to the same file. Use `result && *result` to confirm equivalence.
 - `Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path)` returns an absolute path or an error.
 - `std::string getFileName(const std::filesystem::path& path)`: Extracts the file name from a path.
