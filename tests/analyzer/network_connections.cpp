@@ -350,6 +350,12 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
     for (const auto& connection : *result) ports.push_back(connection.localPort);
     EXPECT_EQ(ports, (std::vector<uint16_t>{httpPort, httpPort + 1, httpPort + 2, httpsPort}));
 
+    // Our own tables are not searched twice for a socket that they do not list.
+    mockProc.createFdDir(firstPid, {{socketFd, "socket:[1001]"}, {socketFd + 1, "socket:[1006]"}});
+    const auto ownConnections = analyzer.getNetworkConnections(firstPid);
+    ASSERT_TRUE(ownConnections.has_value());
+    EXPECT_EQ(ownConnections->size(), 1U);
+
     // The table read for the first match serves the later process, too.
     const auto matches = analyzer.queryProcesses(filter);
     ASSERT_TRUE(matches.has_value());
