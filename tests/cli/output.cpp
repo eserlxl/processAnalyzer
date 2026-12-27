@@ -8,6 +8,7 @@
 
 #include <array>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -267,6 +268,50 @@ TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
                       "{\"uid\": null, \"start-time\": null, \"elapsed-time\": null, \"nice\": 0}\n");
 }
 
+TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
+    constexpr long long readBytes = 1234567890123456789LL;
+    constexpr long long writeBytes = 4294967296LL;
+    auto known = makeProcess();
+    known.cpuUserTimeTicks = 3;
+    known.cpuKernelTimeTicks = 2;
+    known.ioAvailable = true;
+    known.ioReadBytes = readBytes;
+    known.ioWriteBytes = writeBytes;
+    known.priority = -2;
+    const std::vector<ProcessInfo> records{known, ProcessInfo{}};
+    const std::vector<std::string> columns{
+        "cpu-time", "cpu-user-time", "cpu-kernel-time", "io-read", "io-write", "priority",
+    };
+
+    testing::internal::CaptureStdout();
+    printProcessTable(records, columns, false);
+    const auto table = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(table.starts_with("CPU-TIME(TICKS) CPU-USER-TIME(TICKS) CPU-KERNEL-TIME(TICKS) "
+                                  "IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
+    EXPECT_TRUE(table.contains("\n5               3                    2                      "
+                               "1234567890123456789 4294967296       -2")) << table;
+    EXPECT_TRUE(table.contains("N/A              N/A")) << table;
+
+    testing::internal::CaptureStdout();
+    printProcessCsv(records, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "cpu-time,cpu-user-time,cpu-kernel-time,io-read,io-write,priority\n"
+              "5,3,2,1234567890123456789,4294967296,-2\n0,0,0,N/A,N/A,0\n");
+
+    for (const auto print : {printProcessJson, printProcessNdjson}) {
+        testing::internal::CaptureStdout();
+        print(records, columns);
+        const auto output = testing::internal::GetCapturedStdout();
+        for (const char* entry : {
+                 "\"cpu-time\": 5", "\"cpu-user-time\": 3", "\"cpu-kernel-time\": 2",
+                 "\"io-read\": 1234567890123456789", "\"io-write\": 4294967296", "\"priority\": -2",
+                 "\"io-read\": null", "\"io-write\": null",
+             }) {
+            EXPECT_TRUE(output.contains(entry)) << entry << '\n' << output;
+        }
+    }
+}
+
 TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
     constexpr unsigned long long kUserTicks = 4200;
     constexpr unsigned long long kKernelTicks = 1800;
@@ -438,6 +483,29 @@ TEST(OutputFieldTest, EmitsOneRawValuePerLine) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_EQ(out, "100\n200\n");
+}
+
+TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown) {
+    auto known = makeProcess();
+    known.cpuUserTimeTicks = std::numeric_limits<long long>::max();
+    known.cpuKernelTimeTicks = 1;
+    known.ioAvailable = true;
+    known.ioWriteBytes = 2;
+    known.priority = -3;
+    const std::vector<ProcessInfo> records{known, ProcessInfo{}};
+
+    for (const auto& [field, expected] : std::array{
+             std::pair{"cpu-time", "9223372036854775808\n0\n"},
+             std::pair{"cpu-user-time", "9223372036854775807\n0\n"},
+             std::pair{"cpu-kernel-time", "1\n0\n"},
+             std::pair{"io-read", "0\nN/A\n"},
+             std::pair{"io-write", "2\nN/A\n"},
+             std::pair{"priority", "-3\n0\n"},
+         }) {
+        testing::internal::CaptureStdout();
+        printProcessField(records, field);
+        EXPECT_EQ(testing::internal::GetCapturedStdout(), expected) << field;
+    }
 }
 
 // A string field is emitted verbatim — no quoting, braces, or delimiters — so

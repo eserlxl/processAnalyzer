@@ -77,11 +77,12 @@ namespace {
         "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING", "UNKNOWN", "UNCONN",
     });
 
-    constexpr std::array<std::string_view, 15> validColumns = {
+    constexpr auto validColumns = std::to_array<std::string_view>({
         "pid", "ppid", "uid", "user", "name", "state", "rss", "vm",
         "threads", "cmdline", "start-time", "elapsed-time",
         "exec-path", "nice", "cwd",
-    };
+        "cpu-time", "cpu-user-time", "cpu-kernel-time", "io-read", "io-write", "priority",
+    });
 
     bool isValidColumn(std::string_view column) {
         return std::ranges::find(validColumns, column) != validColumns.end();
@@ -440,7 +441,8 @@ void printUsage() {
               << "  --columns <col1,col2,...> Select specific columns to display\n"
               << "                           Use distinct columns with table, csv, json, or ndjson.\n"
               << "                           Valid: pid, ppid, uid, user, name, state, rss, vm,\n"
-              << "                           threads, cmdline, start-time, elapsed-time, exec-path, nice, cwd\n"
+              << "                           threads, cmdline, start-time, elapsed-time, exec-path, nice, cwd,\n"
+              << "                           cpu-time, cpu-user-time, cpu-kernel-time, io-read, io-write, priority\n"
               << "  --no-truncate-cmdline    Show full command lines in tables and add them to trees\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Top, system, and summary accept only json with --output.\n"

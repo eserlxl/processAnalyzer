@@ -1813,6 +1813,31 @@ private:
     std::streambuf* originalError = nullptr;
 };
 
+TEST_F(OptionValueTest, SortKeysAreColumns) {
+    testing::internal::CaptureStdout();
+    printUsage();
+    const auto help = testing::internal::GetCapturedStdout();
+    const auto start = help.find("--columns");
+    ASSERT_NE(start, std::string::npos);
+    const auto columnsHelp = help.substr(start, help.find("\n  --", start) - start);
+
+    for (const char* key : {
+             "pid", "ppid", "uid", "user", "name", "state", "rss", "vm", "threads", "start-time",
+             "cmdline", "exec-path", "cwd", "cpu-time", "cpu-user-time", "cpu-kernel-time",
+             "io-read", "io-write", "priority",
+         }) {
+        SCOPED_TRACE(key);
+        const auto columns = parse({"list", "--sort-by", key, "--columns", key});
+        ASSERT_TRUE(columns);
+        EXPECT_TRUE(columns->sortBy);
+        EXPECT_EQ(columns->selectedColumns, std::vector<std::string>{key});
+        const auto field = parse({"list", "--field", key});
+        ASSERT_TRUE(field);
+        EXPECT_EQ(field->singleField, key);
+        EXPECT_TRUE(columnsHelp.contains(key));
+    }
+}
+
 TEST_F(OptionValueTest, PreservesTracingStopAndValidatesOtherStates) {
     for (const auto& [input, expected] : std::to_array<std::pair<const char*, char>>({
              {"t", 't'}, {"T", 'T'}, {"r", 'R'}, {"x", 'X'}, {"i", 'I'},

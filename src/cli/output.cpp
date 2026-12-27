@@ -22,6 +22,7 @@ namespace {
     std::optional<std::string> getProcessInfoValue(const ProcessInfo& info, std::string_view col) {
         if (col == "uid" && !info.uidKnown) return std::nullopt;
         if ((col == "start-time" || col == "elapsed-time") && !info.startTimeKnown) return std::nullopt;
+        if ((col == "io-read" || col == "io-write") && !info.ioAvailable) return std::nullopt;
         if (col == "pid") return std::to_string(info.pid);
         if (col == "ppid") return std::to_string(info.ppid);
         if (col == "uid") return std::to_string(info.uid);
@@ -40,6 +41,14 @@ namespace {
         if (col == "exec-path") return info.executablePath;
         if (col == "nice") return std::to_string(info.nice);
         if (col == "cwd") return info.currentWorkingDirectory;
+        if (col == "cpu-time") {
+            return std::to_string(static_cast<unsigned long long>(info.cpuUserTimeTicks) + info.cpuKernelTimeTicks);
+        }
+        if (col == "cpu-user-time") return std::to_string(info.cpuUserTimeTicks);
+        if (col == "cpu-kernel-time") return std::to_string(info.cpuKernelTimeTicks);
+        if (col == "io-read") return std::to_string(info.ioReadBytes);
+        if (col == "io-write") return std::to_string(info.ioWriteBytes);
+        if (col == "priority") return std::to_string(info.priority);
         std::unreachable();
     }
 
@@ -113,6 +122,12 @@ namespace {
             {.name = "exec-path",    .width = 30, .numeric = false},
             {.name = "nice",         .width = 6,  .numeric = true},
             {.name = "cwd",          .width = 30, .numeric = false},
+            {.name = "cpu-time",        .width = 15, .numeric = true},
+            {.name = "cpu-user-time",   .width = 20, .numeric = true},
+            {.name = "cpu-kernel-time", .width = 22, .numeric = true},
+            {.name = "io-read",         .width = 16, .numeric = true},
+            {.name = "io-write",        .width = 16, .numeric = true},
+            {.name = "priority",        .width = 8,  .numeric = true},
         });
         for (const auto& spec : columnSpecs) {
             if (spec.name == col) {
@@ -265,6 +280,8 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
         std::string title = name;
         std::ranges::transform(title, title.begin(), ::toupper);
         if (name == "rss" || name == "vm") title += "(KB)";
+        if (name == "cpu-time" || name == "cpu-user-time" || name == "cpu-kernel-time") title += "(TICKS)";
+        if (name == "io-read" || name == "io-write") title += "(B)";
         if (name == "start-time") title += " (UTC)";
         appendCell(header, title, col.width, false);
         appendCell(rule, std::string(col.width, '-'), col.width, false);

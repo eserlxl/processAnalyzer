@@ -91,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list`, `name`, and `user` support tree output.
 - `--name-regex` and `--cmdline-regex` filter by regular expression.
 - `--field` prints a raw column without a header or quoting. Text can contain line breaks. Use `--output ndjson` for one record per process.
+- `--columns` and `--field` now accept `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
 - `show` and `pid` can display CPU affinity with `--affinity`.
 - `top` ranks filtered processes by CPU, disk I/O, or resident memory and accepts a row limit with `--count`.
 - `system` reports rates for context switches, interrupts, and process and thread creation.

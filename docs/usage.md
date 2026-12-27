@@ -350,9 +350,9 @@ When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched.
 
-Unknown UIDs, start times, and elapsed times appear as `N/A` in text and
-`null` in JSON and NDJSON. The detailed report shows `N/A` for unreadable
-I/O counters.
+Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
+as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`
+in JSON and NDJSON.
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
@@ -387,6 +387,12 @@ Use these names with `--columns` or `--field`.
 | `exec-path` | Path to the executable |
 | `nice` | Nice value, from -20 to 19 |
 | `cwd` | Current working directory |
+| `cpu-time` | Total user and kernel CPU time (clock ticks) |
+| `cpu-user-time` | User CPU time (clock ticks) |
+| `cpu-kernel-time` | Kernel CPU time (clock ticks) |
+| `io-read` | Total bytes read |
+| `io-write` | Total bytes written |
+| `priority` | Kernel priority (lower values mean higher priority) |
 
 ### Inspection Options
 
