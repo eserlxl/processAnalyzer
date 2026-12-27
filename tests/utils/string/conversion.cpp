@@ -94,6 +94,9 @@ TEST(StringConversionTest, ToLongValid) {
     EXPECT_EQ(utils::toLong("101", 2).value(), 5L); // Binary
     EXPECT_EQ(utils::toLong("10", 8).value(), 8L); // Octal
     EXPECT_EQ(utils::toLong("Z", 36).value(), 35L);
+    for (const auto limit : {std::numeric_limits<long>::min(), std::numeric_limits<long>::max()}) {
+        EXPECT_EQ(utils::toLong(std::to_string(limit)), limit);
+    }
 }
 
 TEST(StringConversionTest, ToLongInvalid) {

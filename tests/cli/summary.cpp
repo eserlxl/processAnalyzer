@@ -5,7 +5,9 @@
 #include "cli/summary.h"
 #include "analyzer/process_model.h"
 
+#include <cstddef>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -27,15 +29,16 @@ TEST(SummaryTest, AggregatesCountsAndTotals) {
         makeProc("S", 2, 100, 1000),
         makeProc("R", 1, 50, 500),
         makeProc("S", 3, 25, 250),
+        makeProc("T", 1, 0, 0), // stopped
+        makeProc("t", 1, 0, 0), // stopped by a debugger
     };
     const ProcessSummary s = summarizeProcesses(procs);
 
-    EXPECT_EQ(s.processCount, 3U);
-    EXPECT_EQ(s.totalThreads, 6);
+    EXPECT_EQ(s.processCount, 5U);
+    EXPECT_EQ(s.totalThreads, 8);
     EXPECT_EQ(s.totalResidentMemoryKB, 175);
     EXPECT_EQ(s.totalVirtualMemoryKB, 1750);
-    EXPECT_EQ(s.countByState.at("S"), 2U);
-    EXPECT_EQ(s.countByState.at("R"), 1U);
+    EXPECT_EQ(s.countByState, (std::map<std::string, std::size_t>{{"R", 1}, {"S", 2}, {"T", 1}, {"t", 1}}));
     EXPECT_EQ(s.zombieCount, 0U);
 }
 

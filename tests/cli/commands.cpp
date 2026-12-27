@@ -74,10 +74,12 @@ TEST_F(CliCommandsTest, ListNdjson) {
 
 TEST_F(CliCommandsTest, ListField) {
     args.singleField = "pid";
+    constexpr int lowPid = 20;
+    mockProc.buildProcess(lowPid).withParent(workerPid).create(); // The last one in the order of parents.
 
     expectSuccess();
 
-    EXPECT_EQ(out.str(), "100\n200\n");
+    EXPECT_EQ(out.str(), "20\n100\n200\n");
 }
 
 TEST_F(CliCommandsTest, ListFieldWithNoMatches) {

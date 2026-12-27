@@ -42,6 +42,7 @@ TEST(StringManipulationTest, TrimInternalWhitespace) {
 // --- toLower ---
 TEST(StringManipulationTest, ToLowerAllUppercase) {
     EXPECT_EQ(utils::toLower("HELLO"), "hello");
+    EXPECT_EQ(utils::toLower("A-Z"), "a-z");
 }
 
 TEST(StringManipulationTest, ToLowerAllLowercase) {
@@ -53,7 +54,7 @@ TEST(StringManipulationTest, ToLowerMixedCase) {
 }
 
 TEST(StringManipulationTest, ToLowerNonAlphabetic) {
-    EXPECT_EQ(utils::toLower("123!@#"), "123!@#");
+    EXPECT_EQ(utils::toLower("123!@#[`{"), "123!@#[`{");
 }
 
 TEST(StringManipulationTest, ToLowerEmptyString) {
@@ -68,6 +69,7 @@ TEST(StringManipulationTest, ToLowerNonASCII) {
 // --- toUpper ---
 TEST(StringManipulationTest, ToUpperAllLowercase) {
     EXPECT_EQ(utils::toUpper("hello"), "HELLO");
+    EXPECT_EQ(utils::toUpper("a-z"), "A-Z");
 }
 
 TEST(StringManipulationTest, ToUpperAllUppercase) {
@@ -79,7 +81,7 @@ TEST(StringManipulationTest, ToUpperMixedCase) {
 }
 
 TEST(StringManipulationTest, ToUpperNonAlphabetic) {
-    EXPECT_EQ(utils::toUpper("123!@#"), "123!@#");
+    EXPECT_EQ(utils::toUpper("123!@#[`{"), "123!@#[`{");
 }
 
 TEST(StringManipulationTest, ToUpperEmptyString) {
