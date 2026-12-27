@@ -368,12 +368,13 @@ namespace {
     }
 
     // Rewrites a valid pattern for a search that only asks whether there is a match. The prefix checks all start
-    // positions of an alternative in one pass. It is left out for an alternative with a lookahead that
+    // positions of an alternative in one pass. It is left out for an alternative that can only match at the start
+    // of the text, and for one with a lookahead that
     // - has a repetition and no other one before it: it would run at every position up to the end of the match,
     // - has an anchor: libstdc++ can take the start of the lookahead for the start of the text.
     std::string searchPattern(const std::string& pattern) {
         // An escape, a character class, the start of a lookahead or one other character.
-        const std::regex tokens(R"(\\c?[\s\S]|\[(?:\\c?[\s\S]|\[([.:=])[\s\S]*?\1\]|[^\]\\])*\]|\(\?[=!]|[\s\S])");
+        static const std::regex tokens(R"(\\c?[\s\S]|\[(?:\\c?[\s\S]|\[([.:=])[\s\S]*?\1\]|[^\]\\])*\]|\(\?[=!]|[\s\S])");
         const std::string marked = pattern + '|'; // Ends the last alternative. A valid pattern cannot swallow it.
         std::string result; // the alternatives without the prefix
         std::string onePass;
@@ -384,7 +385,7 @@ namespace {
         for (std::sregex_token_iterator it(marked.begin(), marked.end(), tokens), end; it != end; ++it) {
             const std::string token = *it;
             if (token == "|" && open.empty()) {
-                (omitPrefix ? result : onePass) += '|' + alternative;
+                (omitPrefix || alternative.starts_with('^') ? result : onePass) += '|' + alternative;
                 alternative.clear();
                 omitPrefix = repeated = false;
                 continue;

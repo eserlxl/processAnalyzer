@@ -10,7 +10,10 @@
 #include <initializer_list>
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <span>
 #include <csignal>
@@ -1214,6 +1217,21 @@ TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
         EXPECT_NE(static_cast<unsigned>(regex->flags() & std::regex_constants::__polynomial), 0U);
         EXPECT_EQ(std::regex_search(text, *regex), std::regex_search(text, std::regex(pattern)));
     }
+}
+
+TEST(CompileFilterRegexTest, StopsBehindAMatchNearTheStart) {
+    constexpr std::size_t fillLength = 1'000;
+    const std::string start = "/usr/bin/java -cp ";
+    std::string text = start + std::string(fillLength, 'x');
+    std::ptrdiff_t last = 0;
+    const auto characters = text | std::views::transform([&](char& character) -> char& {
+        last = std::max(last, &character - text.data());
+        return character;
+    });
+    const auto regex = compileFilterRegex(R"(java(?=\s+-cp)|^python)");
+    ASSERT_TRUE(regex.has_value());
+    EXPECT_TRUE(std::regex_search(characters.begin(), characters.end(), *regex));
+    EXPECT_LT(last, std::ssize(start));
 }
 
 TEST_F(ArgsTestFixture, ParseExecPathSubstring) {
