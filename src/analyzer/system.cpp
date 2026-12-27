@@ -110,8 +110,8 @@ utils::Result<long long> parseSystemBootTime(std::string_view statContent) {
     std::istringstream iss{std::string(statContent)};
     std::string line;
     while (std::getline(iss, line)) {
+        if (!line.starts_with("btime ")) continue; // The lines before it can hold thousands of counters.
         const auto fields = Internal::splitFields(line);
-        if (fields.empty() || fields[0] != "btime") continue;
         long long bootTimeUnix = 0;
         if (fields.size() != 2 || !parseField(fields[1], bootTimeUnix) || bootTimeUnix < 0) break;
         return bootTimeUnix;
