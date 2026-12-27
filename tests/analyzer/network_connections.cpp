@@ -108,8 +108,9 @@ TEST_F(NetworkConnectionTest, FindsListenerWithAnOpenFileBeyondPathMax) {
     const utils::ScopedFd file(::openat(dir->get(), "file", O_CREAT | O_RDWR | O_CLOEXEC, 0600));
     ASSERT_GE(file.get(), 0);
 
-    dir.reset();
+    // The folder closes after the socket opens, so the search meets the file first.
     const utils::ScopedFd listener(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    dir.reset();
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);

@@ -1031,7 +1031,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
     mockProc.buildProcess(oddNamePid).withName("odd\"\xFF").withStatusField("VmRSS", "400 kB").create();
     args.command = "top";
     args.outputFormat = "json";
-    args.pid = oddNamePid;
+    args.topCount = 1;
 
     for (const auto& [byMem, byIo, metric] : {
              std::tuple{true, false, R"("resident_kb": 400)"},
@@ -1041,6 +1041,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
         SCOPED_TRACE(metric);
         args.topByMem = byMem;
         args.topByIo = byIo;
+        if (!byMem) args.pid = oddNamePid; // all rates are equal
         out.str("");
         expectSuccess();
         EXPECT_EQ(out.str(), std::string{"[{\"pid\": 300, "} + metric + ", \"name\": \"odd\\\"\uFFFD\"}]\n");

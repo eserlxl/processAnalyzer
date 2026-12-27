@@ -10,7 +10,8 @@ set(CMAKE_JOB_POOL_COMPILE compile)
 # Like a project that keeps a copy of ours: CMake refuses to install an export that names its own folders.
 set(vendor "${CMAKE_CURRENT_BINARY_DIR}/vendor")
 file(REMOVE_RECURSE "${vendor}")
-file(COPY ../../CMakeLists.txt ../../include ../../src DESTINATION "${vendor}")
+file(COPY ../../CMakeLists.txt ../../include ../../src DESTINATION "${vendor}"
+    PATTERN consumer EXCLUDE) # This folder can be below src.
 add_subdirectory("${vendor}" processAnalyzer)
 if(TARGET processAnalyzer)
     message(FATAL_ERROR "The parent project got the program too.")
