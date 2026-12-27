@@ -305,13 +305,18 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
 }
 
 TEST_F(CommandLineFilterTest, CommandLineFiltersLeaveOutThisProgram) {
-    mockProc->buildProcess(parentPid).withName("worker").withCmdline({"worker", "--batch"}).create();
+    constexpr int otherPid = 300;
+    mockProc->buildProcess(parentPid).withName("worker").withCmdline({"worker", "--batch", "/data"}).create();
     mockProc->buildProcess(workerPid).withName("processAnalyzer").withCmdline({"processAnalyzer", "list", "--cmdline", "batch"}).create();
+    mockProc->buildProcess(otherPid).withName("backup").withCmdline({"backup", "/data"}).create();
     mockProc->createSymlinkAt("self", std::to_string(workerPid));
 
     expectPid("--cmdline", "batch", parentPid);
     expectPid("--cmdline-regex", "batch", parentPid);
     expectPid("--name", "analyzer", workerPid);
+    const auto both = parseCommand({"processAnalyzer", "name", "work", "--cmdline", "/data", "--field", "pid"});
+    ASSERT_TRUE(both);
+    EXPECT_EQ(commandOutput(mockRootPath, *both), "100\n");
 }
 
 TEST_F(CommandLineFilterTest, SummaryCountsTheSelectedProcesses) {

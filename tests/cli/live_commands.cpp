@@ -25,7 +25,6 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <optional>
-#include <poll.h>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -339,28 +338,13 @@ TEST_F(SystemWithoutThreadsTest, PrintsReport) {
     }
 }
 
-// One after the other, the five samples of 200 ms would need a second.
-TEST_F(CliCommandsTest, SystemSamplesRunBesideTheReport) {
+TEST_F(CliCommandsTest, SystemSamplesOverlap) {
     populateSystemTree();
     args.command = "system";
-    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC));
-    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
-    ASSERT_GE(::inotify_add_watch(events.get(), (analyzer.getProcPath() / "diskstats").c_str(), IN_OPEN), 0);
-    const auto uptime = analyzer.getProcPath() / "uptime";
-    fs::remove(uptime);
-    ASSERT_EQ(::mkfifo(uptime.c_str(), 0600), 0);
-
-    // The report waits for its uptime, the first file it reads, until a sample has started.
-    bool sampled = false;
-    std::jthread serveUptime([&] {
-        constexpr int timeoutMs = 10'000;
-        pollfd opened{.fd = events.get(), .events = POLLIN, .revents = 0};
-        sampled = ::poll(&opened, 1, timeoutMs) == 1;
-        std::ofstream(uptime) << "3661.0 1200.0\n";
-    });
+    const auto start = std::chrono::steady_clock::now();
     expectSuccess();
-    serveUptime.join();
-    EXPECT_TRUE(sampled);
+    // One after the other, the five samples of 200 ms need a second.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
 }
 
 TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
