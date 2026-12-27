@@ -375,12 +375,14 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
         regex = std::regex(pattern);
         // The prefix checks all start positions in one pass up to the first match, but can make
         // libstdc++ treat the start of a lookahead as the start of the text for ^, \b and \B.
-        // Lookaheads at the start of the pattern would also run at every position up to the end of the match,
+        // Lookaheads before the first repetition would also run at every position up to the end of the match,
         // so all of them have to be short: without a group or a repetition.
         bool omitPrefix = false;
-        for (std::string_view rest = pattern; !omitPrefix && (rest.starts_with("(?=") || rest.starts_with("(?!"));
-             rest.remove_prefix(1)) {
-            rest.remove_prefix(rest.find_first_of("(*+{)", 1));
+        for (std::string_view rest = pattern; !omitPrefix; rest.remove_prefix(1)) {
+            rest.remove_prefix(std::min(rest.find_first_of("(*+{"), rest.size()));
+            if (!rest.starts_with('(')) break;
+            if (!rest.starts_with("(?=") && !rest.starts_with("(?!")) continue;
+            rest.remove_prefix(std::min(rest.find_first_of("(*+{)", 1), rest.size() - 1));
             omitPrefix = rest.front() != ')';
         }
         if (!omitPrefix && (pattern.contains("(?=") || pattern.contains("(?!"))) {

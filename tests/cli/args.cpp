@@ -1214,6 +1214,7 @@ TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
     for (const std::string pattern : {
              "(?=^worker)worker", "(?!^)worker", R"(k(?=\B))", R"(k(?=\b))",
              "[^f]+(?=^worker)", "work(?=er$)", "work(?!er)", "(?!f)work", "(?=.*er)work",
+             "(?!worker)work", "(?=world)work", "d (?!.*er)", R"(\(?=er)", R"((?=\)|w)worker)",
          }) {
         SCOPED_TRACE(pattern);
         const auto regex = compileFilterRegex(pattern);

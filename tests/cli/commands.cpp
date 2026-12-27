@@ -544,6 +544,14 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     constexpr rlimit cpuSeconds{.rlim_cur = 10, .rlim_max = 10};
     args.pid = workerPid;
     args.singleField = "pid";
+    const auto expectInTime = [&](const std::string& pattern, const std::string& text, const std::string& expected) {
+        mockProc.createCmdline(workerPid, {text});
+        args.cmdlineRegexPattern = pattern;
+        EXPECT_EXIT({
+            ::setrlimit(RLIMIT_CPU, &cpuSeconds);
+            ::_exit(runCommand(args, analyzer) == 0 && out.str() == expected ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    };
 
     for (const auto& [pattern, fill, expected] : {
              std::tuple{"x.*y", 'x', ""},
@@ -557,15 +565,20 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
              std::tuple{"(?=(x|y).*!).*!", 'x', "200\n"},
              std::tuple{"(?!-)(?!.*absent).*!", 'x', "200\n"},
              std::tuple{"(?!-)x+y", 'x', ""},
+             std::tuple{"(?=x)x+y", 'x', ""},
              std::tuple{"x(?!.*absent)", 'x', "200\n"},
+             std::tuple{"x(?!.*absent).*!", 'x', "200\n"},
+             std::tuple{"(?!-)(?:x|y)x(?!.*absent).*!", 'x', "200\n"},
          }) {
         SCOPED_TRACE(pattern);
-        mockProc.createCmdline(workerPid, {std::string(textLength, fill) + '!'});
-        args.cmdlineRegexPattern = pattern;
-        EXPECT_EXIT({
-            ::setrlimit(RLIMIT_CPU, &cpuSeconds);
-            ::_exit(runCommand(args, analyzer) == 0 && out.str() == expected ? 0 : 1);
-        }, testing::ExitedWithCode(0), "");
+        expectInTime(pattern, std::string(textLength, fill) + '!', expected);
+    }
+
+    // Behind a repetition, a lookahead runs at every position. One pass does that only once.
+    constexpr std::size_t shortLength = 2'000;
+    for (const auto* pattern : {"x+(?=.*!)y", "x*(?=.*!)y", "x{2,}(?=.*!)y"}) {
+        SCOPED_TRACE(pattern);
+        expectInTime(pattern, std::string(shortLength, 'x') + '!', "");
     }
 }
 
