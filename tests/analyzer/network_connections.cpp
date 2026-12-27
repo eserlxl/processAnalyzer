@@ -405,25 +405,28 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
 TEST_F(SocketNamespaceTest, StreamReadsOldTablesAgain) {
     constexpr int thirdPid = 300;
     mockProc.buildProcess(thirdPid).withName("third").withFd(socketFd, "socket:[1003]").create();
-    for (const int pid : {firstPid, secondPid, thirdPid}) {
+    for (const int pid : {firstPid, secondPid}) {
         mockProc.createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
     }
-    // The third socket is opened after the first process was read.
-    for (const int pid : {secondPid, thirdPid}) {
-        mockProc.createSocketTable(pid, "tcp",
-            "header\n"
-            "0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n"
-            "1: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
-    }
+    mockProc.createSymlinkAt("self", "200");
+    filter.networkConnectionFilter->localPort = httpPort;
     // One wait leaves the tables young enough, both together make them too old.
     filter.customPredicate = [](const ProcessInfo& process) {
         constexpr std::chrono::milliseconds wait{60};
         if (process.pid != firstPid) std::this_thread::sleep_for(wait);
         return true;
     };
-    std::vector<int> pids;
-    for (const auto& match : analyzer.streamQueryProcesses(filter)) pids.push_back(match.pid);
-    EXPECT_EQ(pids, (std::vector{firstPid, secondPid, thirdPid}));
+    // The only match is a socket that is opened after the first process was read. The third process
+    // gets it from our namespace, or opens it in the same one.
+    for (const auto& [link, tablePid] : {std::pair{"net:[4026531841]", secondPid}, std::pair{"net:[4026531840]", thirdPid}}) {
+        SCOPED_TRACE(link);
+        mockProc.createSymlinkAt("300/ns/net", link);
+        mockProc.createSocketTable(tablePid, "tcp",
+            "header\n0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
+        std::vector<int> pids;
+        for (const auto& match : analyzer.streamQueryProcesses(filter)) pids.push_back(match.pid);
+        EXPECT_EQ(pids, std::vector{thirdPid});
+    }
 }
 
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
