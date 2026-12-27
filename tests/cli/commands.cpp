@@ -314,7 +314,8 @@ TEST_F(CommandLineFilterTest, CommandLineFiltersLeaveOutThisProgram) {
     expectPid("--cmdline", "batch", parentPid);
     expectPid("--cmdline-regex", "batch", parentPid);
     expectPid("--name", "analyzer", workerPid);
-    const auto both = parseCommand({"processAnalyzer", "name", "work", "--cmdline", "/data", "--field", "pid"});
+    // All three command lines match. The name leaves out one process, the link `self` another.
+    const auto both = parseCommand({"processAnalyzer", "name", "er", "--cmdline-regex", "batch|data", "--field", "pid"});
     ASSERT_TRUE(both);
     EXPECT_EQ(commandOutput(mockRootPath, *both), "100\n");
 }
@@ -410,11 +411,11 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
 
     args.name.reset();
     args.networkPortFilter = 1;
+    mockProc.createDirectoryAt("200/fd");
     EXPECT_EQ(note(), "");
     if (::geteuid() == 0) return; // Root can read a locked folder.
-    const auto descriptors = fs::path(std::to_string(parentPid)) / "fd";
-    mockProc.createDirectoryAt(descriptors);
-    fs::permissions(analyzer.getProcPath() / descriptors, fs::perms::none);
+    mockProc.createDirectoryAt("100/fd");
+    fs::permissions(analyzer.getProcPath() / "100/fd", fs::perms::none);
     EXPECT_TRUE(note().contains("only root can read their connections")) << err.str();
     args.pid = workerPid;
     EXPECT_EQ(note(), "");
