@@ -337,6 +337,7 @@ TEST_F(MachineOutputTest, JsonAndNdjsonRepairProcessNames) {
         NameCase{.description = "invalid leading byte", .name = "a\xFFz", .expected = "a\uFFFDz"},
         NameCase{.description = "stray continuation", .name = "\x80", .expected = "\uFFFD"},
         NameCase{.description = "truncated sequence", .name = "\xE2\x82", .expected = "\uFFFD\uFFFD"},
+        NameCase{.description = "two leading bytes", .name = "\xC3\xC3", .expected = "\uFFFD\uFFFD"},
         NameCase{
             .description = "missing continuation before ASCII and valid UTF-8",
             .name = "\xE2\x82!\xC2\xA2",
@@ -532,6 +533,7 @@ TEST_F(CliCommandsTest, ListVertical) {
     const std::string output = out.str();
     EXPECT_TRUE(output.starts_with("PID:"));
     EXPECT_NE(output.find("\n\nPID:"), std::string::npos);
+    EXPECT_FALSE(output.ends_with("\n\n"));
     EXPECT_NE(output.find("parent\n"), std::string::npos);
     EXPECT_NE(output.find("worker\n"), std::string::npos);
 }
@@ -644,11 +646,30 @@ TEST_F(CliCommandsTest, UserListsProcesses) {
 TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
     args.command = "pid";
     args.pid = workerPid;
+    const auto output = [&] {
+        out.str("");
+        expectSuccess();
+        return out.str();
+    };
+    // Each of these options replaces the detailed report on its own.
+    EXPECT_TRUE(output().starts_with("PID      NAME  ")) << out.str();
+    args.selectedColumns.clear();
+    args.singleField = "name";
+    EXPECT_EQ(output(), "worker\n");
+    args.singleField.reset();
     args.outputFormat = "csv";
+    EXPECT_EQ(output(), "pid,user,name,state,rss\n200,Unknown,worker,R,300\n");
+}
+
+TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
+    mockProc.buildProcess(workerPid).withStatusField("Cpus_allowed_list", "0-2,5").create();
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showAffinity = true;
 
     expectSuccess();
-
-    EXPECT_EQ(out.str(), "pid,name\n200,worker\n");
+    EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  0, 1, 2, 5\n")) << out.str();
 }
 
 TEST_F(CliCommandsTest, ShowPrintsDetailsAndChildren) {
@@ -718,17 +739,22 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
     EXPECT_EQ(out.str().find("No network connections found."), std::string::npos);
 }
 
-TEST_F(CliCommandsTest, ShowEmptyReadableFdFolderReportsEmptyLists) {
-    mockProc.createDirectoryAt(std::filesystem::path(std::to_string(parentPid)) / "fd");
+TEST_F(CliCommandsTest, EmptySectionsSaySo) {
+    mockProc.createDirectoryAt(fs::path(std::to_string(workerPid)) / "fd");
+    for (const char* file : {"environ", "maps", "limits", "cgroup"}) {
+        mockProc.createProcFile(workerPid, file, "");
+    }
     args.command = "show";
-    args.pid = parentPid;
+    args.pid = workerPid;
     args.selectedColumns.clear();
-    args.showOpenFiles = true;
-    args.showNetworkConnections = true;
+    args.showChildren = args.showDescendants = args.showOpenFiles = args.showNetworkConnections = true;
+    args.showEnv = args.showMemoryMaps = args.showLimits = args.showCgroupInfo = true;
 
     expectSuccess();
-    EXPECT_NE(out.str().find("No open files found."), std::string::npos);
-    EXPECT_NE(out.str().find("No network connections found."), std::string::npos);
+    EXPECT_TRUE(out.str().ends_with(
+        "\n\nNo children found.\n\nNo descendants found.\n\nNo open files found.\n\nNo network connections found.\n"
+        "\nNo environment variables found.\n\nNo memory maps found.\n"
+        "\nNo resource limits found.\n\nNo cgroup entries found.\n")) << out.str();
 }
 
 TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
@@ -744,6 +770,22 @@ TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
     args.outputFormat = "vertical";
     expectSuccess();
     EXPECT_EQ(out.str(), byDefault);
+}
+
+TEST_F(CliCommandsTest, UnreadableProcFolderExitsOne) {
+    analyzer.setProcPath(analyzer.getProcPath() / "absent");
+    for (const auto& words : std::to_array<std::vector<std::string>>({
+             {"processAnalyzer", "list"}, {"processAnalyzer", "summary"}, {"processAnalyzer", "top"},
+             {"processAnalyzer", "top", "--mem"}, {"processAnalyzer", "top", "--name", "worker"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        err.str("");
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(runCommand(*parsed, analyzer), 1);
+        EXPECT_TRUE(err.str().starts_with("Error ")) << err.str();
+        EXPECT_EQ(out.str(), "");
+    }
 }
 
 TEST_F(CliCommandsTest, FailedSectionExitsOne) {
@@ -1056,8 +1098,12 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
         std::ostringstream out;
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
-        EXPECT_TRUE(out.str().ends_with(byIo ? "\n200                 N/A            N/A  python3\n"
-                                             : "\n200           0.0  python3\n")) << out.str();
+        EXPECT_EQ(out.str(), byIo ? "=== Top processes by disk I/O (500 ms sample) ===\n"
+                                    "PID            Read B/s      Write B/s  NAME\n"
+                                    "200                 N/A            N/A  python3\n"
+                                  : "=== Top processes by CPU (500 ms sample) ===\n"
+                                    "PID          CPU%  NAME\n"
+                                    "200           0.0  python3\n");
     }
 }
 
@@ -1313,6 +1359,21 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     EXPECT_TRUE(out.str().empty()) << out.str();
 }
 
+TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
+    populateSystemTree();
+    args.watchIntervalSeconds.reset();
+    for (const auto& [command, byMemory] : std::to_array<std::pair<const char*, bool>>({
+             {"system", false}, {"top", false}, {"top", true},
+         })) {
+        SCOPED_TRACE(command);
+        out.str("");
+        args.command = command;
+        args.topByMem = byMemory;
+        EXPECT_EQ(runOnTerminal(), 0);
+        EXPECT_TRUE(out.str().starts_with("=== ")) << out.str();
+    }
+}
+
 TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     using Clock = std::chrono::steady_clock;
     class FrameBuffer : public StopOnSecondMarkerBuf {
@@ -1399,14 +1460,15 @@ TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
     args.command = "top";
     args.outputFormat = "json";
     args.topByMem = true;
-    args.topCount = 1;
 
     expectSuccess();
 
-    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}]\n");
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
 
     out.str("");
     args.outputFormat.reset();
+    args.topCount = 1;
     expectSuccess();
     EXPECT_EQ(out.str(),
         "=== Top processes by resident memory ===\n"

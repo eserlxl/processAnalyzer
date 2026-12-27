@@ -282,6 +282,16 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
     EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value().empty());
 }
 
+TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->buildProcess(samplePid).create();
+    const auto usages = analyzer.getProcessUsage({samplePid - 1, samplePid}, sampleWait);
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 1U);
+    EXPECT_EQ(usages->front().pid, samplePid);
+}
+
 TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->buildProcess(samplePid).withIoStats({.readBytes = 1}).create();

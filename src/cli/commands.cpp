@@ -802,10 +802,6 @@ void printNetworkConnections(const std::vector<NetworkConnection>& conns) {
 }
 
 void printThreads(const std::vector<ThreadInfo>& threads) {
-    if (threads.empty()) {
-        std::cout << "\nNo threads found.\n";
-        return;
-    }
     constexpr std::string_view row = "  {:<8} {:<5} {:<12} {:<12} {}\n";
     constexpr int separatorWidth = 57;
     std::cout << "\nThreads:\n"
@@ -888,10 +884,6 @@ void printCgroupInfo(const CgroupInfo& info) {
 
 void printAffinity(const CpuSet& affinity) {
     const auto& cpus = affinity.cpus;
-    if (cpus.empty()) {
-        std::cout << "\nNo CPU affinity information found.\n";
-        return;
-    }
     std::cout << "\nCPU Affinity:\n  ";
     for (std::size_t i = 0; i < cpus.size(); ++i) {
         if (i != 0) { std::cout << ", "; }

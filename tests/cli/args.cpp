@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <initializer_list>
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <regex>
@@ -107,6 +108,7 @@ TEST_F(ArgsTestFixture, ParseCommandLineBasic) {
         EXPECT_FALSE(parsedArgs.value().name.has_value());
         EXPECT_FALSE(parsedArgs.value().user.has_value());
         EXPECT_FALSE(parsedArgs.value().briefMode);
+        EXPECT_EQ(parsedArgs.value().sortOrder, SortOrder::asc);
         EXPECT_TRUE(parsedArgs.value().selectedColumns.empty());
     } else {
         FAIL() << "Expected a valid parsed argument object.";
@@ -253,7 +255,7 @@ TEST_F(ArgsTestFixture, ParseCommandLineWithStateFilter) {
 }
 
 TEST_F(ArgsTestFixture, ParseCommandLineWithSortByAscending) {
-    std::vector<std::string> args = {"processAnalyzer", "list", "--sort-by", "pid"};
+    std::vector<std::string> args = {"processAnalyzer", "list", "--sort-by", "pid", "--sort-order", "asc"};
     std::vector<char*> argv = makeArgv(args);
     std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
 
@@ -261,7 +263,7 @@ TEST_F(ArgsTestFixture, ParseCommandLineWithSortByAscending) {
         EXPECT_EQ(parsedArgs.value().command, "list");
         ASSERT_TRUE(parsedArgs.value().sortBy.has_value());
         EXPECT_EQ(parsedArgs.value().sortBy.value(), ProcessSortField::pid);
-        EXPECT_EQ(parsedArgs.value().sortOrder, SortOrder::asc); // Default
+        EXPECT_EQ(parsedArgs.value().sortOrder, SortOrder::asc);
     } else {
         FAIL() << "Expected a valid parsed argument object.";
     }
@@ -381,14 +383,6 @@ TEST_F(ArgsTestFixture, ParseTopOptionsRejectedOutsideTop) {
     EXPECT_FALSE(parsedArgs.has_value());
 }
 
-TEST_F(ArgsTestFixture, ParseTopCountRejectsNonPositive) {
-    std::vector<std::string> args = {"processAnalyzer", "top", "--count", "0"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
 TEST_F(ArgsTestFixture, ParseTopByMem) {
     std::vector<std::string> args = {"processAnalyzer", "top", "--mem"};
     std::vector<char*> argv = makeArgv(args);
@@ -479,22 +473,6 @@ TEST_F(ArgsTestFixture, ParseCommandLineRejectsConfigFile) {
     std::vector<std::string> args = {"processAnalyzer", "list", "--config-file", testConfigFileDefault};
     std::vector<char*> argv = makeArgv(args);
     std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLineInvalidPid) {
-    std::vector<std::string> args = {"processAnalyzer", "show", "--pid", "abc"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLineMissingPidValue) {
-    std::vector<std::string> args = {"processAnalyzer", "show", "--pid"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
     ASSERT_FALSE(parsedArgs.has_value());
 }
 
@@ -733,30 +711,6 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
     }
 }
 
-TEST_F(ArgsTestFixture, ParseCommandLineInvalidSortBy) {
-    std::vector<std::string> args = {"processAnalyzer", "list", "--sort-by", "invalid"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLineInvalidSortOrder) {
-    std::vector<std::string> args = {"processAnalyzer", "list", "--sort-by", "pid", "--sort-order", "invalid"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLineInvalidState) {
-    std::vector<std::string> args = {"processAnalyzer", "list", "--state", "RUNNING"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
 TEST_F(ArgsTestFixture, ParseCommandLineUnknownCommand) {
     std::vector<std::string> args = {"processAnalyzer", "unknown_command"};
     std::vector<char*> argv = makeArgv(args);
@@ -844,22 +798,6 @@ TEST_F(ArgsTestFixture, ParseCommandLinePositionalPidCommand) {
     } else {
         FAIL() << "Expected a valid parsed argument object.";
     }
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLinePositionalPidCommandMissingValue) {
-    std::vector<std::string> args = {"processAnalyzer", "pid"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLinePositionalPidCommandInvalidValue) {
-    std::vector<std::string> args = {"processAnalyzer", "pid", "not-a-number"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
 }
 
 TEST_F(ArgsTestFixture, ParseCommandLinePositionalNameCommand) {
@@ -997,12 +935,6 @@ TEST_F(ArgsTestFixture, SortByPriority) {
     EXPECT_EQ(parsed->sortBy.value(), ProcessSortField::priority);
 }
 
-TEST_F(ArgsTestFixture, SortByUnknownFieldReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--sort-by", "not-a-field"});
-    auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
-    ASSERT_FALSE(parsed.has_value());
-}
-
 TEST_F(ArgsTestFixture, SortByUid) {
     auto argv = makeArgv({"processAnalyzer", "list", "--sort-by", "uid"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
@@ -1083,12 +1015,6 @@ TEST_F(ArgsTestFixture, MaxRssIsSet) {
     EXPECT_EQ(parsed->maxRssKb.value(), 8192LL);
 }
 
-TEST_F(ArgsTestFixture, MinRssInvalidValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--min-rss", "notanumber"});
-    auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
-    ASSERT_FALSE(parsed.has_value());
-}
-
 TEST_F(ArgsTestFixture, MinRssRejectsMultipleLeadingSigns) {
     auto argv = makeArgv({"processAnalyzer", "list", "--min-rss", "+-1"});
     EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
@@ -1110,36 +1036,6 @@ TEST_F(ArgsTestFixture, MaxThreadsIsSet) {
     EXPECT_EQ(parsed->maxThreads.value(), 16L);
 }
 
-TEST_F(ArgsTestFixture, MinRssMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--min-rss"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, MaxRssMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--max-rss"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, MinThreadsMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--min-threads"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, MaxThreadsMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--max-threads"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, MaxRssInvalidValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--max-rss", "notanumber"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, MinThreadsInvalidValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--min-threads", "notanumber"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
 TEST_F(ArgsTestFixture, UidFilterIsSet) {
     constexpr uint32_t kTestUid = 1000;
     auto argv = makeArgv({"processAnalyzer", "list", "--uid", "1000"});
@@ -1149,32 +1045,12 @@ TEST_F(ArgsTestFixture, UidFilterIsSet) {
     EXPECT_EQ(parsed->uidFilter.value(), kTestUid);
 }
 
-TEST_F(ArgsTestFixture, UidFilterMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--uid"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, UidFilterInvalidValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--uid", "notanumber"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, UidFilterNegativeValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--uid", "-1"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
 TEST_F(ArgsTestFixture, CmdlineFilterIsSet) {
     auto argv = makeArgv({"processAnalyzer", "list", "--cmdline", "--config"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_TRUE(parsed->cmdlineFilter.has_value());
     EXPECT_EQ(parsed->cmdlineFilter.value(), "--config");
-}
-
-TEST_F(ArgsTestFixture, CmdlineFilterMissingValueReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--cmdline"});
-    ASSERT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
 }
 
 TEST_F(ArgsTestFixture, MinVmFilterIsSet) {
@@ -1331,11 +1207,6 @@ TEST_F(ArgsTestFixture, ParseCmdlineRegexValidPattern) {
     EXPECT_EQ(parsed->cmdlineRegexPattern.value(), "^/usr/bin/");
 }
 
-TEST_F(ArgsTestFixture, ParseNameRegexInvalidPatternReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--name-regex", "["});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
 TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
     const std::string text = "forked worker";
     for (const std::string pattern : {
@@ -1365,22 +1236,12 @@ TEST_F(ArgsTestFixture, ParseExecPathRegexValidPattern) {
     EXPECT_EQ(parsed->executablePathRegexPattern.value(), "^/usr/bin/.*");
 }
 
-TEST_F(ArgsTestFixture, ParseExecPathRegexInvalidPatternReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--exec-path-regex", "("});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
 TEST_F(ArgsTestFixture, ParseRemotePort) {
     auto argv = makeArgv({"processAnalyzer", "list", "--remote-port", "443"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
     ASSERT_TRUE(parsed.has_value());
     ASSERT_TRUE(parsed->networkRemotePort.has_value());
     EXPECT_EQ(parsed->networkRemotePort.value(), 443);
-}
-
-TEST_F(ArgsTestFixture, ParseRemotePortRejectsOutOfRange) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--remote-port", "70000"});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
 }
 
 TEST_F(ArgsTestFixture, ParseRemoteAddrSubstring) {
@@ -1397,11 +1258,6 @@ TEST_F(ArgsTestFixture, ParseRemoteAddrRegexValidPattern) {
     ASSERT_TRUE(parsed.has_value());
     ASSERT_TRUE(parsed->networkRemoteAddrRegexPattern.has_value());
     EXPECT_EQ(parsed->networkRemoteAddrRegexPattern.value(), "^192\\.168\\.");
-}
-
-TEST_F(ArgsTestFixture, ParseRemoteAddrRegexInvalidPatternReturnsNullopt) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--remote-addr-regex", "("});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
 }
 
 TEST_F(ArgsTestFixture, ParseNetProtocolUppercasesInput) {
@@ -1610,41 +1466,6 @@ TEST_F(ArgsTestFixture, ParseSignalCommandAllowsZeroAsExistenceProbe) {
     EXPECT_EQ(parsedArgs->signalNumber.value(), 0);
 }
 
-TEST_F(ArgsTestFixture, ParseSignalCommandRejectsInvalidSignal) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "signal", "1234", "NOPE"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseSignalCommandRejectsOutOfRangeNumber) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "signal", "1234", "999"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseSignalCommandRequiresSignal) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "signal", "1234"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseSignalCommandRejectsMissingPid) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "signal"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseSignalCommandRejectsInvalidPid) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "signal", "notapid", "TERM"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
 TEST_F(ArgsTestFixture, PrintUsageMentionsSignalCommand) {
     testing::internal::CaptureStdout();
     printUsage();
@@ -1677,39 +1498,6 @@ TEST_F(ArgsTestFixture, ParseReniceCommandWithNegativeNice) {
     EXPECT_EQ(parsedArgs->niceValue.value(), kNice);
 }
 
-TEST_F(ArgsTestFixture, ParseReniceCommandRejectsOutOfRangeNice) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice", "1234", "20"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseReniceCommandRejectsMissingNice) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice", "1234"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseReniceCommandRejectsInvalidNice) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice", "1234", "lots"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseReniceCommandRejectsMultipleLeadingSigns) {
-    auto argv = makeArgv({"processAnalyzer", "renice", "1234", "+-5"});
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseReniceCommandRejectsMissingPid) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "renice"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
 TEST_F(ArgsTestFixture, ParseAffinityCommandSingleCpu) {
     std::vector<char*> argv = makeArgv({"processAnalyzer", "affinity", "1234", "2"});
     std::optional<ParsedArguments> parsedArgs =
@@ -1732,34 +1520,6 @@ TEST_F(ArgsTestFixture, ParseAffinityCommandListWithRangeSortedUnique) {
     ASSERT_TRUE(parsedArgs->affinityCpus.has_value());
     // 3,0,2-3 -> {0,2,3} sorted and de-duplicated.
     EXPECT_EQ(parsedArgs->affinityCpus.value(), (std::vector<int>{0, 2, 3}));
-}
-
-TEST_F(ArgsTestFixture, ParseAffinityCommandRejectsReversedRange) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "affinity", "1234", "3-1"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseAffinityCommandRejectsInvalidToken) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "affinity", "1234", "0,x"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseAffinityCommandRejectsMissingList) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "affinity", "1234"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
-}
-
-TEST_F(ArgsTestFixture, ParseAffinityCommandRejectsMissingPid) {
-    std::vector<char*> argv = makeArgv({"processAnalyzer", "affinity"});
-    std::optional<ParsedArguments> parsedArgs =
-        parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsedArgs.has_value());
 }
 
 class OptionValueTest : public ArgsTestFixture {
@@ -1786,6 +1546,8 @@ protected:
         error.str("");
         EXPECT_FALSE(parse(args));
         const auto message = error.str();
+        EXPECT_TRUE(message.starts_with("Error: ")) << message;
+        EXPECT_EQ(std::ranges::count(message, '\n'), 1) << message;
         for (const auto diagnostic : diagnostics) {
             EXPECT_TRUE(message.contains(diagnostic)) << message;
         }
@@ -1818,6 +1580,60 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         ASSERT_TRUE(field);
         EXPECT_EQ(field->singleField, key);
         EXPECT_TRUE(columnsHelp.contains(key));
+    }
+}
+
+TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
+    struct Case {
+        std::string option;
+        std::string invalidValue = "abc";
+    };
+    for (const auto& [option, invalid] : std::to_array<Case>({
+             {.option = "--pid"}, {.option = "--ppid"}, {.option = "--uid"}, {.option = "--network"},
+             {.option = "--min-rss"}, {.option = "--max-rss"}, {.option = "--min-vm"}, {.option = "--max-vm"},
+             {.option = "--min-threads"}, {.option = "--max-threads"}, {.option = "--min-priority"}, {.option = "--max-priority"},
+             {.option = "--sort-by"}, {.option = "--sort-order"}, {.option = "--columns"}, {.option = "--field"},
+             {.option = "--output"}, {.option = "--net-protocol"}, {.option = "--net-state"},
+             {.option = "--state", .invalidValue = "RS"}, {.option = "--count", .invalidValue = "0"},
+             {.option = "--name-regex", .invalidValue = "["}, {.option = "--cmdline-regex", .invalidValue = "["},
+             {.option = "--exec-path-regex", .invalidValue = "("}, {.option = "--remote-addr-regex", .invalidValue = "("},
+         })) {
+        const std::string command = option == "--count" ? "top" : "list";
+        expectRejection({command, option}, {option + " requires a"});
+        expectRejection({command, option, invalid}, {"'" + invalid + "'"});
+    }
+    for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--remote-addr", "--remote-port"}) {
+        expectRejection({"list", option}, {option + " requires a"});
+    }
+    expectRejection({"list", "--remote-port", "65536"}, {"--remote-port requires a port in 1-65535"});
+    expectRejection({"show"}, {"'show' command requires a PID"});
+}
+
+TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
+    expectRejection({"name"}, {"'name' command requires a process name"});
+    expectRejection({"user"}, {"'user' command requires a username"});
+    for (const std::string command : {"pid", "signal", "renice", "affinity"}) {
+        expectRejection({command}, {"'" + command + "' command requires a PID value"});
+        expectRejection({command, "notapid"}, {"Invalid PID 'notapid'"});
+    }
+    struct Case {
+        std::string command;
+        std::string missing;
+        std::string invalid;
+        std::vector<std::string> values;
+    };
+    for (const auto& [command, missing, invalid, values] : std::to_array<Case>({
+             {.command = "signal", .missing = "'signal' command requires a signal name or number", .invalid = "Invalid signal",
+              .values = {"NOPE", "999", "-1"},},
+             {.command = "renice", .missing = "'renice' command requires a nice value (-20..19)", .invalid = "Invalid nice value",
+              .values = {"20", "-21", "lots", "+-5"},},
+             {.command = "affinity", .missing = "'affinity' command requires a CPU list (e.g. 0,2-3)", .invalid = "Invalid CPU list",
+              .values = {"3-1", "0,x", "0-", "x-1"},},
+         })) {
+        expectRejection({command, "1234"}, {missing});
+        for (const auto& value : values) {
+            expectRejection({command, "1234", value}, {invalid, "'" + value + "'"});
+        }
     }
 }
 
@@ -1870,7 +1686,7 @@ TEST_F(OptionValueTest, RecognizedOptionsRequireAnExplicitTextValue) {
 
 TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
     for (const auto& args : std::to_array<std::vector<std::string>>({
-             {"list", "-h"}, {"show", "--help"}, {"pid", "-h"}, {"name", "--help"},
+             {"help"}, {"list", "-h"}, {"show", "--help"}, {"pid", "-h"}, {"name", "--help"},
              {"user", "-h"}, {"system", "--help"}, {"top", "-h"}, {"summary", "--help"},
              {"signal", "--help"}, {"signal", "1", "--help"}, {"renice", "1", "-h"},
              {"affinity", "1", "--help"}, {"name", "worker", "-h"},

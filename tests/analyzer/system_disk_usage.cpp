@@ -74,6 +74,7 @@ TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
         "proc /proc proc rw 0 0\n"
         "sysfs /sys sysfs rw 0 0\n"
         "tmpfs /run tmpfs rw 0 0\n"
+        "nsfs /proc/self nsfs rw 0 0\n" // of a type without a rule: left out because it has no blocks
         "/dev/sda1 " + mountPoint + " ext4 rw,relatime 0 0\n";
     mockProc->createFileAt("mounts", mountsContent);
 
@@ -116,11 +117,11 @@ TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
 }
 
 TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
-    mockProc->createDirectoryAt("my disk");
+    mockProc->createDirectoryAt("my disk101");
     mockProc->createDirectoryAt("other\tdir\n\\");
     const std::string plainPath = mockProc->getPath();
-    const std::string realPath = plainPath + "/my disk";
-    const std::string escapedPath = plainPath + "/my\\040disk";
+    const std::string realPath = plainPath + "/my disk101";
+    const std::string escapedPath = plainPath + "/my\\040disk101";
     const std::string specialRealPath = plainPath + "/other\tdir\n\\";
     const std::string specialEscapedPath = plainPath + R"(/other\011dir\012\134)";
     std::string mountsContent =

@@ -113,15 +113,14 @@ TEST(OutputTest, TableShowsResidentAndVirtualMemory) {
     EXPECT_TRUE(out.contains("\n2048       4096 ")) << out;
 }
 
-TEST(OutputTest, CsvQuotesValuesContainingNewline) {
+TEST(OutputTest, CsvQuotesValuesContainingLineBreaks) {
     ProcessInfo info = makeProcess();
-    info.cmdline = "a\nb";
-
-    testing::internal::CaptureStdout();
-    printProcessCsv({info}, {"cmdline"});
-    const std::string out = testing::internal::GetCapturedStdout();
-
-    EXPECT_NE(out.find("\"a\nb\""), std::string::npos);
+    for (const std::string value : {"a\nb", "a\rb"}) {
+        info.cmdline = value;
+        testing::internal::CaptureStdout();
+        printProcessCsv({info}, {"cmdline"});
+        EXPECT_EQ(testing::internal::GetCapturedStdout(), "cmdline\n\"" + value + "\"\n");
+    }
 }
 
 TEST(OutputTest, TableAndCsvWriteRowsWithoutFlushing) {
@@ -730,7 +729,7 @@ TEST(OutputTest, TableShowsLongElapsedTimesCompletely) {
 }
 
 TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
-    constexpr std::size_t longArgLen = 50;
+    constexpr std::size_t longArgLen = 500;
     ProcessInfo info = makeProcess();
     info.cmdline = "cmd --flag=" + std::string(longArgLen, 'x');
 

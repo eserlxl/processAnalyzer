@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/system_model.h"
+#include "utils/file.h"
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
@@ -13,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 class GetSystemInfoTest : public ::testing::Test {
 protected:
@@ -50,35 +52,28 @@ TEST_F(GetSystemInfoTest, ParsesUptimeKernelAndHostname) {
     EXPECT_EQ(info.hostname, "testhost");
 }
 
-TEST_F(GetSystemInfoTest, ParsesOsNameFromOsRelease) {
+TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
     mockProc->createUptime(kUptimeSecs, kIdleSecs);
     mockProc->createVersion("Linux version 6.1.0");
-    mockProc->createFileAt("etc/os-release", "NAME=\"Arch Linux\"\nVERSION=rolling\n");
+    const auto osName = [&] {
+        const auto info = analyzer.getSystemInfo();
+        return info ? info->osName : info.error().message();
+    };
+    // Without <proc>/etc/os-release the file of the host counts.
+    const auto fromHost = osName();
+    mockProc->createFileAt("etc/os-release", utils::readTextFile("/etc/os-release").value_or(""));
+    EXPECT_EQ(fromHost, osName());
 
-    auto result = analyzer.getSystemInfo();
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().osName, "Arch Linux");
-}
-
-TEST_F(GetSystemInfoTest, OsNameIsNonEmptyWhenMockOsReleaseAbsent) {
-    // <proc>/etc/os-release is read first; /etc/os-release is the fallback when missing,
-    // and "Linux" is the sentinel when neither provides a name.
-    mockProc->createUptime(kUptimeSecs, kIdleSecs);
-    mockProc->createVersion("Linux version 6.1.0");
-
-    auto result = analyzer.getSystemInfo();
-    ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE(result.value().osName.empty());
-}
-
-TEST_F(GetSystemInfoTest, MockOsReleaseOverridesHostAndAcceptsSingleQuotes) {
-    mockProc->createUptime(kUptimeSecs, kIdleSecs);
-    mockProc->createVersion("Linux version 6.1.0");
-    mockProc->createFileAt("etc/os-release", "NAME='Mock Test OS'\nVERSION=1\n");
-
-    auto result = analyzer.getSystemInfo();
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().osName, "Mock Test OS");
+    for (const auto& [osRelease, expected] : std::to_array<std::pair<const char*, const char*>>({
+             {"PRETTY_NAME=\"Mock OS 1\"\nNAME=\"Mock OS\"\nVERSION=1\n", "Mock OS"},
+             {"NAME='Mock Test OS'\nVERSION=1\n", "Mock Test OS"},
+             {"NAME=test\n", "test"},
+             {"ID=mock\n", "Linux"},
+         })) {
+        SCOPED_TRACE(osRelease);
+        mockProc->createFileAt("etc/os-release", osRelease);
+        EXPECT_EQ(osName(), expected);
+    }
 }
 
 TEST_F(GetSystemInfoTest, MissingUptimeReturnsError) {
