@@ -889,7 +889,11 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
         const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
         EXPECT_EXIT({
             if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
-            ::_exit(runCommand(args, analyzer) == 0 && out.str().ends_with(end) ? 0 : 1);
+            const bool fits = runCommand(args, analyzer) == 0 && out.str().ends_with(end);
+            // The new process has a proc tree of its own, and no destructor runs.
+            std::error_code ignored;
+            fs::remove_all(analyzer.getProcPath(), ignored);
+            ::_exit(fits ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
     };
 
