@@ -260,7 +260,9 @@ set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-
 `summary` and all three modes of `top` accept every filter except the six
 connection filters from `--network <port>` through `--net-state`.
 
-Regular expression filters are case-sensitive.
+Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
+leave out the running `processAnalyzer`, whose own command line contains the
+pattern.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |

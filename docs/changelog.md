@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--columns` rejects repeated names and conflicts with tree and vertical output.
 - Text filters reject another option in place of a value. Use `--name=--user` to search for the literal text `--user`.
 - `name` rejects `--name`, and `user` rejects `--user` and `-u`.
+- `--cmdline` and `--cmdline-regex` leave out the running `processAnalyzer` itself.
 - `list`, `name`, and `user` require a port from 1 to 65535 with `--network`. Range errors for `--network`, `--watch`, and `--perf` name the option and the accepted values.
 - Connection filters reject unknown values for `--net-protocol` and `--net-state`.
 - `list`, `name`, `user`, `top`, and `summary` report an error and exit with status 1 if they cannot read the proc directory.

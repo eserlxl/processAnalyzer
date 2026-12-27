@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <filesystem>
 #include <format>
 #include <future>
 #include <iomanip>
@@ -94,12 +95,18 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return 0;
 }
 
-ProcessFilter makeProcessFilter(const ParsedArguments& args) {
+ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     ProcessFilter filter;
     filter.pidFilter = args.pid;
-    if (args.name) {
-        filter.customPredicate = [name = *args.name](const ProcessInfo& process) {
-            return utils::containsIgnoreCase(process.name, name);
+    std::string self;
+    if (args.cmdlineFilter || args.cmdlineRegexPattern) {
+        // The text also stands on the command line of this program. Like pgrep, it leaves itself out.
+        std::error_code noLink;
+        self = std::filesystem::read_symlink(analyzer.getProcPath() / "self", noLink);
+    }
+    if (args.name || !self.empty()) {
+        filter.customPredicate = [name = args.name.value_or(""), self](const ProcessInfo& process) {
+            return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self;
         };
     }
     if (args.nameRegexPattern) filter.nameRegex = compileFilterRegex(*args.nameRegexPattern);
@@ -542,7 +549,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
-    const auto processes = analyzer.queryProcesses(makeProcessFilter(args));
+    const auto processes = analyzer.queryProcesses(makeProcessFilter(args, analyzer));
     if (!processes) {
         std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
         return 1;
@@ -552,7 +559,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 }
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    const ProcessFilter filter = makeProcessFilter(args);
+    const ProcessFilter filter = makeProcessFilter(args, analyzer);
     constexpr int kTopSampleMs = 500;   // longer window than --perf for steadier rates
     constexpr int kDefaultTopCount = 15;
     constexpr int pidWidth = 8;
@@ -737,7 +744,7 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 }
 
 int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    const ProcessFilter filter = makeProcessFilter(args);
+    const ProcessFilter filter = makeProcessFilter(args, analyzer);
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
     if (!processesResult) {
         std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
