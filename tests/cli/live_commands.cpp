@@ -1,0 +1,635 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Eser KUBALI
+
+// The commands that measure over time: top, system, --watch and show --perf.
+
+#include "gtest/gtest.h"
+#include "analyzer/core.h"
+#include "cli/args.h"
+#include "cli/command_test.h"
+#include "cli/commands.h"
+#include "utils/scoped_fd.h"
+#include "utils/testing_framework.h"
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <cstddef>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <optional>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <sys/inotify.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <thread>
+#include <tuple>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+namespace {
+
+class StdoutFdCapture {
+public:
+    StdoutFdCapture() { testing::internal::CaptureStdout(); }
+    ~StdoutFdCapture() { (void)testing::internal::GetCapturedStdout(); }
+
+    StdoutFdCapture(const StdoutFdCapture&) = delete;
+    StdoutFdCapture& operator=(const StdoutFdCapture&) = delete;
+    StdoutFdCapture(StdoutFdCapture&&) = delete;
+    StdoutFdCapture& operator=(StdoutFdCapture&&) = delete;
+};
+
+using UsageSamplingTest = MockProcTest;
+
+TEST_F(UsageSamplingTest, PerfWaitsOnce) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->buildProcess(workerPid).withName("worker").create();
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "show";
+    args.pid = workerPid;
+    args.showPerf = true;
+    constexpr std::chrono::milliseconds wait{300};
+    args.perfDurationMs = wait.count();
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    EXPECT_GE(elapsed, wait);
+    EXPECT_LT(elapsed, 2 * wait);
+    EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
+}
+
+TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
+    mockProc.createSystemStat(MockProc::SystemStatData{});
+    const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    mockProc.createStat(workerPid, stat);
+    ++stat.starttime;
+    mockProc.createProcFile(workerPid, "stat.next", stat.toString());
+    mockProc.createProcFile(workerPid, "io.next", "");
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showPerf = true;
+    args.perfDurationMs = 1;
+
+    // The record has the original stat by the time it opens io.
+    const std::jthread replace([&] {
+        const std::ofstream io(dir / "io");
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "io.next", dir / "io");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_FALSE(out.str().contains("Performance"));
+    EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
+}
+
+// The first reads of the file get another text. None of them can finish before the file for the next one is in place.
+std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1) {
+    const auto withLeft = [file](int left) { return file.string() + "." + std::to_string(left); };
+    fs::rename(file, withLeft(0));
+    for (int left = 1; left <= reads; ++left) {
+        EXPECT_EQ(::mkfifo(withLeft(left).c_str(), 0600), 0);
+    }
+    fs::rename(withLeft(reads), file);
+    return std::jthread([=, text = std::move(text)] {
+        for (int left = reads - 1; left >= 0; --left) {
+            std::ofstream fifo(file);
+            fs::rename(withLeft(left), file);
+            fifo << text;
+        }
+    });
+}
+
+TEST_F(UsageSamplingTest, PerfShowsReadsAndWrites) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr unsigned long written = 1'000'000;
+    mockProc->buildProcess(workerPid).withName("worker").withIoStats({.writeBytes = written}).create();
+    const auto args = parseCommand({"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--perf", "20"});
+    ASSERT_TRUE(args.has_value());
+    // The process record takes the first read.
+    const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "io", MockProc::ProcIoStats{}.toString(), 2);
+    const auto output = commandOutput(mockRootPath, *args);
+    EXPECT_TRUE(std::regex_search(output, std::regex(
+        "\nPerformance \\(20 ms sample\\):\n  CPU:         0\\.0%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
+}
+
+TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
+    const auto args = parseCommand({"processAnalyzer", "top", "--count", "1", "--output", "json"});
+    ASSERT_TRUE(args);
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
+    MockProc::ProcStatData worker{.pid = workerPid, .comm = "busy"};
+    const auto first = worker.toString();
+    constexpr unsigned long busyTicks = 100;
+    worker.utime = busyTicks;
+    mockProc->createStat(workerPid, worker);
+    const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
+
+    const auto output = commandOutput(mockRootPath, *args);
+    constexpr std::string_view prefix = R"([{"pid": 200, "cpu_percent": )";
+    ASSERT_TRUE(output.starts_with(prefix)) << output;
+    EXPECT_GT(std::stod(output.substr(prefix.size())), 0.0);
+    EXPECT_EQ(std::ranges::count(output, '{'), 1) << output;
+}
+
+TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
+    constexpr unsigned long unit = 1'000'000;
+    constexpr int bothPid = 300;
+    const auto zero = MockProc::ProcIoStats{}.toString();
+    for (const bool json : {false, true}) {
+        SCOPED_TRACE(json ? "json" : "table");
+        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
+        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = 4 * unit}).create();
+        mockProc->buildProcess(bothPid).withName("both").withIoStats({.readBytes = 3 * unit, .writeBytes = 3 * unit}).create();
+        const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
+                               : parseCommand({"processAnalyzer", "top", "--io"});
+        ASSERT_TRUE(args);
+        std::vector<std::jthread> firstReads;
+        for (const int pid : {parentPid, workerPid, bothPid}) {
+            firstReads.push_back(serveFirstReads(mockRootPath / std::to_string(pid) / "io", zero));
+        }
+        const auto output = commandOutput(mockRootPath, *args);
+
+        // Each process has its own time between two reads, so the printed rates decide which order is right.
+        const std::regex row(json
+            ? R"("read_bytes_per_sec": ([0-9]+), "write_bytes_per_sec": ([0-9]+), "name": "([a-z]+))"
+            : R"(\n[0-9]+ +([0-9]+) +([0-9]+) +([a-z]+))");
+        std::vector<unsigned long long> sums;
+        for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
+            const auto read = std::stoull((*match)[1]);
+            const auto written = std::stoull((*match)[2]);
+            EXPECT_EQ(read > 0, (*match)[3] != "writer") << output;
+            EXPECT_EQ(written > 0, (*match)[3] != "reader") << output;
+            sums.push_back(read + written);
+        }
+        EXPECT_EQ(sums.size(), 3U) << output;
+        EXPECT_TRUE(std::ranges::is_sorted(sums, std::greater{})) << output;
+    }
+}
+
+TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr int limit = 5;
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    for (int pid = 1; pid <= limit + 1; ++pid) {
+        mockProc->buildProcess(pid).withName("worker").create();
+        const auto status = mockRootPath / std::to_string(pid) / "status";
+        ASSERT_GE(::inotify_add_watch(events.get(), status.c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+    }
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.topCount = limit;
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(std::ranges::count(out.str(), '\n'), limit + 2);
+
+    int opens = 0;
+    while (true) {
+        inotify_event event{};
+        const auto size = ::read(events.get(), &event, sizeof(event));
+        if (size < 0 && errno == EAGAIN) break;
+        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+        if ((event.mask & IN_OPEN) != 0U) ++opens;
+    }
+    EXPECT_LE(opens, limit);
+}
+
+TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
+    mockProc->buildProcess(parentPid).withName("parent").create();
+    constexpr int otherPid = 300;
+    mockProc->buildProcess(otherPid).withName("other worker").create();
+    const auto dir = mockRootPath / std::to_string(workerPid);
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    mockProc->createStat(workerPid, stat);
+    ++stat.starttime;
+    mockProc->createProcFile(workerPid, "stat.next", stat.toString());
+    mockProc->createProcFile(workerPid, "status.next", "");
+    ASSERT_EQ(::mkfifo((dir / "status").c_str(), 0600), 0);
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.topByIo = true;
+    args.name = "worker";
+    args.outputFormat = "json";
+    std::ostringstream out;
+    const ScopedCoutBuf redirect(out.rdbuf());
+
+    // The filter has read the original stat by the time it opens status.
+    std::jthread replace([&] {
+        std::ofstream status(dir / "status");
+        fs::rename(dir / "stat.next", dir / "stat");
+        fs::rename(dir / "status.next", dir / "status");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
+                         "\"name\": \"other worker\"}]\n");
+}
+
+TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "bash", .starttime = 1};
+    const auto original = stat.toString();
+    stat.comm = "python3";
+    ProcessAnalyzer analyzer(mockRootPath);
+    ParsedArguments args;
+    args.command = "top";
+    args.pid = workerPid;
+    for (const bool byIo : {false, true}) {
+        SCOPED_TRACE(byIo ? "I/O" : "CPU");
+        args.topByIo = byIo;
+        mockProc->createStat(workerPid, stat);
+        // Only the filter and the first sample see the shell before it calls exec.
+        const auto shell = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", original, 2);
+        std::ostringstream out;
+        const ScopedCoutBuf redirect(out.rdbuf());
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(out.str(), byIo ? "=== Top processes by disk I/O (500 ms sample) ===\n"
+                                    "PID            Read B/s      Write B/s  NAME\n"
+                                    "200                 N/A            N/A  python3\n"
+                                  : "=== Top processes by CPU (500 ms sample) ===\n"
+                                    "PID          CPU%  NAME\n"
+                                    "200           0.0  python3\n");
+    }
+}
+
+TEST_F(UsageSamplingTest, TopDropsPidReusedAfterTheSample) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    mockProc->buildProcess(parentPid).withName("idle").create();
+    MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker", .starttime = 1};
+    const auto original = stat.toString();
+    ++stat.starttime;
+    mockProc->createStat(workerPid, stat);
+    const auto args = parseCommand({"processAnalyzer", "top", "--output", "json"});
+    ASSERT_TRUE(args.has_value());
+    // Both samples see the original process, the search for its name finds the new one.
+    const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", original, 2);
+    EXPECT_EQ(commandOutput(mockRootPath, *args), "[{\"pid\": 100, \"cpu_percent\": 0, \"name\": \"idle\"}]\n");
+}
+
+TEST_F(CliCommandsTest, SystemJson) {
+    mockProc.createFileAt("loadavg", "0.25 0.5 1.5 1/2 200\n");
+    args.command = "system";
+    args.outputFormat = "json";
+
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+
+    EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
+    EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+#ifndef SYS_clone3
+#define SYS_clone3 SYS_clone // An older C library knows and uses only clone().
+#endif
+
+// Makes every start of a thread in this process fail with `error`.
+bool refuseThreads(unsigned error) {
+    std::array filter{
+        sock_filter{.code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offsetof(seccomp_data, nr)},
+        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 1, .jf = 0, .k = SYS_clone3},
+        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 0, .jf = 1, .k = SYS_clone},
+        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ERRNO | error},
+        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
+    };
+    const sock_fprog program{.len = filter.size(), .filter = filter.data()};
+    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0;
+}
+
+using SystemWithoutThreadsTest = CliCommandsTest;
+
+TEST_F(SystemWithoutThreadsTest, PrintsReport) {
+    populateSystemTree();
+    args.command = "system";
+    // A thread limit answers with EAGAIN, a container whose filter does not know clone3() with EPERM.
+    for (const auto& [error, json] : {std::pair{EAGAIN, false}, {EPERM, false}, {EPERM, true}}) {
+        const auto section = json ? "\"system_activity_rates\"" : "=== System Activity Rates (200 ms sample) ===";
+        SCOPED_TRACE(std::strerror(error));
+        EXPECT_EXIT({
+            if (!refuseThreads(error)) ::_exit(2);
+            if (json) args.outputFormat = "json";
+            err.str(""); // GoogleTest warns here when a thread of an earlier test is still ending.
+            // A measurement that fails leaves its message behind.
+            ::_exit(runCommand(args, analyzer) == 0 && out.str().contains(section) && err.str().empty() ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
+}
+
+TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
+    populateSystemTree(/*includeMeminfo=*/false);
+    args.command = "system";
+
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_NE(out.str().find("=== Load Average ==="), std::string::npos);
+    EXPECT_EQ(out.str().find("=== Memory"), std::string::npos);
+    EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+    EXPECT_EQ(err.str().find('\n'), err.str().size() - 1) << err.str();
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat = "json";
+
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_NE(out.str().find("\"load_average\""), std::string::npos);
+    EXPECT_EQ(out.str().find("\"memory_kb\""), std::string::npos);
+    EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+    EXPECT_EQ(err.str().find('\n'), err.str().size() - 1) << err.str();
+
+    MockProc emptyProc{"empty_system"};
+    ProcessAnalyzer emptyAnalyzer{emptyProc.getPath()};
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat.reset();
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
+    EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.outputFormat = "json";
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
+    EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, WatchFramesAreEqual) {
+    populateSystemTree();
+    args.command = "system";
+
+    expectSuccess();
+    const std::string firstFrame = out.str();
+    EXPECT_NE(firstFrame.find("17.42\n"), std::string::npos) << firstFrame;
+    EXPECT_NE(firstFrame.find("0.04\n"), std::string::npos) << firstFrame;
+
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+
+    expectSuccess();
+    EXPECT_EQ(out.str(), firstFrame);
+
+    const auto savedFlags = std::cout.flags();
+    const auto savedPrecision = std::cout.precision();
+    out.str("");
+    out.clear();
+    err.str("");
+    err.clear();
+    args.command = "top";
+    expectSuccess();
+    EXPECT_EQ(std::cout.flags(), savedFlags);
+    EXPECT_EQ(std::cout.precision(), savedPrecision);
+}
+
+class WatchFrameTest : public CliCommandsTest {
+    utils::ScopedFd terminal{::posix_openpt(O_RDWR | O_NOCTTY)};
+
+    void SetUp() override {
+        CliCommandsTest::SetUp();
+        if (terminal.get() < 0) GTEST_SKIP() << "No pseudoterminal is available";
+        args.watchIntervalSeconds = 0;
+    }
+
+protected:
+    // Gives stdout back before the assertions, so that the terminal does not swallow their messages.
+    int runOnTerminal() {
+        const StdoutFdCapture captureFd;
+        EXPECT_EQ(::dup2(terminal.get(), STDOUT_FILENO), STDOUT_FILENO);
+        return runCommand(args, analyzer);
+    }
+};
+
+TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
+    // An early clear would take stat away from the sample still to come.
+    class FrameBuffer : public StopOnSecondMarkerBuf {
+    public:
+        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("\n"), stat(std::move(path)) {}
+
+        int_type overflow(int_type ch) override {
+            if (str().empty()) fs::remove(stat);
+            return StopOnSecondMarkerBuf::overflow(ch);
+        }
+
+    private:
+        fs::path stat;
+    };
+
+    for (const auto* command : {"top", "system"}) {
+        SCOPED_TRACE(command);
+        populateSystemTree();
+        args.command = command;
+        err.str("");
+        FrameBuffer buffer(analyzer.getProcPath() / "stat");
+        const ScopedCoutBuf redirect(&buffer);
+        EXPECT_EQ(runOnTerminal(), 1);
+        EXPECT_TRUE(buffer.str().starts_with("\033[2J\033[H=== ")) << buffer.str();
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+    }
+}
+
+TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
+    args.command = "top";
+    EXPECT_EQ(runOnTerminal(), 1);
+    EXPECT_TRUE(err.str().starts_with("Error sampling process CPU usage: ")) << err.str();
+    EXPECT_TRUE(out.str().empty()) << out.str();
+}
+
+TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
+    populateSystemTree();
+    args.watchIntervalSeconds.reset();
+    for (const auto& [command, byMemory] : std::to_array<std::pair<const char*, bool>>({
+             {"system", false}, {"top", false}, {"top", true},
+         })) {
+        SCOPED_TRACE(command);
+        out.str("");
+        args.command = command;
+        args.topByMem = byMemory;
+        EXPECT_EQ(runOnTerminal(), 0);
+        EXPECT_TRUE(out.str().starts_with("=== ")) << out.str();
+    }
+}
+
+TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
+    using Clock = std::chrono::steady_clock;
+    class FrameBuffer : public StopOnSecondMarkerBuf {
+    public:
+        using StopOnSecondMarkerBuf::StopOnSecondMarkerBuf;
+        std::optional<Clock::time_point> flushed;
+        std::optional<Clock::duration> pause;
+
+        int sync() override {
+            flushed = Clock::now();
+            return 0;
+        }
+
+        int_type overflow(int_type ch) override {
+            if (flushed && !pause) pause = Clock::now() - *flushed;
+            return StopOnSecondMarkerBuf::overflow(ch);
+        }
+    };
+    args.command = "top";
+    args.topByMem = true;
+    args.watchIntervalSeconds = 1;
+    FrameBuffer buffer("=== Top processes by resident memory ===\n");
+    int result = 0;
+    {
+        // On a terminal every frame starts with a flush of its own.
+        const StdoutFdCapture captureFd;
+        const ScopedCoutBuf redirect(&buffer);
+        result = runCommand(args, analyzer);
+    }
+    EXPECT_EQ(result, 1);
+
+    ASSERT_TRUE(buffer.pause);
+    EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
+}
+
+TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
+    static constexpr int newPid = 300;
+    // The first flush ends a frame and changes the system, the second one stops the command.
+    class FrameBuffer : public std::stringbuf {
+    public:
+        explicit FrameBuffer(MockProc& mock) : proc(mock) {}
+
+    protected:
+        int sync() override {
+            if (std::exchange(changed, true)) return -1;
+            proc.buildProcess(newPid).withName("newcomer").create();
+            proc.createFileAt("loadavg", "87.65 0 0 1/2 200\n");
+            return 0;
+        }
+
+    private:
+        MockProc& proc;
+        bool changed = false;
+    };
+    args.watchIntervalSeconds = 0;
+    const StdoutFdCapture captureFd; // On a terminal every frame starts with a flush of its own.
+    for (const auto& [command, byMemory, value] : {
+             std::tuple{"system", false, "87.65"}, {"top", false, "newcomer"}, {"top", true, "newcomer"},
+         }) {
+        SCOPED_TRACE(std::string(command) + (byMemory ? " --mem" : ""));
+        populateSystemTree();
+        fs::remove_all(fs::path(mockProc.getPath()) / std::to_string(newPid));
+        args.command = command;
+        args.topByMem = byMemory;
+        FrameBuffer frames(mockProc);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(frames.str().contains(value)) << frames.str();
+    }
+}
+
+TEST_F(CliCommandsTest, NoScreenCodesInFiles) {
+    populateSystemTree();
+    args.watchIntervalSeconds = 0;
+    const StdoutFdCapture captureFd;
+    const std::string cpuTitle = "=== Top processes by CPU (500 ms sample) ===\n";
+    const std::string memoryTitle = "=== Top processes by resident memory ===\n";
+    const std::string systemTitle = "=== System Information ===\n";
+    for (const auto& title : {systemTitle, memoryTitle, cpuTitle}) {
+        SCOPED_TRACE(title);
+        args.command = title == systemTitle ? "system" : "top";
+        args.topByMem = title == memoryTitle;
+        err.str("");
+        StopOnSecondMarkerBuf frames(title);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+        EXPECT_FALSE(frames.str().contains('\033')) << frames.str();
+        EXPECT_TRUE(frames.str().starts_with(title)) << frames.str();
+        EXPECT_TRUE(frames.str().ends_with("\n\n" + title)) << frames.str();
+        EXPECT_FALSE(frames.str().ends_with("\n\n\n" + title)) << frames.str();
+    }
+}
+
+TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
+    args.command = "top";
+    args.outputFormat = "json";
+    args.topByMem = true;
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+
+    out.str("");
+    args.outputFormat.reset();
+    args.topCount = 1;
+    expectSuccess();
+    EXPECT_EQ(out.str(),
+        "=== Top processes by resident memory ===\n"
+        "PID            RSS (KB)  NAME\n"
+        "200                 300  worker\n");
+}
+
+TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
+    args.command = "top";
+    args.outputFormat = "json";
+    args.topByMem = true;
+    args.topCount = 1;
+    args.pid = parentPid;
+
+    expectSuccess();
+
+    EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+}
+
+TEST_F(CliCommandsTest, TopByMemoryDoesNotOpenOtherProcesses) {
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    const auto otherStat = analyzer.getProcPath() / std::to_string(workerPid) / "stat";
+    ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
+    args.command = "top";
+    args.topByMem = true;
+    args.pid = parentPid;
+    expectSuccess();
+
+    inotify_event event{};
+    ASSERT_EQ(::read(events.get(), &event, sizeof(event)), -1);
+    EXPECT_EQ(errno, EAGAIN);
+}
+
+TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
+    mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    args.command = "top";
+    args.topByIo = true;
+
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("0              0  worker\n100                 N/A            N/A  parent\n")) << out.str();
+
+    out.str("");
+    args.outputFormat = "json";
+    expectSuccess();
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, \"name\": \"parent\"}]\n");
+}
+
+} // namespace
