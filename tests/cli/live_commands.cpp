@@ -157,7 +157,7 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
     auto args = parseCommand({"processAnalyzer", "top", "--count", "1"});
     ASSERT_TRUE(args);
     for (const auto* expected : {
-             "=== Top processes by CPU (500 ms sample) ===\nPID          CPU%  NAME\n200         100.0  busy\n",
+             "=== Top processes by CPU (500 ms sample) ===\nPID         CPU%  NAME\n200        100.0  busy\n",
              "[{\"pid\": 200, \"cpu_percent\": 100, \"name\": \"busy\"}]\n",
          }) {
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
@@ -303,11 +303,11 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
         EXPECT_EQ(out.str(), byIo ? "=== Top processes by disk I/O (500 ms sample) ===\n"
-                                    "PID            Read B/s      Write B/s  NAME\n"
-                                    "200                 N/A            N/A  python3\n"
+                                    "PID           Read B/s     Write B/s  NAME\n"
+                                    "200                N/A           N/A  python3\n"
                                   : "=== Top processes by CPU (500 ms sample) ===\n"
-                                    "PID          CPU%  NAME\n"
-                                    "200           0.0  python3\n");
+                                    "PID         CPU%  NAME\n"
+                                    "200          0.0  python3\n");
     }
 }
 
@@ -644,8 +644,8 @@ TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
     expectSuccess();
     EXPECT_EQ(out.str(),
         "=== Top processes by resident memory ===\n"
-        "PID            RSS (KB)  NAME\n"
-        "200                 300  worker\n");
+        "PID           RSS (KB)  NAME\n"
+        "200                300  worker\n");
 }
 
 TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
@@ -681,7 +681,7 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     args.topByIo = true;
 
     expectSuccess();
-    EXPECT_TRUE(out.str().ends_with("0              0  worker\n100                 N/A            N/A  parent\n")) << out.str();
+    EXPECT_TRUE(out.str().ends_with("0             0  worker\n100                N/A           N/A  parent\n")) << out.str();
 
     out.str("");
     args.outputFormat = "json";

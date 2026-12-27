@@ -568,8 +568,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     constexpr int kTopSampleMs = 500;   // longer window than --perf for steadier rates
     constexpr int kDefaultTopCount = 15;
     constexpr int pidWidth = 8;
-    constexpr int cpuWidth = 8;
-    constexpr int ioWidth = 14;
+    constexpr int cpuWidth = 7;
+    constexpr int ioWidth = 13;
     const auto sample = std::chrono::milliseconds(kTopSampleMs);
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
     const bool asJson = (args.outputFormat == "json");
