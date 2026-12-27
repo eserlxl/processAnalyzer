@@ -290,6 +290,13 @@ TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
     ASSERT_TRUE(usages);
     ASSERT_EQ(usages->size(), 1U);
     EXPECT_EQ(usages->front().pid, samplePid);
+
+    // Without any process there is nothing to wait for.
+    constexpr std::chrono::seconds longWait{2};
+    const auto start = std::chrono::steady_clock::now();
+    const auto none = analyzer.getProcessUsage({samplePid - 1}, longWait);
+    EXPECT_TRUE(none && none->empty());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, longWait);
 }
 
 TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
