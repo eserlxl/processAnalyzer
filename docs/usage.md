@@ -346,9 +346,9 @@ option applies only to `list`, `name`, and `user`. The `top`, `system`, and
 | `--no-truncate-cmdline` | Show the full command line in the `cmdline` table column and add command lines to trees. |
 | `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`). |
 
-Without `--columns`, `list` prints these five columns, `vm`, `threads`, and
-`cmdline`. `name`, `user`, `show`, and `pid` print only the short set, in CSV,
-JSON, and NDJSON as well.
+Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
+`list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short
+set with `--brief`. `name`, `user`, `show`, and `pid` always print the short set.
 
 `list --field pid` prints one PID per line. Text values can contain line breaks.
 Use `--output ndjson` for one record per process, with one JSON object per

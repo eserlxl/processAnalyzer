@@ -694,6 +694,12 @@ TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
         args.command = command;
         EXPECT_EQ(header(), "pid,user,name,state,rss") << command;
     }
+    args.command = "list";
+    for (const char* format : {"table", "json", "ndjson"}) {
+        args.outputFormat = format;
+        header();
+        EXPECT_TRUE(out.str().contains(args.outputFormat == "table" ? "CMDLINE" : "\"cmdline\": ")) << out.str();
+    }
 }
 
 TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
