@@ -317,6 +317,10 @@ bool refuseThreads(unsigned error) {
 using SystemWithoutThreadsTest = CliCommandsTest;
 
 TEST_F(SystemWithoutThreadsTest, PrintsReport) {
+    // Where a filter may be installed, only the missing program is wrong.
+    if (::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, nullptr) != -1 || errno != EFAULT) {
+        GTEST_SKIP() << "No system call filter can be installed";
+    }
     populateSystemTree();
     args.command = "system";
     // A thread limit answers with EAGAIN, a container whose filter does not know clone3() with EPERM.
