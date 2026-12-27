@@ -16,7 +16,7 @@
 #include <generator>
 #include <regex>
 
-#include "utils/types.h"
+#include "../utils/types.h" // An application can have a utils/types.h of its own.
 #include "analyzer/process_model.h"
 #include "analyzer/system_model.h"
 #include "analyzer/network_model.h"

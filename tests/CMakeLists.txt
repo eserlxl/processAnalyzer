@@ -19,6 +19,7 @@ add_dependencies(ProcessAnalyzerTests processAnalyzer)
 
 set_target_properties(ProcessAnalyzerTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+    UNITY_BUILD OFF # Several test files use the same names.
     COMPILE_WARNING_AS_ERROR ON)
 
 include(GoogleTest)
