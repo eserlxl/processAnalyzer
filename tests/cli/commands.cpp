@@ -1205,6 +1205,7 @@ TEST_F(SystemWithoutThreadsTest, PrintsReport) {
         EXPECT_EXIT({
             if (::setrlimit(RLIMIT_NPROC, &noProcesses) != 0) ::_exit(2);
             if (json) args.outputFormat = "json";
+            err.str(""); // GoogleTest warns here when a thread of an earlier test is still ending.
             // A measurement that fails leaves its message behind.
             ::_exit(runCommand(args, analyzer) == 0 && out.str().contains(section) && err.str().empty() ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
@@ -1361,9 +1362,14 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     args.topByMem = true;
     args.watchIntervalSeconds = 1;
     FrameBuffer buffer("=== Top processes by resident memory ===\n");
-    const ScopedCoutBuf redirect(&buffer);
-
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    int result = 0;
+    {
+        // On a terminal every frame starts with a flush of its own.
+        const StdoutFdCapture captureFd;
+        const ScopedCoutBuf redirect(&buffer);
+        result = runCommand(args, analyzer);
+    }
+    EXPECT_EQ(result, 1);
 
     ASSERT_TRUE(buffer.pause);
     EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
