@@ -402,24 +402,28 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
     EXPECT_EQ(missing.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
 }
 
-TEST_F(SocketNamespaceTest, StreamFindsSocketsOpenedAfterTheLastMatch) {
-    mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
-    mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
-    auto stream = analyzer.streamQueryProcesses(filter);
-    auto match = stream.begin();
-    ASSERT_TRUE(match != stream.end());
-    EXPECT_EQ((*match).pid, firstPid);
-
-    // While the caller handles this match, the second process replaces its connection.
-    ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "200/fd" / std::to_string(socketFd)));
-    mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
-    mockProc.createSocketTable(secondPid, "tcp",
-        "header\n0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
-    constexpr std::chrono::milliseconds untilTablesAreOld{150};
-    std::this_thread::sleep_for(untilTablesAreOld);
-    ++match;
-    ASSERT_TRUE(match != stream.end());
-    EXPECT_EQ((*match).pid, secondPid);
+TEST_F(SocketNamespaceTest, StreamReadsOldTablesAgain) {
+    constexpr int thirdPid = 300;
+    mockProc.buildProcess(thirdPid).withName("third").withFd(socketFd, "socket:[1003]").create();
+    for (const int pid : {firstPid, secondPid, thirdPid}) {
+        mockProc.createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
+    }
+    // The third socket is opened after the first process was read.
+    for (const int pid : {secondPid, thirdPid}) {
+        mockProc.createSocketTable(pid, "tcp",
+            "header\n"
+            "0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n"
+            "1: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
+    }
+    // One wait leaves the tables young enough, both together make them too old.
+    filter.customPredicate = [](const ProcessInfo& process) {
+        constexpr std::chrono::milliseconds wait{60};
+        if (process.pid != firstPid) std::this_thread::sleep_for(wait);
+        return true;
+    };
+    std::vector<int> pids;
+    for (const auto& match : analyzer.streamQueryProcesses(filter)) pids.push_back(match.pid);
+    EXPECT_EQ(pids, (std::vector{firstPid, secondPid, thirdPid}));
 }
 
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
@@ -464,12 +468,12 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     EXPECT_EQ(matches->size(), 4U);
     EXPECT_EQ(openedTables(), watches);
 
-    // A stream reads old tables again, so a busy machine gets more than one try.
-    const auto streamOpensOnce = [&] {
-        EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 4);
-        return openedTables() == watches;
-    };
-    EXPECT_TRUE(streamOpensOnce() || streamOpensOnce() || streamOpensOnce());
+    // A slow stream may read them again.
+    constexpr std::chrono::milliseconds maxTableAge{100};
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 4);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    EXPECT_TRUE(openedTables() == watches || elapsed > maxTableAge);
 
     // Nor are our own tables searched twice for a socket that they do not list.
     mockProc.createFdDir(firstPid, {{socketFd + 2, "socket:[1006]"}});

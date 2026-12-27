@@ -168,20 +168,15 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     auto pids = getPids();
     if (!pids) co_return;
     auto context = makeProcessRecordContext();
-    Internal::SocketTableCache sockets{.procPath = procPath};
+    // The caller can take any time between two matches, so a later process can use a socket that is too new for old tables.
     constexpr std::chrono::milliseconds maxTableAge{100};
-    auto tablesSince = std::chrono::steady_clock::now();
+    Internal::SocketTableCache sockets{.procPath = procPath, .maxTableAge = maxTableAge};
     for (int pid : *pids) {
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
         auto detailsResult = readProcessDetails(pid, context);
         if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
             co_yield *detailsResult;
-            // The caller may have taken its time, so a later process can use a socket that is too new for these tables.
-            if (const auto now = std::chrono::steady_clock::now(); now - tablesSince > maxTableAge) {
-                sockets.tables->clear();
-                tablesSince = now;
-            }
         }
     }
 }

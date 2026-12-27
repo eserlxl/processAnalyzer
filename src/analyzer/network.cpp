@@ -143,7 +143,7 @@ namespace {
         constexpr auto files = std::to_array<std::pair<const char*, std::string_view>>({
             {"net/tcp", "TCP"}, {"net/tcp6", "TCP6"}, {"net/udp", "UDP"}, {"net/udp6", "UDP6"},
         });
-        auto& [nextFile, table] = tables;
+        auto& [nextFile, table, readAt] = tables;
         for (; nextFile < files.size(); ++nextFile) {
             const auto& [path, protocol] = files[nextFile];
             auto content = readFile(path);
@@ -152,6 +152,7 @@ namespace {
             } else if (content.error() != std::errc::no_such_file_or_directory || !protocol.ends_with('6')) {
                 return content.error(); // Only a system without IPv6 has fewer tables.
             }
+            readAt = std::chrono::steady_clock::now();
         }
 
         using Row = Internal::SocketTableCache::Row;
@@ -189,9 +190,14 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
         }
         return content;
     };
+    const auto sharedTables = [&](const std::string& ns) -> NamespaceTable& {
+        auto& found = (*tables)[ns];
+        if (std::chrono::steady_clock::now() - found.readAt > maxTableAge) found = {};
+        return found;
+    };
     NamespaceTable unshared;
     const bool shared = tables && net;
-    if (const auto error = appendSockets(shared ? (*tables)[*net] : unshared, shared, readOwn, *inodes, result)) {
+    if (const auto error = appendSockets(shared ? sharedTables(*net) : unshared, shared, readOwn, *inodes, result)) {
         return std::unexpected(error);
     }
     if (!net || result.size() == inodes->size()) return result;
@@ -203,7 +209,7 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
     if (ec || ours == *net) return result;
     const auto readOurs = [&](const char* path) { return utils::readTextFile(self / path); };
     NamespaceTable unsharedOurs;
-    if (const auto error = appendSockets(tables ? (*tables)[ours] : unsharedOurs, tables.has_value(), readOurs, *inodes, result)) {
+    if (const auto error = appendSockets(tables ? sharedTables(ours) : unsharedOurs, tables.has_value(), readOurs, *inodes, result)) {
         return std::unexpected(error);
     }
     return result;

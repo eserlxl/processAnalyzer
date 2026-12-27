@@ -55,10 +55,15 @@ struct SocketTableCache {
         NetworkConnection connection;
     };
     using Table = std::unordered_map<uint64_t, Row>;
-    using NamespaceTable = std::pair<size_t, Table>;
+    struct NamespaceTable {
+        size_t nextFile = 0;
+        Table table;
+        std::chrono::steady_clock::time_point readAt;
+    };
 
     const std::filesystem::path& procPath;
     std::optional<std::unordered_map<std::string, NamespaceTable>> tables{std::in_place};
+    std::chrono::steady_clock::duration maxTableAge = std::chrono::steady_clock::duration::max();
 
     utils::Result<std::vector<NetworkConnection>> connections(pid_t pid);
 };
