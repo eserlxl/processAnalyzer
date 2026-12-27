@@ -62,10 +62,14 @@ Result<::std::chrono::steady_clock::time_point> getCurrentSteadyTime() {
     return ::std::chrono::steady_clock::now();
 }
 
-static Result<::std::string> formatUtcTimestamp(::std::time_t tt, const ::std::string& formatStr) {
+static Result<::std::string> formatUtcTimestamp(long long unixTimestamp, const ::std::string& formatStr) {
     if (formatStr.empty()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
+    if (!::std::in_range<::std::time_t>(unixTimestamp)) { // Possible where time_t has 32 bits.
+        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
+    }
+    const auto tt = static_cast<::std::time_t>(unixTimestamp);
     ::std::tm tmBuf{};
     bool success = false;
 
@@ -104,10 +108,7 @@ Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp
 }
 
 Result<::std::string> formatTimestamp(long long unixTimestamp) {
-    if (!::std::in_range<::std::time_t>(unixTimestamp)) {
-        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
-    }
-    return formatUtcTimestamp(static_cast<::std::time_t>(unixTimestamp), "%Y-%m-%d %H:%M:%S");
+    return formatUtcTimestamp(unixTimestamp, "%Y-%m-%d %H:%M:%S");
 }
 
 Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::string& timestampStr, const ::std::string& formatStr) {

@@ -59,7 +59,7 @@ public:
         int tpgid = 0;
         unsigned int flags = 0;
         unsigned long minflt = 0, cminflt = 0, majflt = 0, cmajflt = 0;
-        unsigned long utime = 0, stime = 0;
+        unsigned long long utime = 0, stime = 0;
         long cutime = 0, cstime = 0;
         long priority = 20, nice = 0;
         long num_threads = 1;

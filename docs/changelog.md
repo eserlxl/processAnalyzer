@@ -76,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `show --network` and connection filters match sockets by inode in each process's network namespace and skip malformed rows. Filters count sockets only for the process whose record was read.
 - `top` and `show --perf` time CPU and disk I/O samples between their own pairs of reads, discard samples from reused PIDs, and count falling counters as zero.
 - `show --perf` samples CPU and disk I/O in one wait and shows `N/A` when I/O is unavailable.
-- `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once.
+- `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once. A 32-bit build also lists disks over 16 TiB.
 - `system` measures rates over elapsed time, matches CPUs by number, skips missing devices, and treats counter resets as zero.
 - `signal` uses a PID file descriptor and falls back to signaling by PID only if `pidfd_open` returns `ENOSYS` or `EPERM`.
 - Clang builds work with libstdc++ 14. The top-level build treats warnings as errors only in project code and honors a supplied `CMAKE_CXX_CLANG_TIDY`.
