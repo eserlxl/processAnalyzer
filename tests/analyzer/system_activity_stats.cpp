@@ -221,6 +221,7 @@ TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
         MockProc::SystemStatData{.idle = 3, .irq = 5},
         MockProc::SystemStatData{.idle = 3, .softirq = 5},
         MockProc::SystemStatData{.idle = 3, .steal = 5},
+        MockProc::SystemStatData{.user = 5, .idle = 1, .iowait = 2},
     };
     const auto snapshot = [](const MockProc::SystemStatData& delta) {
         const MockProc::SystemStatData stats{
@@ -242,6 +243,9 @@ TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
             [&] { return analyzer.getSystemCpuUsage(noWait); }, elapsed);
         ASSERT_TRUE(machine);
         EXPECT_DOUBLE_EQ(machine->cpuPercentage, 62.5);
+        constexpr double percentPerTick = 12.5;
+        EXPECT_DOUBLE_EQ(machine->ioWaitPercentage, percentPerTick * static_cast<double>(delta.iowait));
+        EXPECT_DOUBLE_EQ(machine->stealPercentage, percentPerTick * static_cast<double>(delta.steal));
 
         const auto perCpu = runWithDelayedFifo("stat", first, second, noWait,
             [&] { return analyzer.getPerCpuUsage(noWait); }, elapsed);
@@ -263,6 +267,7 @@ TEST_F(SystemRatesTest, SystemCpuUsageClampsFallingIowaitToValidRange) {
     EXPECT_GE(result->cpuPercentage, 0.0);
     EXPECT_LE(result->cpuPercentage, 100.0);
     EXPECT_DOUBLE_EQ(result->cpuPercentage, 100.0);
+    EXPECT_EQ(result->ioWaitPercentage, 0.0);
 }
 
 TEST_F(SystemRatesTest, PerCpuUsageClampsFallingIowaitToValidRange) {

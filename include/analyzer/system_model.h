@@ -128,6 +128,8 @@ struct SystemInfo {
 
 struct SystemCpuUsage {
     double cpuPercentage; // Use of all cores together between two samples (e.g., 50.5 for 50.5% CPU)
+    double ioWaitPercentage = 0.0; // Idle time in which a process waited for a disk
+    double stealPercentage = 0.0;  // Time that the host of a virtual machine used for others, part of cpuPercentage
 };
 
 #endif // ANALYZER_SYSTEM_MODEL_H

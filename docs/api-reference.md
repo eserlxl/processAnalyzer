@@ -100,7 +100,7 @@ Disk and network interface statistics use decimal counters regardless of the glo
 ### System Performance Metrics
 Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out. CPUs are matched by number, interfaces and devices by name.
 
--   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used.
+-   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used. `ioWaitPercentage` and `stealPercentage` hold the shares of these two.
 -   `utils::Result<PerCpuUsage> getPerCpuUsage(std::chrono::milliseconds duration) const` reports one `SingleCpuUsage{cpuId, cpuPercentage}` per logical CPU in `cpuUsages`. Each percentage ranges from 0 to 100.
 -   `utils::Result<std::vector<NetworkInterfaceRates>> getNetworkInterfaceRates(std::chrono::milliseconds duration) const` reports `rxBytesPerSec`, `txBytesPerSec`, `rxPacketsPerSec` and `txPacketsPerSec` for each `interfaceName`.
 -   `utils::Result<std::vector<DiskIoDeviceRates>> getSystemDiskIoRates(std::chrono::milliseconds duration) const` reports `readsPerSec`, `writesPerSec`, `sectorsReadPerSec` and `sectorsWrittenPerSec` for each `deviceName`.

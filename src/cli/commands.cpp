@@ -263,7 +263,8 @@ int printSystemJson(const SystemReport& report) {
     }
     if (const auto& r = report.cpuUsage; check(r, "CPU usage")) {
         std::ostringstream s;
-        s << "\"cpu_usage_percent\": " << r->cpuPercentage;
+        s << "\"cpu_usage_percent\": " << r->cpuPercentage << ", \"cpu_iowait_percent\": " << r->ioWaitPercentage
+          << ", \"cpu_steal_percent\": " << r->stealPercentage;
         members.push_back(s.str());
     }
     if (const auto& r = report.perCpuUsage; check(r, "per-CPU usage")) {
@@ -409,9 +410,15 @@ int printSystemText(const SystemReport& report) {
     if (hasCpuUsage || (hasPerCpu && !report.perCpuUsage->cpuUsages.empty())) {
         std::cout << "\n=== CPU Usage (" << kCpuSampleMs << " ms sample) ===\n";
         if (hasCpuUsage) {
-            std::cout << std::left << std::setw(labelWidth) << "Total:"
-                      << std::fixed << std::setprecision(1)
-                      << report.cpuUsage->cpuPercentage << "%\n";
+            const auto& usage = *report.cpuUsage;
+            for (const auto& [label, percentage] : {
+                     std::pair{"Total:", usage.cpuPercentage},
+                     {"I/O wait:", usage.ioWaitPercentage},
+                     {"Steal:", usage.stealPercentage},
+                 }) {
+                std::cout << std::left << std::setw(labelWidth) << label
+                          << std::fixed << std::setprecision(1) << percentage << "%\n";
+            }
         }
         if (hasPerCpu) {
             for (const auto& core : report.perCpuUsage->cpuUsages) {

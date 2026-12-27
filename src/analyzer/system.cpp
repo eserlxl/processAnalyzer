@@ -34,20 +34,25 @@ struct RawCpuLine {
     SystemCpuStats stats;
 };
 
-double computeCpuPercentage(const SystemCpuStats& before, const SystemCpuStats& after) noexcept {
+SystemCpuUsage computeCpuUsage(const SystemCpuStats& before, const SystemCpuStats& after) noexcept {
+    const uint64_t stealDelta = Internal::counterDelta(before.steal, after.steal);
+    const uint64_t ioWaitDelta = Internal::counterDelta(before.iowait, after.iowait);
     const uint64_t busyDelta = Internal::counterDelta(before.user, after.user)
                              + Internal::counterDelta(before.nice, after.nice)
                              + Internal::counterDelta(before.system, after.system)
                              + Internal::counterDelta(before.irq, after.irq)
                              + Internal::counterDelta(before.softirq, after.softirq)
-                             + Internal::counterDelta(before.steal, after.steal);
-    const uint64_t idleDelta = Internal::counterDelta(before.idle, after.idle)
-                             + Internal::counterDelta(before.iowait, after.iowait);
-    if (busyDelta + idleDelta == 0) {
-        return 0.0;
-    }
-    constexpr double percentScale = 100.0;
-    return static_cast<double>(busyDelta) / static_cast<double>(busyDelta + idleDelta) * percentScale;
+                             + stealDelta;
+    const uint64_t total = busyDelta + Internal::counterDelta(before.idle, after.idle) + ioWaitDelta;
+    const auto percentage = [total](uint64_t ticks) {
+        constexpr double percentScale = 100.0;
+        return total == 0 ? 0.0 : static_cast<double>(ticks) / static_cast<double>(total) * percentScale;
+    };
+    return {
+        .cpuPercentage = percentage(busyDelta),
+        .ioWaitPercentage = percentage(ioWaitDelta),
+        .stealPercentage = percentage(stealDelta),
+    };
 }
 
 // Reads the times of a "cpu" or "cpuN" line. Old kernels do not have the two guest times.
@@ -291,7 +296,7 @@ utils::Result<SystemCpuUsage> ProcessAnalyzer::getSystemCpuUsage(std::chrono::mi
         return std::unexpected(stats2.error());
     }
 
-    return SystemCpuUsage{computeCpuPercentage(*stats1, *stats2)};
+    return computeCpuUsage(*stats1, *stats2);
 }
 
 // Implementation of ProcessAnalyzer::getSystemDiskIoStats
@@ -499,7 +504,7 @@ utils::Result<PerCpuUsage> ProcessAnalyzer::getPerCpuUsage(std::chrono::millisec
         if (it == map1.end()) continue;
         result.cpuUsages.push_back(SingleCpuUsage{
             .cpuId = s2.cpuId,
-            .cpuPercentage = computeCpuPercentage(it->second->stats, s2.stats),
+            .cpuPercentage = computeCpuUsage(it->second->stats, s2.stats).cpuPercentage,
         });
     }
     return result;

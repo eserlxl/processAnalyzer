@@ -109,7 +109,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown. Waiting for I/O counts as idle. Time that the host takes from a virtual machine counts as busy.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal, and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.

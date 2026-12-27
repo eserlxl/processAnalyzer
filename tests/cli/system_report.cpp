@@ -72,7 +72,7 @@ TEST(SystemReportTest, ShowsEveryValue) {
         .activity = SystemActivityStats{
             .interruptsTotal = 901, .interruptsByNumber = {902}, .contextSwitches = 903, .processesForked = 904,
         },
-        .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5},
+        .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5, .ioWaitPercentage = 12.5, .stealPercentage = 2.5},
         .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
         .networkRates = std::vector<NetworkInterfaceRates>{
             {.interfaceName = "lo", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
@@ -101,6 +101,8 @@ Uptime:             1d 2h 3m 4s
 
 === CPU Usage (200 ms sample) ===
 Total:              37.5%
+I/O wait:           12.5%
+Steal:              2.5%
 Core 0:             62.5%
 Core 5:             12.5%
 
@@ -160,7 +162,7 @@ Forks/s:            907.2
         "{\n"
         R"(  "system_info": {"hostname": "host", "os_name": "Test OS", "kernel_version": "Linux version 6.0.0-test", "uptime_seconds": 93784},)" "\n"
         R"(  "load_average": {"one": 0.25, "five": 1.5, "fifteen": 17.75},)" "\n"
-        R"(  "cpu_usage_percent": 37.5,)" "\n"
+        R"(  "cpu_usage_percent": 37.5, "cpu_iowait_percent": 12.5, "cpu_steal_percent": 2.5,)" "\n"
         R"(  "per_cpu": [{"cpu_id": 0, "usage_percent": 62.5}, {"cpu_id": 5, "usage_percent": 12.5}],)" "\n"
         R"(  "memory_kb": {"total": 16777216, "free": 2097152, "available": 8388608, "buffers": 524288, "cached": 4194304, )"
         R"("swap_total": 3145728, "swap_free": 1048576},)" "\n"
