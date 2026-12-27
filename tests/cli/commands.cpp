@@ -996,25 +996,31 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
 }
 
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
-    constexpr unsigned long unit = 1'000'000;
+    // Each process has its own time between two reads, so the sums differ by factors that no delay can undo.
+    constexpr unsigned long small = 1'000;
+    constexpr unsigned long middle = 1'000'000;
+    constexpr unsigned long large = 1'000'000'000;
+    constexpr int bothPid = 300;
     const auto zero = MockProc::ProcIoStats{}.toString();
     for (const bool json : {false, true}) {
         SCOPED_TRACE(json ? "json" : "table");
-        // The writer comes first only when it reads as much as it writes: 3 + 3 against 4.
-        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
-        mockProc->buildProcess(workerPid).withName("writer")
-            .withIoStats({.readBytes = json ? 0 : 3 * unit, .writeBytes = 3 * unit}).create();
+        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = middle}).create();
+        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = large}).create();
+        mockProc->buildProcess(bothPid).withName("both").withIoStats({.readBytes = small, .writeBytes = small}).create();
         const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
                                : parseCommand({"processAnalyzer", "top", "--io"});
         ASSERT_TRUE(args);
-        const auto reader = serveFirstReads(mockRootPath / std::to_string(parentPid) / "io", zero);
-        const auto writer = serveFirstReads(mockRootPath / std::to_string(workerPid) / "io", zero);
+        std::vector<std::jthread> firstReads;
+        for (const int pid : {parentPid, workerPid, bothPid}) {
+            firstReads.push_back(serveFirstReads(mockRootPath / std::to_string(pid) / "io", zero));
+        }
         const auto output = commandOutput(mockRootPath, *args);
 
         const auto rows = json
-            ? R"(\{"pid": 100, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": 0, "name": "reader"\}, )"
-              R"(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": [1-9][0-9]*, "name": "writer"\})"
-            : R"(\n200 +[1-9][0-9]* +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n)";
+            ? R"(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": [1-9][0-9]*, "name": "writer"\}, )"
+              R"(\{"pid": 100, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": 0, "name": "reader"\}, )"
+              R"(\{"pid": 300, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": [1-9][0-9]*, "name": "both"\})"
+            : R"(\n200 +0 +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n300 +[1-9][0-9]* +[1-9][0-9]* +both\n)";
         EXPECT_TRUE(std::regex_search(output, std::regex(rows))) << output;
     }
 }
