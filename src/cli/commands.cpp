@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "analyzer/core.h"
+#include "analyzer/internal/filter_helpers.h"
 #include "analyzer/internal/helpers.h"
 #include "cli/args.h"
 #include "cli/output.h"
@@ -745,27 +746,27 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 }
 
 // An empty listing does not prove that there is no such process.
-void explainNoMatch(const ParsedArguments& args, ProcessFilter filter, const ProcessAnalyzer& analyzer) {
+void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
     constexpr std::size_t kernelNameBytes = 15;
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
-    const bool byConnection = filter.networkConnectionFilter.has_value();
-    if (!byConnection && !filter.executablePathContains && !filter.executablePathRegex) return;
-    filter.networkConnectionFilter.reset();
-    filter.executablePathContains.reset();
-    filter.executablePathRegex.reset();
-    const auto candidates = analyzer.queryProcesses(filter);
+    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
+    ProcessFilter remaining = filter;
+    remaining.networkConnectionFilter.reset();
+    remaining.executablePathContains.reset();
+    remaining.executablePathRegex.reset();
+    const auto candidates = analyzer.queryProcesses(remaining);
     const auto isLocked = [&](const ProcessInfo& process) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         char firstLetter = 0;
         if (::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES) return true;
-        // Without CAP_DAC_READ_SEARCH, root in a container can read all links, but not find those to the sockets.
-        return byConnection && !utils::isReadable(folder / "fd").value_or(true);
+        // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
+        return Internal::passesStaticFilters(filter, process) && !utils::isReadable(folder / "fd").value_or(true);
     };
     if (candidates && std::ranges::any_of(*candidates, isLocked)) {
-        std::cerr << "Note: some processes were skipped. "
-                     "Reading their executable paths and connections needs root (CAP_SYS_PTRACE).\n";
+        std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
+                     "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
     }
 }
 

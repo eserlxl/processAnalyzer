@@ -297,9 +297,9 @@ pattern, but not a `sudo` or shell that started it.
 Filters for executable paths and connections skip processes that may not be
 inspected, which without root are those of all other users. In a container,
 root needs `CAP_SYS_PTRACE` for them, and for connections also
-`CAP_DAC_READ_SEARCH` or `CAP_DAC_OVERRIDE`. Kernel threads have no path, so no
-path filter matches them. The path of a program file that was replaced or
-removed ends in ` (deleted)`.
+`CAP_DAC_OVERRIDE`, which containers usually have, or `CAP_DAC_READ_SEARCH`.
+Kernel threads have no path, so no path filter matches them. The path of a
+program file that was replaced or removed ends in ` (deleted)`.
 
 Connection filters look for a socket that matches all the criteria in the
 process's own network namespace. The kernel lists `TIME_WAIT` sockets without

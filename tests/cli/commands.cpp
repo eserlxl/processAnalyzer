@@ -416,9 +416,12 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     if (::geteuid() == 0) return; // Root can read a locked folder.
     mockProc.createDirectoryAt("200/fd");
     fs::permissions(analyzer.getProcPath() / "200/fd", fs::perms::none);
-    EXPECT_TRUE(note().contains("some processes were skipped")) << err.str();
-    args.networkPortFilter.reset();
+    EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
+    args.executablePathFilter = "/bin/worker";
+    EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
     args.executablePathFilter = "/no such program";
+    EXPECT_EQ(note(), "");
+    args.networkPortFilter.reset();
     EXPECT_EQ(note(), "");
 }
 
