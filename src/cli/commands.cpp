@@ -195,14 +195,23 @@ struct SectionCheck {
     }
 };
 
+// Takes a sample beside the others or, where no thread can be started, when its result is read. The default policy of
+// std::async does the same only at a thread limit, not in a container that answers with EPERM.
+auto startSample(const auto& takeSample) {
+    try {
+        return std::async(std::launch::async, takeSample);
+    } catch (const std::system_error&) {
+        return std::async(std::launch::deferred, takeSample);
+    }
+}
+
 SystemReport readSystemReport(const ProcessAnalyzer& analyzer) {
     const auto sample = std::chrono::milliseconds(kCpuSampleMs);
-    // The default policy lets independent samples overlap when threads are available.
-    auto cpuUsage = std::async([&] { return analyzer.getSystemCpuUsage(sample); });
-    auto perCpuUsage = std::async([&] { return analyzer.getPerCpuUsage(sample); });
-    auto networkRates = std::async([&] { return analyzer.getNetworkInterfaceRates(sample); });
-    auto diskIoRates = std::async([&] { return analyzer.getSystemDiskIoRates(sample); });
-    auto activityRates = std::async([&] { return analyzer.getSystemActivityRates(sample); });
+    auto cpuUsage = startSample([&] { return analyzer.getSystemCpuUsage(sample); });
+    auto perCpuUsage = startSample([&] { return analyzer.getPerCpuUsage(sample); });
+    auto networkRates = startSample([&] { return analyzer.getNetworkInterfaceRates(sample); });
+    auto diskIoRates = startSample([&] { return analyzer.getSystemDiskIoRates(sample); });
+    auto activityRates = startSample([&] { return analyzer.getSystemActivityRates(sample); });
     return {
         // These are read while the samples run, so a slow network mount costs no extra time.
         .info = analyzer.getSystemInfo(),

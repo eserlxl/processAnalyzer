@@ -15,11 +15,15 @@
 #include <bit>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <numeric>
 #include <optional>
 #include <regex>
@@ -30,8 +34,10 @@
 #include <string_view>
 #include <system_error>
 #include <sys/inotify.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -1262,19 +1268,34 @@ TEST_F(CliCommandsTest, SystemJson) {
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
 }
 
+#ifndef SYS_clone3
+#define SYS_clone3 SYS_clone // An older C library knows and uses only clone().
+#endif
+
+// Makes every start of a thread in this process fail with `error`.
+bool refuseThreads(unsigned error) {
+    std::array filter{
+        sock_filter{.code = BPF_LD | BPF_W | BPF_ABS, .jt = 0, .jf = 0, .k = offsetof(seccomp_data, nr)},
+        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 1, .jf = 0, .k = SYS_clone3},
+        sock_filter{.code = BPF_JMP | BPF_JEQ | BPF_K, .jt = 0, .jf = 1, .k = SYS_clone},
+        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ERRNO | error},
+        sock_filter{.code = BPF_RET | BPF_K, .jt = 0, .jf = 0, .k = SECCOMP_RET_ALLOW},
+    };
+    const sock_fprog program{.len = filter.size(), .filter = filter.data()};
+    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0;
+}
+
 using SystemWithoutThreadsTest = CliCommandsTest;
 
 TEST_F(SystemWithoutThreadsTest, PrintsReport) {
-    if (::geteuid() == 0) GTEST_SKIP() << "RLIMIT_NPROC does not apply to root";
-
     populateSystemTree();
     args.command = "system";
-    constexpr rlimit noProcesses{.rlim_cur = 0, .rlim_max = 0};
-    for (const bool json : {false, true}) {
+    // A thread limit answers with EAGAIN, a container whose filter does not know clone3() with EPERM.
+    for (const auto& [error, json] : {std::pair{EAGAIN, false}, {EPERM, false}, {EPERM, true}}) {
         const auto section = json ? "\"system_activity_rates\"" : "=== System Activity Rates (200 ms sample) ===";
-        SCOPED_TRACE(section);
+        SCOPED_TRACE(std::strerror(error));
         EXPECT_EXIT({
-            if (::setrlimit(RLIMIT_NPROC, &noProcesses) != 0) ::_exit(2);
+            if (!refuseThreads(error)) ::_exit(2);
             if (json) args.outputFormat = "json";
             err.str(""); // GoogleTest warns here when a thread of an earlier test is still ending.
             // A measurement that fails leaves its message behind.
