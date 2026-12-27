@@ -172,15 +172,13 @@ TEST_F(ArgsTestFixture, ParseCommandLineWithUser) {
 }
 
 TEST_F(ArgsTestFixture, ParseCommandLineWithBrief) {
-    std::vector<std::string> args = {"processAnalyzer", "list", "--brief"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    if (parsedArgs.has_value()) {
-        EXPECT_EQ(parsedArgs.value().command, "list");
-        EXPECT_TRUE(parsedArgs.value().briefMode);
-    } else {
-        FAIL() << "Expected a valid parsed argument object.";
+    for (const std::string option : {"--brief", "-b"}) {
+        std::vector<std::string> args = {"processAnalyzer", "list", option};
+        std::vector<char*> argv = makeArgv(args);
+        const auto parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
+        ASSERT_TRUE(parsedArgs.has_value()) << option;
+        EXPECT_EQ(parsedArgs->command, "list");
+        EXPECT_TRUE(parsedArgs->briefMode) << option;
     }
 }
 
@@ -707,14 +705,6 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
     for (const auto& args : examples) {
         expectParse(args);
     }
-}
-
-TEST_F(ArgsTestFixture, ParseCommandLineUnknownCommand) {
-    std::vector<std::string> args = {"processAnalyzer", "unknown_command"};
-    std::vector<char*> argv = makeArgv(args);
-    std::optional<ParsedArguments> parsedArgs = parseCommandLine(static_cast<int>(argv.size()), argv);
-
-    ASSERT_FALSE(parsedArgs.has_value());
 }
 
 TEST_F(ArgsTestFixture, ParseCommandLineNoCommand) {
@@ -1612,6 +1602,7 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
 }
 
 TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
+    expectRejection({"lsti"}, {"Unknown command 'lsti'"});
     expectRejection({"name"}, {"'name' command requires a process name"});
     expectRejection({"user"}, {"'user' command requires a username"});
     for (const std::string command : {"pid", "signal", "renice", "affinity"}) {
@@ -1736,6 +1727,11 @@ TEST_F(OptionValueTest, RejectsUnknownNetworkStateAndListsValidNames) {
 
 TEST_F(OptionValueTest, ResolvesAdditionalSignalNames) {
     const auto signals = std::to_array<std::pair<const char*, int>>({
+        {"HUP", SIGHUP}, {"INT", SIGINT}, {"QUIT", SIGQUIT}, {"ILL", SIGILL},
+        {"TRAP", SIGTRAP}, {"ABRT", SIGABRT}, {"BUS", SIGBUS}, {"FPE", SIGFPE},
+        {"USR1", SIGUSR1}, {"SEGV", SIGSEGV}, {"USR2", SIGUSR2}, {"PIPE", SIGPIPE},
+        {"ALRM", SIGALRM}, {"CHLD", SIGCHLD}, {"CONT", SIGCONT}, {"STOP", SIGSTOP},
+        {"TSTP", SIGTSTP}, {"TTIN", SIGTTIN}, {"TTOU", SIGTTOU}, {"WINCH", SIGWINCH},
         {"URG", SIGURG}, {"SIGXCPU", SIGXCPU}, {"XFSZ", SIGXFSZ}, {"VTALRM", SIGVTALRM},
         {"PROF", SIGPROF}, {"IO", SIGIO}, {"poll", SIGIO}, {"PWR", SIGPWR}, {"SYS", SIGSYS},
 #ifdef SIGSTKFLT

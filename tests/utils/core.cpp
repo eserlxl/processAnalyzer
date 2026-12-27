@@ -3,7 +3,6 @@
 
 #include "gtest/gtest.h"
 #include "utils/core.h"
-#include "utils/string.h"
 #include "utils/testing_framework.h"
 #include <filesystem>
 #include <fstream>
@@ -52,6 +51,11 @@ protected:
         return dirPath;
     }
 };
+
+TEST_F(UtilsTest, CoreHeaderProvidesPathAndTimeFunctions) {
+    EXPECT_EQ(utils::getFileName("logs/run.txt"), "run.txt");
+    EXPECT_EQ(utils::formatElapsedTime(1), "1s");
+}
 
 // --- File I/O Tests ---
 
