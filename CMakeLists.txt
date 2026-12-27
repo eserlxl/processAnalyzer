@@ -15,11 +15,6 @@ endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-    if(MSVC)
-        list(APPEND WARNING_OPTIONS /WX)
-    else()
-        list(APPEND WARNING_OPTIONS -Werror)
-    endif()
 
     if(NOT DEFINED CMAKE_CXX_CLANG_TIDY)
         find_program(CLANG_TIDY_EXE clang-tidy)
@@ -124,6 +119,8 @@ if(ENABLE_COVERAGE)
 endif()
 
 add_executable(processAnalyzer src/main.cpp)
+# Since CMake 3.24. A user can switch it off with --compile-no-warning-as-error.
+set_target_properties(processAnalyzerLib processAnalyzerCliLib processAnalyzer PROPERTIES COMPILE_WARNING_AS_ERROR ON)
 target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
 target_compile_options(processAnalyzer PRIVATE ${WARNING_OPTIONS})

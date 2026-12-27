@@ -46,6 +46,11 @@ Follow these steps to clone the repository and compile the project:
     cmake --preset default -DCMAKE_CXX_COMPILER=g++-14
     ```
 
+    With CMake 3.24 or newer, a compiler warning stops the build. If your compiler knows a warning that ours does not, let it pass:
+    ```bash
+    cmake --preset default --compile-no-warning-as-error
+    ```
+
     To build with Clang (using `libstdc++` 14 or newer) in a separate build directory:
     ```bash
     cmake -S . -B build/clang -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build/clang

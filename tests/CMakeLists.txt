@@ -20,7 +20,9 @@ target_compile_options(ProcessAnalyzerTests PRIVATE ${WARNING_OPTIONS})
 # Some tests run the program itself.
 add_dependencies(ProcessAnalyzerTests processAnalyzer)
 
-set_target_properties(ProcessAnalyzerTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+set_target_properties(ProcessAnalyzerTests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+    COMPILE_WARNING_AS_ERROR ON)
 
 include(GoogleTest)
 gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)
