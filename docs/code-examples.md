@@ -242,7 +242,7 @@ int main() {
 
 ## ⚡ Library Quick Start
 
-The C++ API allows you to integrate process and system monitoring directly into your applications. You can link against the library by adding the project as a subdirectory in your CMake configuration.
+The C++ API allows you to integrate process and system monitoring directly into your applications. You can link against the library by adding the project as a subdirectory in your CMake configuration. Check values that come from users, such as PIDs, patterns, and paths, before you pass them to the library.
 
 **Example `main.cpp`:**
 ```cpp

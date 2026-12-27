@@ -1,7 +1,5 @@
 # processAnalyzer
 
-<div align="center">
-
 [![Version](https://img.shields.io/badge/Version-1.0.0-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![CMake](https://img.shields.io/badge/CMake-3.21%2B-blue.svg)](https://cmake.org/)
@@ -9,174 +7,112 @@
 [![License: GPL v3 or later](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 [![Maintenance](https://img.shields.io/badge/Maintained-Yes-green.svg)](https://github.com/eserlxl/processAnalyzer/pulse)
 
-</div>
+**processAnalyzer** is a Linux command-line tool and C++23 library for inspecting processes and system metrics through `/proc`. It lists, filters, and ranks processes, shows one process in detail, and reports system figures as text or JSON. It can also send a signal to a process and set its nice value and CPU affinity.
 
-**processAnalyzer** is a Linux command-line tool and C++23 library for inspecting processes and system metrics through `/proc`.
+## Contents
 
----
+- [Quick start](#quick-start)
+- [Install](#install)
+- [Everyday use](#everyday-use)
+- [Use as a library](#use-as-a-library)
+- [Safety](#safety)
+- [Documentation](#documentation)
+- [Development](#development)
+- [License](#license)
 
-## 📑 Table of Contents
-
-- [Key Features](#-key-features)
-- [Project Structure](#️-project-structure)
-- [System Requirements](#-system-requirements)
-- [Build and Installation](#%EF%B8%8F-build-and-installation)
-  - [Prerequisites](#prerequisites)
-  - [Basic Build Steps](#basic-build-steps)
-- [CLI Quick Start](#-cli-quick-start)
-- [Library Quick Start](#-library-quick-start)
-- [Documentation](#-documentation)
-- [Security Considerations](#-security-considerations)
-- [Contributing](#-contributing)
-- [License](#-license)
-
----
-
-## 🚀 Key Features
-
-*   **Process Streaming** uses C++23 `std::generator`. `streamProcesses()` collects the PID list first, then reads one process at a time. Queries in any order other than ascending PID collect all matches before yielding.
-*   **Deep Process Inspection**: Access detailed process context, including CPU, memory, disk I/O, threads, open files, network connections, and more.
-*   **Process Hierarchy Traversal**: Navigate parent, child, and descendant process relationships.
-*   **Filtering and sorting** let you query processes by name, user, state, memory size and other [process attributes](docs/api-reference.md#process-query--filtering).
-*   **Comprehensive System Metrics**: Monitor global and per-CPU usage, memory statistics, load average, and network interfaces.
-*   **Real-Time Monitoring CLI**: Rank processes by live CPU or disk I/O with the `top` command (`--io`, `--count`), refresh system metrics continuously with `system --watch [SECONDS]`, and emit machine-readable metrics with `system --output json`.
-*   **Process Management CLI**: Act on processes directly — `signal <pid> <signal>` (by name or number), `renice <pid> <nice>`, and `affinity <pid> <cpus>` — backed by the same library control API.
-*   **Flexible Output Formats**: Render `list` results as a `table` (default), `vertical`, `csv`, `json`, `ndjson` (newline-delimited JSON, one object per line for streaming into tools like `jq`), or an indented `tree` process forest via `--output`.
-
-For a complete list of features, see [docs/features.md](docs/features.md).
-
----
-
-## 🏗️ Project Structure
-
-The project follows a standard CMake structure. For a detailed breakdown of the source code, headers, and build files, see the [Project Structure Guide](docs/project-structure.md).
-
----
-
-## 💻 System Requirements
-
-- **Operating System**: Linux (Kernel version 5.x or newer recommended)
-- **Compiler**: A C++23 compatible compiler. This project uses `std::generator`, which requires:
-  - GCC 14 or newer
-  - A Clang that supports C++23 with `libstdc++` 14 or newer
-- **Build Tools**:
-  - CMake 3.21 or newer
-  - Ninja (used by the default CMake preset) or Make
-
----
-
-## 🛠️ Build and Installation
-
-To get started with `processAnalyzer`, you'll need to build it from source.
-
-### Prerequisites
-Ensure you have met the [System Requirements](#-system-requirements) before proceeding.
-
-### Basic Build Steps
+## Quick start
 
 ```bash
-mkdir -p build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release # Or Debug
-cmake --build .
-sudo cmake --install . # Optional: Install to system paths
+git clone https://github.com/eserlxl/processAnalyzer.git
+cd processAnalyzer
+cmake --preset default && cmake --build --preset default
+./build/processAnalyzer top
 ```
 
-For detailed instructions on building, installing, running tests, and advanced configuration, please refer to the [Build Guide](docs/build.md).
+This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
 
----
-
-## ⚡ CLI Quick Start
-
-Once built and installed, you can use the `processAnalyzer` command-line tool.
-
-### Example: List all processes
-
-To list all running processes with their PID and name:
+## Install
 
 ```bash
-processAnalyzer list
+sudo cmake --install build    # installs /usr/local/bin/processAnalyzer
 ```
 
-For a comprehensive guide to the command-line interface, including detailed commands, options, and practical examples, see the [Usage Guide](docs/usage.md).
+Without root, choose a folder of your own: `cmake --install build --prefix ~/.local`.
 
+## Everyday use
 
-## ⚡ Library Quick Start
+```bash
+processAnalyzer                                         # list all readable processes
+processAnalyzer list --user www-data --sort-by rss --sort-order desc
+processAnalyzer list --network 443                      # processes with a socket on local port 443
+processAnalyzer show --pid 1234 --open-files --threads  # one process in detail
+processAnalyzer top --watch                             # live ranking by CPU use, also --io or --mem
+processAnalyzer system                                  # load, CPU, memory, disks, and network
+processAnalyzer summary                                 # counts by state, threads, and memory sums
+```
 
-The C++ API allows you to integrate process and system monitoring directly into your applications. You can link against the library by adding the project as a subdirectory in your CMake configuration.
+For scripts, `list`, `top`, `system`, and `summary` accept `--output json`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
-**Example `main.cpp`:**
+## Use as a library
+
+Add this repository to your CMake project and link `processAnalyzerLib`:
+
+```cmake
+add_subdirectory(path/to/processAnalyzer)
+target_link_libraries(my_app PRIVATE processAnalyzerLib)
+```
+
 ```cpp
 #include <iostream>
 #include "analyzer/core.h"
 
 int main() {
-    try {
-        ProcessAnalyzer analyzer;
-        for (const auto& process : analyzer.streamProcesses()) {
-            std::cout << "PID: " << process.pid
-                      << ", Name: " << process.name << std::endl;
-        }
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
-        return 1;
+    ProcessAnalyzer analyzer;
+    for (const auto& process : analyzer.streamProcesses()) {
+        std::cout << process.pid << " " << process.name << "\n";
     }
-    return 0;
 }
 ```
 
-**Example `CMakeLists.txt`:**
-```cmake
-cmake_minimum_required(VERSION 3.21)
-project(MyMonitor)
+The [Code Examples](docs/code-examples.md) are complete programs, and the [API Reference](docs/api-reference.md) lists the functions and data types.
 
-set(CMAKE_CXX_STANDARD 23)
+## Safety
 
-# Add processAnalyzer as a subdirectory
-add_subdirectory(path/to/processAnalyzer)
+- `signal`, `renice`, and `affinity` act on the real process at once and ask no question.
+- Without root, the program cannot read everything about the processes of other users, for example their open files and environment. Use `sudo` when you need these details.
+- Command lines and environment variables can contain passwords. Read an export before you share it.
 
-add_executable(MyMonitor main.cpp)
-target_link_libraries(MyMonitor PRIVATE processAnalyzerLib)
+## Documentation
+
+**User guides**
+
+| Document | Contents |
+| :--- | :--- |
+| [Usage Guide](docs/usage.md) | Every command and option, with examples |
+| [Features](docs/features.md) | Commands, filters, sort keys, output formats, and library features in short |
+| [Configuration](docs/configuration.md) | There is no configuration file, options set each run |
+| [Build Guide](docs/build.md) | Requirements, build, tests, installation, and use from another CMake project |
+| [Code Examples](docs/code-examples.md) | Programs that use the library |
+| [API Reference](docs/api-reference.md) | Classes, functions, and data types of the library |
+| [Utility Library](docs/utils.md) | File, path, string, number, time, and system functions |
+| [Changelog](docs/changelog.md) | What changed in each version |
+
+**Maintainer docs**
+
+| Document | Contents |
+| :--- | :--- |
+| [Contributing](docs/contributing.md) | How to report, change, format, and test |
+| [Project Structure](docs/project-structure.md) | What belongs in which folder |
+| [Testing](docs/testing.md) | Test runs and coverage reports |
+
+## Development
+
+```bash
+cmake --preset default && cmake --build --preset default && ctest --preset default
 ```
 
-For more examples, see the [Code Examples](docs/code-examples.md) and the complete [API Reference](docs/api-reference.md).
+This has to pass before every commit. The build treats compiler warnings as errors and runs `clang-tidy` when it is installed. Contributions are welcome: start with the [Contributing Guidelines](docs/contributing.md).
 
----
-
-## 📚 Documentation
-
-Detailed documentation is available in the [docs/](docs/) folder:
-
-| Document | Description |
-| :--- | :--- |
-| [**Usage Guide**](docs/usage.md) | Command-line reference and examples. |
-| [**API Reference**](docs/api-reference.md) | Comprehensive C++ API documentation. |
-| [**Code Examples**](docs/code-examples.md) | C++ API integration examples. |
-| [**Build Guide**](docs/build.md) | Detailed compilation and installation instructions. |
-| [**Features**](docs/features.md) | Commands, filters, sort keys, and library features. |
-| [**Configuration**](docs/configuration.md) | Configuring each run with command-line options. |
-| [**Project Structure**](docs/project-structure.md) | A guide to the codebase organization. |
-| [**Utility Library**](docs/utils.md) | A guide to the internal `utils` library. |
-| [**Changelog**](docs/changelog.md) | A history of all version changes. |
-| [**Testing**](docs/testing.md) | The project's testing strategy and instructions. |
-
----
-
-## 🔒 Security Considerations
-
-`processAnalyzer` interacts directly with the Linux `/proc` filesystem, which requires careful handling of permissions and data.
-
--   **Permissions**: Running the tool with `sudo` may be necessary to access detailed information for all processes.
--   **Output Handling**: Be cautious when exporting data (e.g., to JSON or CSV), as it may contain sensitive process or environment details.
--   **Integration**: When integrating the library, validate and sanitize all inputs to prevent potential security vulnerabilities.
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please read our [Contributing Guidelines](docs/contributing.md) to get started.
-
----
-
-## 📄 License
+## License
 
 This project is licensed under the [GNU General Public License](LICENSE), version 3 or later (`GPL-3.0-or-later`).

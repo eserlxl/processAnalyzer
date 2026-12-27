@@ -6,7 +6,7 @@ This document provides detailed instructions on how to build `processAnalyzer` f
 
 To build and run `processAnalyzer`, ensure your system meets the following requirements:
 
-*   **Operating System**: Linux (relies on `/proc` filesystem).
+*   **Operating System**: Linux (relies on `/proc` filesystem), kernel version 5.x or newer recommended.
 *   **Compiler**: GCC 14 or newer, or a Clang that supports C++23 with `libstdc++` 14 or newer (required for `std::generator`).
 *   **Build System**: CMake (version 3.21 or higher) and Ninja (used by the default preset) or Make.
 *   **VCS**: `git` for cloning the repository.
@@ -49,6 +49,11 @@ Follow these steps to clone the repository and compile the project:
     To build with Clang (using `libstdc++` 14 or newer) in a separate build directory:
     ```bash
     cmake -S . -B build/clang -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build/clang
+    ```
+
+    To build without Ninja, leave out the preset. CMake then uses Make, and `ctest --test-dir build` runs the tests:
+    ```bash
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
     ```
 
     For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`).
