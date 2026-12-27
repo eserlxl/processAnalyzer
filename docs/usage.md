@@ -343,8 +343,8 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `cpu-time` | Combined user+kernel CPU ticks |
 | `cpu-user-time` | User-space CPU ticks |
 | `cpu-kernel-time` | Kernel-space CPU ticks |
-| `io-read` | I/O bytes read |
-| `io-write` | I/O bytes written |
+| `io-read` | Bytes fetched from storage |
+| `io-write` | Bytes sent to storage |
 | `priority` | Kernel priority, not the nice value |
 
 ### Output Control
@@ -415,8 +415,8 @@ Use these names with `--columns` or `--field`.
 | `cpu-time` | Total user and kernel CPU time (clock ticks) |
 | `cpu-user-time` | User CPU time (clock ticks) |
 | `cpu-kernel-time` | Kernel CPU time (clock ticks) |
-| `io-read` | Total bytes read |
-| `io-write` | Total bytes written |
+| `io-read` | Total bytes fetched from storage, which excludes cached reads |
+| `io-write` | Total bytes sent to storage |
 | `priority` | Kernel priority (lower values mean higher priority) |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
@@ -442,7 +442,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
-| `--env`, `--environment` | List the process's environment variables. |
+| `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are not included. |
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |

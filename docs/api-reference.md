@@ -25,7 +25,7 @@ ProcessAnalyzer analyzer;
 ```
 
 -   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory.
--   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads.
+-   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads. Do not call it while you iterate over a stream, which keeps values of the old directory.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
 Several threads may call the const functions of one analyzer at the same time, but none while `setProcPath` runs. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
@@ -52,7 +52,7 @@ With a readable proc directory, both child and descendant lookups return an empt
 Each call for threads, environment, memory maps, resource limits, cgroups or CPU affinity reads files through one open process directory. If a read fails because the process disappeared, the call returns `analyzerProcessNotFound`. Denied access to the process directory gives `analyzerPermissionDenied`, and to a file in it, such as the `environ` of another user's process, `permissionDenied`. Both equal `std::errc::permission_denied`. A missing file such as `cgroup` gives `fileNotFound` while the process's `stat` file is readable.
 
 -   `utils::Result<std::vector<ThreadInfo>> getProcessThreads(int pid) const` lists threads in ascending thread ID order. It skips threads that exit before their `stat` file can be read and returns any other read error. An empty list gives `analyzerProcessNotFound`. Denied access to the task directory gives `analyzerPermissionDenied`.
--   `utils::Result<std::vector<std::string>> getProcessEnvironment(int pid) const` reads `/proc/<pid>/environ` as a vector of `KEY=VALUE` strings. A zombie has an empty environment. `ProcessInfo::environmentVariables` stays empty.
+-   `utils::Result<std::vector<std::string>> getProcessEnvironment(int pid) const` reads `/proc/<pid>/environ` as a vector of `KEY=VALUE` strings. These are the variables that the program was started with. A zombie has an empty environment. `ProcessInfo::environmentVariables` stays empty.
 -   `utils::Result<std::vector<MemoryMapInfo>> getProcessMemoryMaps(int pid) const` lists the process's memory mappings.
 -   `utils::Result<ResourceLimitInfo> getProcessResourceLimits(int pid) const` reads soft and hard limits such as maximum open files and stack size.
 -   `utils::Result<CgroupInfo> getProcessCgroupInfo(int pid) const` lists cgroup memberships.
@@ -121,7 +121,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 A process whose executable path is unknown, such as a kernel thread, matches no condition on the path, whatever the pattern.
 
-On a very long command line, `std::regex` can be slow and, with an older `libstdc++`, run out of stack. The CLI avoids both with the flags `std::regex::ECMAScript | std::regex_constants::__polynomial`, which refuse back-references.
+On a very long command line, `std::regex` can be slow and, with an older `libstdc++`, run out of stack. The CLI avoids both with the flags `std::regex::ECMAScript | std::regex_constants::__polynomial`. They refuse back-references, so a pattern with one keeps these limits.
 
 `ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.
 

@@ -107,7 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ProcessAnalyzer` reads the parent, children, descendants, threads, open files, sockets, environment, memory maps, resource limits, cgroups, and CPU affinity of a process.
 - `ProcessAnalyzer` reads system information, memory, load, CPU, disk, network, and activity counters, mounted filesystems, and rates over a given time.
 - `streamPids()`, `streamProcesses()`, and `streamQueryProcesses()` return processes through `std::generator`.
-- Utility functions return `Result<T>` (`std::expected`) instead of `std::optional` or out-parameters.
+- Utility functions return `Result<T>` (`std::expected`) instead of `std::optional` or out-parameters. Only `parseInteger()` returns `std::optional`.
+- `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`.
 - `SystemActivityStats::interruptsByNumber` replaces `interruptsPerCpu`. The vector is indexed by interrupt number.
 - `DiskIoDeviceStats` adds `ioInProgress` and reads `ioProgressMs` and `ioWeightedTimeMs` from the correct fields.
 - `utils/path.h` no longer declares `createSymlink()`, `readSymlink()`, or `isSymlink()`. Include `utils/filesystem_operations.h` for the first two and `utils/filesystem_attributes.h` for `isSymlink()`.

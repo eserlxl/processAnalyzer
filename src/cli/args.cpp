@@ -447,7 +447,7 @@ void printUsage() {
               << "  --open-files             Show open files\n"
               << "  --threads                Show threads\n"
               << "  --network                Show TCP and UDP sockets\n"
-              << "  --env, --environment     Show environment variables\n"
+              << "  --env, --environment     Show the environment variables at program start\n"
               << "  --maps                   Show memory maps\n"
               << "  --limits                 Show resource limits\n"
               << "  --cgroup                 Show cgroup membership\n"
