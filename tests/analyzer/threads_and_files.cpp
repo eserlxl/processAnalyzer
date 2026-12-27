@@ -8,6 +8,7 @@
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <deque>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -304,8 +305,13 @@ TEST_F(DescriptorAccessTest, ClassifiesAnonInodeWithoutBrackets) {
 }
 
 TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
+    // With one descriptor, only one of five runs met such a moment.
+    constexpr std::size_t openAtOnce = 16;
     const std::jthread opener([](const std::stop_token& stop) {
-        while (!stop.stop_requested()) const utils::ScopedFd fd(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+        while (!stop.stop_requested()) {
+            std::deque<utils::ScopedFd> fds;
+            while (fds.size() < openAtOnce) fds.emplace_back(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+        }
     });
     const ProcessAnalyzer analyzer;
     constexpr int calls = 2000;
