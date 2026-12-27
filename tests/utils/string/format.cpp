@@ -3,7 +3,6 @@
 
 #include "gtest/gtest.h"
 #include "utils/string.h"
-#include <vector>
 
 namespace {
 

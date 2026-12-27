@@ -10,7 +10,6 @@
 #include <vector>
 #include <string>
 #include <map>
-#include <ranges>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>

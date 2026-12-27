@@ -11,7 +11,6 @@
 #include <set>
 #include <vector>
 #include <algorithm>
-#include <cassert>
 #include <format>
 #include <type_traits>
 #include <utility>

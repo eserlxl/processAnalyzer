@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <utility>
 #include <vector>
-#include <string>
 
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
