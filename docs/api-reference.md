@@ -1,6 +1,6 @@
 # API Reference
 
-Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that exit or become inaccessible before it can read their details. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
+Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. A process that has ended stays visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
 If the configured proc directory cannot be opened, `getPids()`, `snapshot()`, `queryProcesses()`, hierarchy lookups and all-process usage scans report the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file.
 
@@ -24,7 +24,7 @@ Include `analyzer/core.h` to use `ProcessAnalyzer`.
 ProcessAnalyzer analyzer;
 ```
 
--   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database.
+-   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database, and `elapsedTime` runs until now.
 -   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads. Do not call it while you iterate over a stream, which keeps values of the old directory.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
@@ -56,7 +56,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 -   `utils::Result<std::vector<MemoryMapInfo>> getProcessMemoryMaps(int pid) const` lists the process's memory mappings.
 -   `utils::Result<ResourceLimitInfo> getProcessResourceLimits(int pid) const` reads soft and hard limits such as maximum open files and stack size.
 -   `utils::Result<CgroupInfo> getProcessCgroupInfo(int pid) const` lists cgroup memberships.
--   `utils::Result<std::vector<OpenFileDescriptorInfo>> getProcessOpenFileDetails(int pid) const` lists open descriptors and their link targets. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) describes the open file itself. A deleted file is still a `file` and a Unix socket opened with `O_PATH` is a `socket`. A descriptor closed during the call is left out. An unreadable link has type `unknown`. A file on a network mount whose server is gone does not block the call. Directory access errors include `analyzerPermissionDenied` and `analyzerProcessNotFound`.
+-   `utils::Result<std::vector<OpenFileDescriptorInfo>> getProcessOpenFileDetails(int pid) const` lists open descriptors and their link targets. The type (`file`, `device`, `pipe`, `socket`, `anonInode`, `other`) describes the open file itself. A deleted file is still a `file` and a Unix socket opened with `O_PATH` is a `socket`. In a saved tree, it describes what the link points to on this computer. A descriptor closed during the call is left out. An unreadable link has type `unknown`. A file on a network mount whose server is gone does not block the call. Directory access errors include `analyzerPermissionDenied` and `analyzerProcessNotFound`.
 -   `utils::Result<std::vector<NetworkConnection>> getNetworkConnections(int pid) const` reports only TCP and UDP sockets over IPv4 and IPv6. It matches socket descriptors against `/proc/<pid>/net` in the process's network namespace, then those without a match against the caller's namespace, from which another program can have passed a socket on. Each match appears once, for each namespace in table order (TCP, TCP6, UDP, UDP6) and row order within each table. A process with no sockets returns an empty list without reading the tables. Missing IPv6 tables are skipped. Other table read errors are returned to the caller. `NetworkConnection::timeout` is always zero and carries no timeout information.
 
 ### Process Performance Metrics
@@ -84,7 +84,7 @@ The three control calls can change real processes even with a mock proc tree and
 `setProcessPriority` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
 ### System-wide Information & Statistics
--   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name.
+-   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
 -   `utils::Result<long long> getSystemBootTimeUnix() const` returns the system boot time in Unix seconds.
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
 -   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.

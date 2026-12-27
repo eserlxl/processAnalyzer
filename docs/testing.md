@@ -30,7 +30,7 @@ These commands use the default build. For Clang or Make, use the [test commands 
 Install `gcovr` and a reader matching your compiler's major version (`gcov` for GCC or `llvm-cov` for Clang). CMake tries versioned names such as `gcov-14` first and warns if no `llvm-cov` matches Clang. If you had to select a compiler for the default build, select it here again.
 
 ```bash
-cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+cmake -S . -B build/coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
 cmake --build build/coverage
 # Clear counts from earlier runs, keeping the compiled objects.
 find build/coverage -type f -name '*.gcda' -delete

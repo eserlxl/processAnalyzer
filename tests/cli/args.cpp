@@ -679,7 +679,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--network", "8080"},
         {"list", "--remote-port", "443"},
         {"list", "--remote-addr", "10.0.0"},
-        {"list", "--remote-addr-regex", R"(^192\.168\.)"},
+        {"list", "--remote-addr-regex", R"(^(::ffff:)?192\.168\.)"},
         {"list", "--net-protocol", "tcp"},
         {"list", "--net-state", "listen"},
         {"list", "--field", "pid"},

@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--ppid`, `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm`, `--min-threads`, and `--max-threads` reject negative values.
 - `toInt()`, `toLong()`, `toFloat()`, and `toDouble()` return `invalidArgument` instead of `outOfRange` when other text follows a number that is too large.
 - `executeCommand()` returns the output with exit code -1 when another part of the program has already collected the exit status. It returned an error before.
-- `top` reports an error and exits with status 1 when it runs out of file descriptors after the sample. It left out processes before.
-- Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For a command line of 11,000 characters, `\w+\.jar(?!.*-src).*Worker` can take a quarter of a second and `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` 0.4 seconds.
+- `top` reports an error and exits with status 1 when it runs out of file descriptors or memory after the sample. It left out processes before.
+- Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For a command line of 11,000 characters, `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` can take 0.4 seconds.
 - An installed export of the libraries no longer names the source folder. Name the installed headers with `INCLUDES DESTINATION`, as the build guide shows.
 - With CMake older than 3.24, compiler warnings no longer stop the build.
 - `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
@@ -81,11 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--config-file` and `ParsedArguments::configFilePath`. The CLI never read the file.
 - `cpu` and `mem-perc` for `--columns` and `--sort-by`, plus the `mem` sort alias.
-- `utils.h` and CamelCase header names. Use `utils/core.h` and lowercase paths such as `analyzer/process_model.h`.
+- `utils.h` and CamelCase header names. Use `utils/core.h` and lowercase paths such as `analyzer/process_model.h`. The file system helpers of `utils/File.h` are in `utils/filesystem_attributes.h` and `utils/filesystem_operations.h`.
 - `ProcessSignal` and `setProcessNiceness()`. Use integer signal numbers and `setProcessPriority()`.
 - Static `sendSignal()`, `setProcessCpuAffinity()`, and `getSystemBootTimeUnix(path)`. Call them on an instance, as in `ProcessAnalyzer(path).getSystemBootTimeUnix()`.
 - `cpuUsage` and `memoryPercentage` in `ProcessInfo` and `ProcessSortField`, and the corresponding limits in `ProcessFilter`.
-- `name` in `ProcessCpuUsage` and `ProcessDiskIoUsage`. Disk rate fields now end in `PerSec` instead of `PerSecond`.
+- `name` in `ProcessCpuUsage` and `ProcessDiskIoUsage`. Disk rate fields now end in `PerSec` instead of `PerSecond` and are `long long` instead of `double`.
 - `SocketType::UNIX` became `SocketType::unixSocket`. `OpenFileType` values now start with a lowercase letter.
 - The file helpers `readLines()`, `writeBinaryFile()`, `appendToBinaryFile()`, `writeTextFileAtomic()`, and `writeBinaryFileAtomic()`.
 - `utils::tryParse()` and `utils::default_radix`. For integers, use `utils::parseInteger()` and `utils::defaultRadix`.
@@ -119,10 +119,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long options accept `--option=VALUE` as well as a separate value.
 - `--help` groups options by command and shows `--children`, `--perf [ms]`, both forms of `--network`, and `summary [--output json]`.
 - `list`, `name`, and `user` support tree output.
-- `--name-regex` and `--cmdline-regex` filter by regular expression.
+- New filters look at the command line, executable path, numeric user ID, memory, thread count, priority, and the remote port, remote address, protocol, and state of connections. `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, and `--remote-addr-regex` take regular expressions.
 - `--field` prints a raw column without a header or quoting. Text can contain line breaks. Use `--output ndjson` for one record per process.
 - `--columns` and `--field` now accept `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
-- `show` and `pid` can display CPU affinity with `--affinity`.
+- `show` and `pid` accept `--descendants`, `--env`, `--maps`, `--limits`, `--cgroup`, `--affinity`, and `--perf`.
 - `top` ranks filtered processes by CPU, disk I/O, or resident memory and accepts a row limit with `--count`.
 - `system` reports rates for context switches, interrupts, and process and thread creation. Its disk table shows the space available to ordinary users next to the free space and stays aligned with long mount points.
 - `system` and `top` support continuous text reports with `--watch` or a single JSON report with `--output json`.
@@ -135,7 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ProcessAnalyzer` reads system information, memory, load, CPU, disk, network, and activity counters, mounted filesystems, and rates over a given time.
 - `streamPids()` yields integer process IDs. `streamProcesses()` and `streamQueryProcesses()` yield `ProcessInfo` records.
 - Utility functions return `Result<T>` (`std::expected`) instead of `std::optional` or out-parameters. Only `parseInteger()` returns `std::optional`.
-- `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`. `readBinaryFile()` reads a pipe to its end instead of failing.
+- `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`. `readBinaryFile()` reads a pipe to its end instead of failing. `writeTextFile()` and `appendToFile()` no longer report success when the disk is full.
 - `SystemActivityStats::interruptsByNumber` replaces `interruptsPerCpu`. The vector is indexed by interrupt number.
 - `DiskIoDeviceStats` adds `ioInProgress` and reads `ioProgressMs` and `ioWeightedTimeMs` from the correct fields.
 - `utils/path.h` no longer declares `createSymlink()`, `readSymlink()`, or `isSymlink()`. Include `utils/filesystem_operations.h` for the first two and `utils/filesystem_attributes.h` for `isSymlink()`.
@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [`getProcessUsage()`](api-reference.md#process-performance-metrics) returns `ProcessUsage` records for several PIDs in one wait. `ProcessUsageMode` selects CPU, disk I/O, or both.
 - `ProcessFilter::pidFilter` limits `queryProcesses()` and `streamQueryProcesses()` to a single PID. A thread ID other than the process ID yields no matches.
 - `streamQueryProcesses()` takes its filter by value so a saved generator can outlive the original filter.
-- `getPids()` returns PIDs in order. It reports an unreadable proc directory with `fileNotFound` for a missing directory, `analyzerPermissionDenied` for denied access, or the original system code for other errors.
+- `getPids()` returns PIDs in order. `getPids()`, `getChildProcesses()`, and `getAllDescendantProcesses()` report an unreadable proc directory with `fileNotFound` for a missing directory, `analyzerPermissionDenied` for denied access, or the original system code for other errors.
 - `getProcessThreads()` returns threads in ID order, skips threads that exit before their record is read, and fails on other read errors or invalid counter fields. If no threads remain, it returns `analyzerProcessNotFound`.
 - `queryProcesses()`, `snapshot()`, and process usage scans stop and return the system error when a process read runs out of file descriptors or memory.
 - `getParentProcess()` recognizes PID 1 as a parent. `getAllDescendantProcesses()` returns descendants once each, level by level.
@@ -161,11 +161,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `remove()` removes a symbolic link itself, even if its target is missing or a directory with content. It refuses `/` and paths ending in `.` or `..`. A trailing slash is valid only for directories and symbolic links, and the target of such a link stays intact.
 - Path utilities that return `Result<T>` reject embedded NUL bytes with `invalidArgument`.
 - `isFile()`, `isDirectory()`, and `isSymlink()` return `false` for a path below a regular file.
-- `isReadable()`, `isWritable()`, and `isExecutable()` tell what the calling user may do. Before, they told whether anyone had the permission.
+- `isReadable()`, `isWritable()`, and `isExecutable()` tell what the calling user may do. Before, they told whether anyone had the permission. They return `Result<bool>` instead of `bool`, so check the value too: `if (isReadable(path))` is also true for a file that you may not read.
 - `makeRelative()` treats paths with a leading `./` the same as paths without it, even when the paths do not exist.
 - `createTemporaryFile()` and `createTemporaryDirectory()` create private entries and reject slashes and NUL bytes in name parts.
 - `executeCommand()` captures output without temporary files.
-- `formatTimestamp()` accepts negative Unix seconds and rounds fractional seconds before 1970 down to the preceding whole second. `parseTimestamp()` accepts a month, day or hour of one digit. A format without a day means the first of the month, so the result for a time alone is one day later than before. It returns `outOfRange` for dates that `std::chrono::system_clock` cannot hold.
+- `formatTimestamp()` accepts negative Unix seconds and rounds fractional seconds before 1970 down to the preceding whole second. `parseTimestamp()` accepts a month, day or hour of one digit and `UTC` for `%Z`. A format without a day means the first of the month, so the result for a time alone is one day later than before. It returns `outOfRange` for dates that `std::chrono::system_clock` cannot hold.
 - Utility errors in `Result<T>` compare equal to their `std::errc` equivalents when one exists. `analyzerSystemError`, `commandExecutionError`, `commandFailed`, and `processSpawnFailure` keep their own error conditions.
 
 ## [0.1.0] - 2026-02-08

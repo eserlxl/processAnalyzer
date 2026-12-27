@@ -109,12 +109,12 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
-- **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown. Waiting for I/O counts as idle. Time that the host takes from a virtual machine counts as busy.
+- **Memory (MiB)** — total, free, available, buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
-- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.
+- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each).
 - **Disk I/O Rates** — per-device reads and writes per second (200 ms sample).
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).
@@ -128,15 +128,16 @@ If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
 exits with status 1 only when no section could be read. When swap is disabled,
 the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0.
-Rates in JSON can have a fraction.
+JSON gives memory in KB, filesystem space in bytes, and rates that can have a
+fraction.
 
 For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
 interrupted with Ctrl-C.
-The interval is a pause after each frame and defaults to 2 seconds. On a terminal,
-the previous report stays visible during sampling. The screen clears just before
-the new report appears. Redirected output separates frames with an empty line
-and contains no terminal escape codes. Use `--output json` for a single JSON
-snapshot. Choose either `--watch` or `--output json`.
+The interval is a pause of whole seconds after each frame, 2 by default. On a
+terminal, the previous report stays visible during sampling. The screen clears
+just before the new report appears. Redirected output separates frames with an
+empty line and contains no terminal escape codes. Use `--output json` for a
+single JSON snapshot. Choose either `--watch` or `--output json`.
 ```bash
 ./processAnalyzer system --watch 1
 ```
@@ -163,10 +164,10 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a child process ends, its bytes move to its parent, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
-- `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause after each frame and defaults to 2 seconds. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
+- `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause of whole seconds after each frame, 2 by default. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
 ```bash
@@ -211,8 +212,8 @@ Supply both a PID and a signal number or name. Signal names are case-insensitive
 and the `SIG` prefix is optional.
 A successful signal 0 probe reports that the process exists and can be signaled.
 A PID file descriptor keeps the signal from a process that reuses the PID. The
-command sends by PID only when the kernel lacks `pidfd_open` or a system call
-filter blocks it.
+command sends by PID only when `pidfd_open` is missing or a system call filter
+blocks it.
 
 ```bash
 ./processAnalyzer signal 4242 TERM     # graceful termination
@@ -265,7 +266,7 @@ connection filters from `--network <port>` through `--net-state`.
 
 Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
 leave out the running `processAnalyzer`, whose own command line contains the
-pattern, but not a `sudo` or shell that started it. To look for two words in any
+pattern, but not a `sudo` or shell that started it. To look for two strings in any
 order, use `--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can
 take seconds for long command lines. A `.` matches no line break. If the command
 line can contain a script of several lines, write `[\s\S]` instead.
@@ -280,7 +281,7 @@ line can contain a script of several lines, write `[\s\S]` instead.
 | `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
-| `--name-regex <pattern>` | Filter by process name using a regular expression. | `--name-regex '^(fire\|chrom)'` |
+| `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^(fire\|chrom)'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
 | `--min-rss <KB>` | Minimum resident set size in KB. | `--min-rss 51200` |
@@ -294,16 +295,17 @@ line can contain a script of several lines, write `[\s\S]` instead.
 | `--network <port>` | Filter by local socket port (1–65535), including listening sockets. | `--network 8080` |
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
-| `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. | `--remote-addr-regex '^192\.168\.'` |
+| `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
 Filters for executable paths and connections skip processes that may not be
-inspected, which without root are those of all other users. In a container,
-root needs `CAP_SYS_PTRACE` for them, and for connections also
-`CAP_DAC_OVERRIDE`, which containers usually have, or `CAP_DAC_READ_SEARCH`.
-Kernel threads have no path, so no path filter matches them. The path of a
-program file that was replaced or removed ends in ` (deleted)`.
+inspected, which without root are those of all other users and some of your own,
+such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
+them, and for connections also `CAP_DAC_OVERRIDE`, which containers usually
+have, or `CAP_DAC_READ_SEARCH`. Kernel threads have no path, so no path filter
+matches them. The path of a program file that was replaced or removed ends in
+` (deleted)`.
 
 Connection filters look for a socket that matches all the criteria. They search
 the network namespace of the process and that of `processAnalyzer` itself, from
@@ -374,11 +376,13 @@ When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched. `list`, `name`, and `user` add a note on standard
 error if the name was longer than 15 bytes, or if a filter for executable paths
-or connections had to skip processes that only root can inspect.
+or connections had to skip processes that only root can inspect. `show` and
+`pid` report a missing process on standard error and exit with status 1.
 
 Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
 as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`
-in JSON and NDJSON.
+in JSON and NDJSON. Executable paths and working directories that cannot be read
+stay empty in every format.
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
@@ -407,7 +411,7 @@ Use these names with `--columns` or `--field`.
 | `rss` | Resident set size (KB) |
 | `vm` | Virtual memory size (KB) |
 | `threads` | Thread count |
-| `cmdline` | Full command line |
+| `cmdline` | Command line, with a space between its arguments. Tables cut it to 40 characters unless you add `--no-truncate-cmdline`. |
 | `start-time` | Process start timestamp (UTC) |
 | `elapsed-time` | Elapsed wall-clock time since start |
 | `exec-path` | Path to the executable |
@@ -416,7 +420,7 @@ Use these names with `--columns` or `--field`.
 | `cpu-time` | Total user and kernel CPU time (clock ticks) |
 | `cpu-user-time` | User CPU time (clock ticks) |
 | `cpu-kernel-time` | Kernel CPU time (clock ticks) |
-| `io-read` | Total bytes fetched from storage, which excludes cached reads |
+| `io-read` | Total bytes fetched from storage, which excludes cached reads. Like `io-write`, it includes the bytes of ended child processes. |
 | `io-write` | Bytes the process handed over for storage (`write_bytes`), including data deleted before it reached disk. Another process can cancel a write, so the CLI does not subtract `cancelled_write_bytes`. |
 | `priority` | Kernel priority (lower values mean higher priority) |
 
@@ -447,7 +451,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [ms]` | Wait once between scans (default 200 ms). CPU share uses the time between `stat` reads. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of the whole machine over the time between `stat` reads. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
 
 ### General Options
 
