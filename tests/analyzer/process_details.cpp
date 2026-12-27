@@ -37,12 +37,16 @@ constexpr uid_t mockUid = 424242;
 constexpr size_t longUserNameSize = 2048;
 thread_local std::string mockUserName;
 thread_local int mockLookupError = 0; // for the next lookup only
+thread_local bool mockServiceDown = false;
+thread_local int mockLookups = 0;
 
 } // namespace
 
 // Resolve accounts within the test executable so records never consult host NSS.
 extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, size_t buflen, struct passwd** result) {
     *result = nullptr;
+    ++mockLookups;
+    if (mockServiceDown) return EAGAIN;
     if (mockLookupError != 0) return std::exchange(mockLookupError, 0);
     if (uid != mockUid || mockUserName.empty()) return 0;
     if (buflen <= mockUserName.size()) return ERANGE;
@@ -620,6 +624,22 @@ TEST_F(ProcessRecordTest, FailedUserLookupIsNotRemembered) {
     ASSERT_TRUE(records.has_value());
     ASSERT_EQ(records->size(), 1U);
     EXPECT_EQ(records->front().pid, std::max(pid, otherPid));
+}
+
+TEST_F(ProcessRecordTest, ScanLimitsUserLookups) {
+    constexpr int processCount = 10;
+    for (int id = 1; id <= processCount; ++id) createProcessWithMockUid(id);
+
+    for (const auto& [serviceDown, lookups] : {std::pair{false, 1}, std::pair{true, 3}}) {
+        SCOPED_TRACE(serviceDown ? "service down" : "unknown user");
+        mockServiceDown = serviceDown;
+        mockLookups = 0;
+        const auto records = ProcessAnalyzer(mockRootPath).snapshot();
+        mockServiceDown = false;
+        ASSERT_TRUE(records.has_value());
+        EXPECT_EQ(std::ranges::count(*records, std::to_string(mockUid), &ProcessInfo::username), processCount);
+        EXPECT_EQ(mockLookups, lookups);
+    }
 }
 
 TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
