@@ -98,15 +98,13 @@ TEST(GetProcessEnvironmentEdgeCases, EntryWithEqualsInValuePreserved) {
     ProcessAnalyzer analyzer(mockProc.getPath());
     mockProc.buildProcess(kPid).withName("proc").withParent(1).create();
 
-    // Environ file with a value that contains '=': PATH=/usr/bin:/bin
-    std::string content = "PATH=/usr/bin:/bin";
-    content += '\0';
-    mockProc.createFileAt(std::to_string(kPid) + "/environ", content);
+    const std::string entry = "LS_COLORS=di=34:ln=36";
+    mockProc.createFileAt(std::to_string(kPid) + "/environ", entry + '\0');
 
     auto result = analyzer.getProcessEnvironment(kPid);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front(), "PATH=/usr/bin:/bin");
+    EXPECT_EQ(result.value().front(), entry);
 }
 
 TEST(GetProcessEnvironmentEdgeCases, EmptyEnvironReturnsEmptyVector) {

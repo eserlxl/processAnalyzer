@@ -46,7 +46,8 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
     data.cachedKb = kCached;
     data.swapTotalKb = kSwapTotal;
     data.swapFreeKb = kSwapFree;
-    mockProc->createMeminfo(data);
+    // Real files also have a label that contains another one, and lines without a unit.
+    mockProc->createFileAt("meminfo", data.toString() + "SwapCached: 1 kB\nHugePages_Total: 0\n");
 
     auto result = analyzer.getSystemMemoryInfo();
     ASSERT_TRUE(result.has_value());
