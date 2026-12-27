@@ -15,15 +15,15 @@ class ProcessAnalyzer;
 struct SystemReport {
     utils::Result<SystemInfo> info;
     utils::Result<SystemLoadAverage> loadAverage;
-    utils::Result<SystemCpuUsage> cpuUsage;
-    utils::Result<PerCpuUsage> perCpuUsage;
     utils::Result<SystemMemoryInfo> memory;
     utils::Result<std::vector<MountPointInfo>> disks;
     utils::Result<std::vector<NetworkInterfaceStats>> network;
-    utils::Result<std::vector<NetworkInterfaceRates>> networkRates;
     utils::Result<std::vector<DiskIoDeviceStats>> diskIo;
-    utils::Result<std::vector<DiskIoDeviceRates>> diskIoRates;
     utils::Result<SystemActivityStats> activity;
+    utils::Result<SystemCpuUsage> cpuUsage;
+    utils::Result<PerCpuUsage> perCpuUsage;
+    utils::Result<std::vector<NetworkInterfaceRates>> networkRates;
+    utils::Result<std::vector<DiskIoDeviceRates>> diskIoRates;
     utils::Result<SystemActivityRates> activityRates;
 };
 

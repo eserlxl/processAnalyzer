@@ -204,17 +204,18 @@ SystemReport readSystemReport(const ProcessAnalyzer& analyzer) {
     auto diskIoRates = std::async([&] { return analyzer.getSystemDiskIoRates(sample); });
     auto activityRates = std::async([&] { return analyzer.getSystemActivityRates(sample); });
     return {
+        // These are read while the samples run, so a slow network mount costs no extra time.
         .info = analyzer.getSystemInfo(),
         .loadAverage = analyzer.getSystemLoadAverage(),
-        .cpuUsage = cpuUsage.get(),
-        .perCpuUsage = perCpuUsage.get(),
         .memory = analyzer.getSystemMemoryInfo(),
         .disks = analyzer.getSystemDiskUsage(),
         .network = analyzer.getNetworkInterfaceStats(),
-        .networkRates = networkRates.get(),
         .diskIo = analyzer.getSystemDiskIoStats(),
-        .diskIoRates = diskIoRates.get(),
         .activity = analyzer.getSystemActivityStats(),
+        .cpuUsage = cpuUsage.get(),
+        .perCpuUsage = perCpuUsage.get(),
+        .networkRates = networkRates.get(),
+        .diskIoRates = diskIoRates.get(),
         .activityRates = activityRates.get(),
     };
 }

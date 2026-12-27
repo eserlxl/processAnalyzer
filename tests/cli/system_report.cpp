@@ -29,9 +29,9 @@ Printed print(const SystemReport& report, bool asJson) {
 SystemReport unreadableReport() {
     const auto denied = std::unexpected(std::make_error_code(std::errc::permission_denied));
     return {
-        .info = denied, .loadAverage = denied, .cpuUsage = denied, .perCpuUsage = denied,
-        .memory = denied, .disks = denied, .network = denied, .networkRates = denied,
-        .diskIo = denied, .diskIoRates = denied, .activity = denied, .activityRates = denied,
+        .info = denied, .loadAverage = denied, .memory = denied, .disks = denied,
+        .network = denied, .diskIo = denied, .activity = denied, .cpuUsage = denied,
+        .perCpuUsage = denied, .networkRates = denied, .diskIoRates = denied, .activityRates = denied,
     };
 }
 
@@ -45,8 +45,6 @@ TEST(SystemReportTest, ShowsEveryValue) {
             .uptime = std::chrono::seconds{93784}, .kernelVersion = "Linux version 6.0.0-test", .osName = "Test OS", .hostname = "host",
         },
         .loadAverage = SystemLoadAverage{.oneMin = 0.25, .fiveMin = 1.5, .fifteenMin = 17.75},
-        .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5},
-        .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
         .memory = SystemMemoryInfo{
             .memTotal = 16777216, .memFree = 2097152, .memAvailable = 8388608, .buffers = 524288, .cached = 4194304,
             .swapTotal = 3145728, .swapFree = 1048576,
@@ -63,10 +61,6 @@ TEST(SystemReportTest, ShowsEveryValue) {
             {.interfaceName = "br-0123456789ab", .rxBytes = 99999999999999, .rxPackets = 202, .rxErrors = 203, .rxDropped = 204,
              .txBytes = 205, .txPackets = 206, .txErrors = 207, .txDropped = 208,},
         },
-        .networkRates = std::vector<NetworkInterfaceRates>{
-            {.interfaceName = "lo", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
-            {.interfaceName = "br-0123456789ab", .rxBytesPerSec = 401, .txBytesPerSec = 402, .rxPacketsPerSec = 403, .txPacketsPerSec = 404},
-        },
         .diskIo = std::vector<DiskIoDeviceStats>{
             {.deviceName = "sda", .readsCompleted = 501, .readsMerged = 502, .sectorsRead = 503, .readTimeMs = 504,
              .writesCompleted = 505, .writesMerged = 506, .sectorsWritten = 507, .writeTimeMs = 508,
@@ -75,12 +69,18 @@ TEST(SystemReportTest, ShowsEveryValue) {
              .writesCompleted = 605, .writesMerged = 606, .sectorsWritten = 607, .writeTimeMs = 608,
              .ioProgressMs = 609, .ioWeightedTimeMs = 610, .ioInProgress = 611,},
         },
+        .activity = SystemActivityStats{
+            .interruptsTotal = 901, .interruptsByNumber = {902}, .contextSwitches = 903, .processesForked = 904,
+        },
+        .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5},
+        .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
+        .networkRates = std::vector<NetworkInterfaceRates>{
+            {.interfaceName = "lo", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
+            {.interfaceName = "br-0123456789ab", .rxBytesPerSec = 401, .txBytesPerSec = 402, .rxPacketsPerSec = 403, .txPacketsPerSec = 404},
+        },
         .diskIoRates = std::vector<DiskIoDeviceRates>{
             {.deviceName = "sda", .readsPerSec = 701.25, .writesPerSec = 702.25, .sectorsReadPerSec = 703.25, .sectorsWrittenPerSec = 704.25},
             {.deviceName = "nvme0n1", .readsPerSec = 801, .writesPerSec = 802, .sectorsReadPerSec = 803, .sectorsWrittenPerSec = 804},
-        },
-        .activity = SystemActivityStats{
-            .interruptsTotal = 901, .interruptsByNumber = {902}, .contextSwitches = 903, .processesForked = 904,
         },
         .activityRates = SystemActivityRates{.contextSwitchesPerSec = 905.25, .interruptsPerSec = 906.25, .processForkRate = 907.25},
     };
