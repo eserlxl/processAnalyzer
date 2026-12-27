@@ -297,14 +297,19 @@ void MockProc::createEnviron(int pid, const std::map<std::string, std::string>& 
 }
 
 void MockProc::createFdDir(int pid, const std::vector<std::pair<int, std::string>>& fds) {
-    const fs::path fdRelPath = fs::path(std::to_string(pid)) / "fd";
+    const fs::path pidPath = std::to_string(pid);
+    const fs::path fdRelPath = pidPath / "fd";
     createDirectoryAt(fdRelPath);
     for (const auto& fdPair : fds) {
         createSymlinkAt(fdRelPath / std::to_string(fdPair.first), fdPair.second);
-        // IPv4 tables exist even when the process has no sockets of that protocol.
-        if (fdPair.second.starts_with("socket:[") && !fs::exists(root / std::to_string(pid) / "net")) {
-            createSocketTable(pid, "tcp", "");
-            createSocketTable(pid, "udp", "");
+    }
+    // IPv4 tables exist even when the process has no sockets of that protocol.
+    if (std::ranges::any_of(fds, [](const auto& fdPair) { return fdPair.second.starts_with("socket:["); })) {
+        const fs::path netPath = root / pidPath / "net";
+        for (const auto* protocol : {"tcp", "udp"}) {
+            if (!fs::exists(netPath / protocol)) {
+                createSocketTable(pid, protocol, "");
+            }
         }
     }
 }
@@ -557,8 +562,8 @@ void MockProc::addProcess(int pid, const AddProcessOptions& options) {
     }
     createStatus(pid, statusData);
 
-    if (options.hasExplicitCmdline || !options.cmdlineArgs.empty()) {
-        createCmdline(pid, options.cmdlineArgs);
+    if (options.cmdlineArgs) {
+        createCmdline(pid, *options.cmdlineArgs);
     } else if (!options.name.empty()) {
         createCmdline(pid, {options.name});
     } else {
@@ -569,24 +574,18 @@ void MockProc::addProcess(int pid, const AddProcessOptions& options) {
     if (!options.cwdPath.empty()) createSymlinkAt(std::to_string(pid) + "/cwd", options.cwdPath);
     if (!options.rootPath.empty()) createSymlinkAt(std::to_string(pid) + "/root", options.rootPath);
 
-    if (!options.environVars.empty()) createEnviron(pid, options.environVars);
+    if (options.environVars) createEnviron(pid, *options.environVars);
     if (!options.fds.empty()) createFdDir(pid, options.fds);
     
     if (!options.name.empty()) createComm(pid, options.name);
 
-    if (options.ioStats.rchar != 0 || options.ioStats.wchar != 0 || options.ioStats.syscr != 0 ||
-        options.ioStats.syscw != 0 || options.ioStats.readBytes != 0 || options.ioStats.writeBytes != 0 ||
-        options.ioStats.cancelledWriteBytes != 0) {
-        createIo(pid, options.ioStats);
-    }
+    if (options.ioStats) createIo(pid, *options.ioStats);
 
     if (shouldCreateStat) {
         createStat(pid, statToCreate);
     }
 
-    if (!options.maps.empty()) {
-        createMaps(pid, options.maps);
-    }
+    if (options.maps) createMaps(pid, *options.maps);
 }
 
 ProcessBuilder MockProc::buildProcess(int pid) {
@@ -603,7 +602,6 @@ ProcessBuilder& ProcessBuilder::withName(const std::string& name) {
 }
 ProcessBuilder& ProcessBuilder::withCmdline(const std::vector<std::string>& args) {
     options_.cmdlineArgs = args;
-    options_.hasExplicitCmdline = true;
     return *this;
 }
 ProcessBuilder& ProcessBuilder::withParent(int ppid) {
@@ -643,7 +641,8 @@ ProcessBuilder& ProcessBuilder::withStatusField(const std::string& key, const st
     return *this;
 }
 ProcessBuilder& ProcessBuilder::withMap(const MockProc::ProcMapEntry& mapEntry) {
-    options_.maps.push_back(mapEntry);
+    if (!options_.maps) options_.maps.emplace();
+    options_.maps->push_back(mapEntry);
     return *this;
 }
 ProcessBuilder& ProcessBuilder::withMaps(const std::vector<MockProc::ProcMapEntry>& mapEntries) {
@@ -692,12 +691,16 @@ bool TempDirTest::canCreateSymlinks() const {
 ScopedPermissionsGuard::ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
     : targetPath(std::move(path)) {
     std::error_code ec;
+    const auto currentPerms = fs::status(targetPath, ec).permissions();
+    if (ec) return;
     fs::permissions(targetPath, temporaryPerms, fs::perm_options::replace, ec);
+    if (!ec) originalPerms = currentPerms;
 }
 
 ScopedPermissionsGuard::~ScopedPermissionsGuard() {
+    if (originalPerms == fs::perms::unknown) return;
     std::error_code ec;
-    fs::permissions(targetPath, fs::perms::owner_all, fs::perm_options::replace, ec);
+    fs::permissions(targetPath, originalPerms, fs::perm_options::replace, ec);
 }
 
 ChildProcess::ChildProcess() : childPid(::fork()) {

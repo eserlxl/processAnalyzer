@@ -60,7 +60,7 @@ MockProc::AddProcessOptions options;
 options.name = "my_app";
 options.populateDefaultStat = true;
 options.exePath = "/usr/bin/my_app";
-options.environVars = {{"USER", "test"}};
+options.environVars = {{"USER", "test"}, {"LANG", "C"}};
 mockProc->addProcess(205, options);
 ```
 

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <sys/types.h>
 #include <utility> // For std::pair
@@ -156,21 +157,22 @@ public:
 
     struct AddProcessOptions {
         std::string name;
-        std::vector<std::string> cmdlineArgs;
-        bool hasExplicitCmdline = false;
+        // An optional field writes its file also when the value is empty. Without a value there
+        // is no file, and the command line is the name.
+        std::optional<std::vector<std::string>> cmdlineArgs;
         fs::path exePath;
         fs::path cwdPath;
         fs::path rootPath;
         std::map<std::string, std::string> statusExtra;
-        std::map<std::string, std::string> environVars;
+        std::optional<std::map<std::string, std::string>> environVars;
         std::vector<std::pair<int, std::string>> fds;
-        ProcIoStats ioStats;
+        std::optional<ProcIoStats> ioStats;
         ProcStatData statData;
         bool populateDefaultStat = false;
         
         // Iteration 12
         int ppid = -1;
-        std::vector<ProcMapEntry> maps;
+        std::optional<std::vector<ProcMapEntry>> maps;
     };
 
     void createStat(int pid, const ProcStatData& data);
@@ -255,6 +257,7 @@ public:
 
 private:
     fs::path targetPath;
+    fs::perms originalPerms = fs::perms::unknown;
 };
 
 // A child that only waits. Tests that signal or change a process use it and no other.

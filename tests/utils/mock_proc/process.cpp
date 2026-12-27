@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
+#include "analyzer/core.h"
 #include "gtest/gtest.h"
 #include "utils/testing_framework.h" // Assuming MockProc is defined here
 #include <sstream>
@@ -387,8 +388,7 @@ TEST_F(MockProcTest, AddProcessWithIoStats) {
     const int testPid = 206;
     MockProc::AddProcessOptions options;
     options.name = "io_proc";
-    options.ioStats.rchar = ioRchar5000;
-    options.ioStats.writeBytes = ioWriteBytes10000;
+    options.ioStats = {.rchar = ioRchar5000, .writeBytes = ioWriteBytes10000};
 
     mockProc->addProcess(testPid, options);
 
@@ -458,7 +458,7 @@ TEST_F(MockProcTest, AddProcessCombinedOptions) {
     options.cwdPath = "/home/test";
     options.environVars = {{"LANG", "C"}, {"TERM", "xterm"}};
     options.fds = {{1, "/dev/stdout"}};
-    options.ioStats.rchar = 1;
+    options.ioStats = {.rchar = 1};
     options.statData.pid = testPid;
     options.statData.comm = "combined_comm";
     options.statData.state = 'Z'; 
@@ -552,6 +552,56 @@ TEST_F(MockProcTest, ProcessBuilderWithMaps) {
         EXPECT_TRUE(mapsContent.value().find("/lib/libc.so") != std::string::npos);
     } else {
         FAIL() << "Expected to read file content.";
+    }
+}
+
+using ProcessBuilderTest = MockProcTest;
+
+TEST_F(ProcessBuilderTest, ExplicitEmptyInputsWriteFiles) {
+    constexpr int freshPid = 302;
+    constexpr int existingPid = 303;
+    mockProc->buildProcess(existingPid)
+        .withEnviron({{"LANG", "C"}})
+        .withIoStats({.readBytes = ioReadBytes, .writeBytes = ioWriteBytes})
+        .withMap({.addressRange = "1000-2000", .perms = "rw-p", .pathname = "[heap]"})
+        .create();
+
+    const ProcessAnalyzer analyzer(mockRootPath);
+    for (const int pid : {freshPid, existingPid}) {
+        SCOPED_TRACE(pid);
+        mockProc->buildProcess(pid).withEnviron({}).withIoStats({}).withMaps({}).create();
+
+        const auto environment = analyzer.getProcessEnvironment(pid);
+        EXPECT_TRUE(environment && environment->empty());
+        const auto maps = analyzer.getProcessMemoryMaps(pid);
+        EXPECT_TRUE(maps && maps->empty());
+        const auto process = analyzer.getProcessDetails(pid);
+        ASSERT_TRUE(process.has_value());
+        EXPECT_TRUE(process->ioAvailable);
+        EXPECT_EQ(process->ioReadBytes, 0);
+        EXPECT_EQ(process->ioWriteBytes, 0);
+    }
+}
+
+TEST_F(ProcessBuilderTest, SocketTableAndDescriptorInAnyOrder) {
+    constexpr int tableFirstPid = 302;
+    constexpr int descriptorFirstPid = 303;
+    const std::string tcpTable =
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000  0 12345\n";
+
+    mockProc->createSocketTable(tableFirstPid, "tcp", tcpTable);
+    mockProc->buildProcess(tableFirstPid).withFd(fd10, "socket:[12345]").create();
+    mockProc->buildProcess(descriptorFirstPid).withFd(fd10, "socket:[12345]").create();
+    mockProc->createSocketTable(descriptorFirstPid, "tcp", tcpTable);
+
+    const ProcessAnalyzer analyzer(mockRootPath);
+    for (const int pid : {descriptorFirstPid, tableFirstPid}) {
+        SCOPED_TRACE(pid);
+        const auto connections = analyzer.getNetworkConnections(pid);
+        ASSERT_TRUE(connections.has_value());
+        ASSERT_EQ(connections->size(), 1U);
+        EXPECT_EQ(connections->front().inode, inode);
     }
 }
 

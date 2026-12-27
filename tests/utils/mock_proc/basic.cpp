@@ -286,6 +286,26 @@ TEST(MockProcIsolationTest, DestructorRestoresFolderPermissionsBeforeCleanup) {
     EXPECT_FALSE(fs::exists(recordedRoot));
 }
 
+using ScopedPermissionsGuardTest = TempDirTest;
+
+TEST_F(ScopedPermissionsGuardTest, NestedGuardsRestoreFilePermissions) {
+    const fs::path path = testDir / "file.txt";
+    std::ofstream(path) << "data";
+    constexpr auto original = fs::perms::owner_read | fs::perms::owner_write |
+                              fs::perms::group_read | fs::perms::others_read;
+    fs::permissions(path, original);
+    {
+        const ScopedPermissionsGuard outer(path, fs::perms::owner_read);
+        EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read);
+        {
+            const ScopedPermissionsGuard inner(path, fs::perms::none);
+            EXPECT_EQ(fs::status(path).permissions(), fs::perms::none);
+        }
+        EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read);
+    }
+    EXPECT_EQ(fs::status(path).permissions(), original);
+}
+
 TEST(MockProcIsolationTest, WriteLinkOrFolderIntoImpossiblePathThrowsWithPath) {
     MockProc mock("impossible_path");
     mock.createFileAt("blocker", "regular file");
