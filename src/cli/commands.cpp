@@ -1001,6 +1001,8 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         section(args.showLimits, &ProcessAnalyzer::getProcessResourceLimits, "resource limits", printResourceLimits);
         section(args.showCgroupInfo, &ProcessAnalyzer::getProcessCgroupInfo, "cgroup info", printCgroupInfo);
         section(args.showAffinity, &ProcessAnalyzer::getProcessCpuAffinity, "CPU affinity", printAffinity);
+        // The other sections do not have to wait for the sample.
+        if (args.showPerf) std::cout.flush();
         const bool perfOk = !args.showPerf || printPerformance(analyzer, *infoResult, args.perfDurationMs);
         return perfOk && !check.anyFailed ? 0 : 1;
     }
@@ -1056,6 +1058,7 @@ int printSystemReport(const SystemReport& report, bool asJson) {
 }
 
 int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
+    const StreamFormatGuard formatGuard(std::cout);
     errno = 0;
     const int result = dispatchCommand(args, analyzer);
     // Keep errno from an earlier write failure if stdout is already bad.

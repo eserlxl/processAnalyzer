@@ -36,12 +36,14 @@ namespace {
 constexpr uid_t mockUid = 424242;
 constexpr size_t longUserNameSize = 2048;
 thread_local std::string mockUserName;
+thread_local int mockLookupError = 0; // for the next lookup only
 
 } // namespace
 
 // Resolve accounts within the test executable so records never consult host NSS.
 extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, size_t buflen, struct passwd** result) {
     *result = nullptr;
+    if (mockLookupError != 0) return std::exchange(mockLookupError, 0);
     if (uid != mockUid || mockUserName.empty()) return 0;
     if (buflen <= mockUserName.size()) return ERANGE;
     std::ranges::copy(mockUserName, buffer);
@@ -609,6 +611,7 @@ TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {
 TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
     const std::string originalName(longUserNameSize, 'a');
     mockUserName = originalName;
+    mockLookupError = EINTR;
     createProcessWithMockUid(pid);
     createProcessWithMockUid(otherPid);
 

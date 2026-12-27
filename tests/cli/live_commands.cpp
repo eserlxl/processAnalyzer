@@ -64,14 +64,25 @@ TEST_F(UsageSamplingTest, PerfWaitsOnce) {
     args.showPerf = true;
     constexpr std::chrono::milliseconds wait{300};
     args.perfDurationMs = wait.count();
-    std::ostringstream out;
-    const ScopedCoutBuf redirect(out.rdbuf());
+    class ReportBuffer : public std::stringbuf {
+    public:
+        std::optional<std::chrono::steady_clock::time_point> flushed;
+
+        int sync() override {
+            if (!flushed && view().starts_with("PID: ")) flushed = std::chrono::steady_clock::now();
+            return 0;
+        }
+    } out;
+    const ScopedCoutBuf redirect(&out);
 
     const auto start = std::chrono::steady_clock::now();
     EXPECT_EQ(runCommand(args, analyzer), 0);
     const auto elapsed = std::chrono::steady_clock::now() - start;
     EXPECT_GE(elapsed, wait);
     EXPECT_LT(elapsed, 2 * wait);
+    // A reader of a pipe gets the other sections before the sample.
+    ASSERT_TRUE(out.flushed);
+    EXPECT_LT(*out.flushed - start, wait);
     EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
 }
 

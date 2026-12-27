@@ -69,9 +69,11 @@ std::string ProcessRecordContext::userName(uid_t uid) {
     std::vector<char> buffer(initialBufferSize);
     struct passwd entry{};
     struct passwd* account = nullptr;
-    while (::getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &account) == ERANGE) {
-        buffer.resize(buffer.size() * 2);
-    }
+    int error = 0;
+    do {
+        error = ::getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &account);
+        if (error == ERANGE) buffer.resize(buffer.size() * 2);
+    } while (error == ERANGE || error == EINTR);
     // An unknown user ID is remembered too, so one scan asks for it only once.
     return userNames.try_emplace(uid, account != nullptr ? account->pw_name : std::to_string(uid)).first->second;
 }

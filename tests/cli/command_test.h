@@ -110,6 +110,9 @@ protected:
     void TearDown() override {
         std::cout.rdbuf(originalOut);
         std::cerr.rdbuf(originalErr);
+        // A command leaves the number format of its caller as it was.
+        EXPECT_EQ(std::cout.flags(), outputFormat.flags());
+        EXPECT_EQ(std::cout.precision(), outputFormat.precision());
         std::cout.copyfmt(outputFormat);
     }
 
