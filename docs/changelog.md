@@ -76,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Process titles keep trailing spaces. Command lines drop all trailing NUL bytes, including the separator for an empty final argument.
 - The `nice` column and vertical reports show the nice value. Priority filters and sorting still use kernel priority.
 - `show` and `pid` include all requested sections with `--output vertical`.
-- `show --network` and connection filters match sockets by inode in each process's network namespace and skip malformed rows. Filters count sockets only for the process whose record was read.
+- `show --network` and connection filters match sockets by inode in each process's network namespace, then in the caller's, and skip malformed rows. Filters count sockets only for the process whose record was read.
 - `top` and `show --perf` time CPU and disk I/O samples between their own pairs of reads, discard samples from reused PIDs, and count falling counters as zero.
 - `show --perf` samples CPU and disk I/O in one wait and shows `N/A` when I/O is unavailable.
 - `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once. A 32-bit build also lists disks over 16 TiB.

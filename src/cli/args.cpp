@@ -444,7 +444,7 @@ void printUsage() {
               << "  --descendants            Show the full descendant subtree\n"
               << "  --open-files             Show open files\n"
               << "  --threads                Show threads\n"
-              << "  --network                Show sockets in the process's network namespace\n"
+              << "  --network                Show TCP and UDP sockets\n"
               << "  --env, --environment     Show environment variables\n"
               << "  --maps                   Show memory maps\n"
               << "  --limits                 Show resource limits\n"

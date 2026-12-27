@@ -26,7 +26,7 @@
 
 `list`, `name`, and `user` also support the following options.
 
-- Filter processes by sockets in their own network namespace with `--network <port>` (local port), `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, and `--net-state`.
+- Filter processes by their sockets, also those in another network namespace, with `--network <port>` (local port), `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, and `--net-state`.
 - Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
 
 ## Output

@@ -135,6 +135,34 @@ namespace {
         if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
         return inodes;
     }
+
+    // Appends the wanted sockets of one network namespace in the order of its tables. With `shared`, the tables keep
+    // all sockets for other processes. If a process exits mid-read, another one can supply the remaining tables.
+    std::error_code appendSockets(Internal::SocketTableCache::NamespaceTable& tables, bool shared, const auto& readFile,
+                                  const std::unordered_set<uint64_t>& wanted, std::vector<NetworkConnection>& result) {
+        constexpr auto files = std::to_array<std::pair<const char*, std::string_view>>({
+            {"net/tcp", "TCP"}, {"net/tcp6", "TCP6"}, {"net/udp", "UDP"}, {"net/udp6", "UDP6"},
+        });
+        auto& [nextFile, table] = tables;
+        for (; nextFile < files.size(); ++nextFile) {
+            const auto& [path, protocol] = files[nextFile];
+            auto content = readFile(path);
+            if (content) {
+                parseNetFile(std::move(*content), protocol, table, shared ? nullptr : &wanted);
+            } else if (content.error() != std::errc::no_such_file_or_directory || !protocol.ends_with('6')) {
+                return content.error(); // Only a system without IPv6 has fewer tables.
+            }
+        }
+
+        using Row = Internal::SocketTableCache::Row;
+        std::vector<const Row*> matches;
+        for (const auto inode : wanted) {
+            if (const auto row = table.find(inode); row != table.end()) matches.push_back(&row->second);
+        }
+        std::ranges::sort(matches, {}, &Row::order);
+        for (const auto* row : matches) result.push_back(row->connection);
+        return {};
+    }
 }
 
 utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connections(pid_t pid) {
@@ -146,42 +174,38 @@ utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connec
     if (!directory) return std::unexpected(directory.error());
     const auto inodes = socketInodes(*directory, std::move(fds));
     if (!inodes) return std::unexpected(inodes.error());
-    if (inodes->empty()) return std::vector<NetworkConnection>{};
+    std::vector<NetworkConnection> result;
+    if (inodes->empty()) return result;
 
     const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
     const auto net = directory->readLink("ns/net");
     if (!net && net.error() == std::errc::no_such_process) return std::unexpected(notFound);
-
-    constexpr auto files = std::to_array<std::pair<const char*, std::string_view>>({
-        {"net/tcp", "TCP"}, {"net/tcp6", "TCP6"}, {"net/udp", "UDP"}, {"net/udp6", "UDP6"},
-    });
-    NamespaceTable local;
-    const bool shared = tables && net;
-    // If a process exits mid-read, another PID in the namespace can supply the remaining tables.
-    auto& [nextFile, table] = shared ? (*tables)[*net] : local;
-    for (; nextFile < files.size(); ++nextFile) {
-        const auto& [path, protocol] = files[nextFile];
+    const auto readOwn = [&](const char* path) {
         auto content = directory->readFile(path);
-        if (!content) {
-            const bool missing = content.error() == std::errc::no_such_file_or_directory;
-            // The tables of a process that ended are missing too, and that must not pass for a system without IPv6.
-            if (content.error() == std::errc::no_such_process || (missing && net && !directory->readLink("ns/net"))) {
-                return std::unexpected(notFound);
-            }
-            if (missing && protocol.ends_with('6')) continue;
-            return std::unexpected(content.error());
+        // The tables of a process that ended are missing too, and that must not pass for a system without IPv6.
+        if (!content && (content.error() == std::errc::no_such_process ||
+                         (content.error() == std::errc::no_such_file_or_directory && net && !directory->readLink("ns/net")))) {
+            content = std::unexpected(notFound);
         }
-        parseNetFile(std::move(*content), protocol, table, shared ? nullptr : &*inodes);
+        return content;
+    };
+    NamespaceTable unshared;
+    const bool shared = tables && net;
+    if (const auto error = appendSockets(shared ? (*tables)[*net] : unshared, shared, readOwn, *inodes, result)) {
+        return std::unexpected(error);
     }
+    if (!net || result.size() == inodes->size()) return result;
 
-    std::vector<const Row*> matches;
-    for (const auto inode : *inodes) {
-        if (const auto row = table.find(inode); row != table.end()) matches.push_back(&row->second);
+    // systemd and container engines open a socket and pass it on to a program in a network namespace of its own.
+    // Such a socket stays in the tables of the namespace that it was opened in, which is usually ours.
+    const auto self = procPath / "self";
+    const auto ours = std::filesystem::read_symlink(self / "ns/net", ec).string();
+    if (ec || ours == *net) return result;
+    const auto readOurs = [&](const char* path) { return utils::readTextFile(self / path); };
+    NamespaceTable unsharedOurs;
+    if (const auto error = appendSockets(tables ? (*tables)[ours] : unsharedOurs, tables.has_value(), readOurs, *inodes, result)) {
+        return std::unexpected(error);
     }
-    std::ranges::sort(matches, {}, &Row::order);
-    std::vector<NetworkConnection> result;
-    result.reserve(matches.size());
-    for (const auto* row : matches) result.push_back(row->connection);
     return result;
 }
 

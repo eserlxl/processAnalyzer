@@ -301,11 +301,12 @@ root needs `CAP_SYS_PTRACE` for them, and for connections also
 Kernel threads have no path, so no path filter matches them. The path of a
 program file that was replaced or removed ends in ` (deleted)`.
 
-Connection filters look for a socket that matches all the criteria in the
-process's own network namespace. The kernel lists `TIME_WAIT` sockets without
-an owner and omits TCP sockets that are only bound, so neither can match a
-process. A UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are
-`UNCONN`, as in `ss`.
+Connection filters look for a socket that matches all the criteria. They search
+the network namespace of the process and that of `processAnalyzer` itself, from
+which systemd or a container engine can pass a socket on to a program in another
+namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
+sockets that are only bound, so neither can match a process. A UDP socket with a
+fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 
 ### Sorting Options
 
@@ -437,7 +438,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
-| `--network` | Show TCP, TCP6, UDP, and UDP6 sockets in the process's network namespace, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
+| `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the process's environment variables. |
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
