@@ -341,12 +341,13 @@ TEST_F(SystemWithoutThreadsTest, PrintsReport) {
 TEST_F(CliCommandsTest, SystemSamplesOverlap) {
     populateSystemTree();
     args.command = "system";
-    // Two samples of 200 ms that do not overlap need 400 ms. A busy machine gets more than one try.
+    constexpr std::chrono::milliseconds twoSamples(400);
     const auto overlap = [&] {
         const auto start = std::chrono::steady_clock::now();
         expectSuccess();
-        return std::chrono::steady_clock::now() - start < std::chrono::milliseconds(400);
+        return std::chrono::steady_clock::now() - start < twoSamples;
     };
+    // A busy machine gets more than one try.
     EXPECT_TRUE(overlap() || overlap() || overlap());
 }
 
