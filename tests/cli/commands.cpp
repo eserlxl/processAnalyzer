@@ -490,26 +490,28 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
 
 TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
     args.selectedColumns.clear();
-    args.outputFormat = "csv";
-    const auto header = [&] {
+    const auto expectColumns = [&](bool all) {
+        args.outputFormat = "csv";
         out.str("");
         expectSuccess();
-        return out.str().substr(0, out.str().find('\n'));
+        EXPECT_EQ(out.str().substr(0, out.str().find('\n')),
+                  all ? "pid,user,name,state,rss,vm,threads,cmdline" : "pid,user,name,state,rss");
+        for (const char* format : {"table", "json", "ndjson"}) {
+            args.outputFormat = format;
+            out.str("");
+            expectSuccess();
+            EXPECT_EQ(out.str().contains(args.outputFormat == "table" ? "CMDLINE" : "\"cmdline\": "), all) << out.str();
+        }
     };
-    EXPECT_EQ(header(), "pid,user,name,state,rss,vm,threads,cmdline");
+    expectColumns(/*all=*/true);
     args.briefMode = true;
-    EXPECT_EQ(header(), "pid,user,name,state,rss");
+    expectColumns(/*all=*/false);
     args.briefMode = false;
     args.pid = workerPid;
-    for (const char* command : {"name", "user", "show"}) {
+    for (const char* command : {"name", "user", "show", "pid"}) {
+        SCOPED_TRACE(command);
         args.command = command;
-        EXPECT_EQ(header(), "pid,user,name,state,rss") << command;
-    }
-    args.command = "list";
-    for (const char* format : {"table", "json", "ndjson"}) {
-        args.outputFormat = format;
-        header();
-        EXPECT_TRUE(out.str().contains(args.outputFormat == "table" ? "CMDLINE" : "\"cmdline\": ")) << out.str();
+        expectColumns(/*all=*/false);
     }
 }
 
