@@ -29,7 +29,7 @@ cmake --preset default && cmake --build --preset default
 ./build/processAnalyzer top
 ```
 
-This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
+This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. To build only the program, in about a quarter of the time, configure with `-DBUILD_TESTING=OFF`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
 
 ## Install
 
@@ -69,7 +69,7 @@ target_link_libraries(my_app PRIVATE processAnalyzerLib)
 int main() {
     ProcessAnalyzer analyzer;
     for (const auto& process : analyzer.streamProcesses()) {
-        std::cout << process.pid << " " << process.name << "\n";
+        std::cout << process.pid << " " << process.residentMemory << " KB\n";
     }
 }
 ```
@@ -111,7 +111,7 @@ The [Code Examples](docs/code-examples.md) are complete programs, and the [API R
 cmake --preset default && cmake --build --preset default && ctest --preset default
 ```
 
-This has to pass before every commit. The build treats compiler warnings as errors and runs `clang-tidy` 19 or newer when it is installed. Contributions are welcome: start with the [Contributing Guidelines](docs/contributing.md).
+This has to pass before every commit. The build treats compiler warnings as errors (with CMake 3.24 or newer) and runs `clang-tidy` 19 or newer when it is installed. Contributions are welcome: start with the [Contributing Guidelines](docs/contributing.md).
 
 ## License
 

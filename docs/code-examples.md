@@ -1,6 +1,6 @@
 # Code Examples
 
-This document provides examples of how to integrate `processAnalyzer` into your C++ applications.
+These examples print PIDs because process names can contain line breaks and other control characters. Escape names before displaying them on a terminal.
 
 ## Streaming, Filtering, and Sorting Processes
 
@@ -23,7 +23,6 @@ int main() {
     std::cout << "--- Finding 'bash' processes, sorted by memory usage ---\n";
     for (const auto& proc : processStream) {
         std::cout << "PID: " << proc.pid
-                  << ", Name: " << proc.name
                   << ", Memory: " << proc.residentMemory << " KB\n";
     }
 
@@ -43,16 +42,14 @@ int main() {
     ProcessAnalyzer analyzer;
     auto result = analyzer.snapshot();
 
-    if (result) {
-        const auto& processes = *result;
-        std::cout << "Processes read: " << processes.size() << "\n";
-
-        for (const auto& proc : processes) {
-            std::cout << "PID: " << proc.pid << ", Name: " << proc.name << std::endl;
-        }
-    } else {
-        std::cerr << "Error getting processes: " << result.error().message() << std::endl;
+    if (!result) {
+        std::cerr << "Error getting processes: " << result.error().message() << '\n';
         return 1;
+    }
+
+    std::cout << "Processes read: " << result->size() << '\n';
+    for (const auto& proc : *result) {
+        std::cout << "PID: " << proc.pid << '\n';
     }
 
     return 0;
@@ -68,33 +65,26 @@ This example shows how to retrieve and display system-wide metrics like memory u
 #include "analyzer/core.h"
 
 int main() {
-    try {
-        ProcessAnalyzer analyzer;
-        
-        // System Memory Info
-        auto memInfoResult = analyzer.getSystemMemoryInfo();
-        if (memInfoResult) {
-            const auto& mem = *memInfoResult;
-            std::cout << "System Memory:" << std::endl;
-            std::cout << "  - Total: " << mem.memTotal / 1024 << " MB" << std::endl;
-            std::cout << "  - Free:  " << mem.memFree / 1024 << " MB" << std::endl;
-            std::cout << "  - Available: " << mem.memAvailable / 1024 << " MB" << std::endl;
-        }
+    ProcessAnalyzer analyzer;
 
-        // System Load Average
-        auto loadResult = analyzer.getSystemLoadAverage();
-        if (loadResult) {
-            const auto& load = *loadResult;
-            std::cout << "Load Average: " 
-                      << load.oneMin << " (1m), " 
-                      << load.fiveMin << " (5m), " 
-                      << load.fifteenMin << " (15m)" << std::endl;
-        }
-
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
+    auto mem = analyzer.getSystemMemoryInfo();
+    if (!mem) {
+        std::cerr << "Error reading memory: " << mem.error().message() << '\n';
         return 1;
     }
+    std::cout << "System Memory:\n"
+              << "  - Total: " << mem->memTotal / 1024 << " MiB\n"
+              << "  - Free:  " << mem->memFree / 1024 << " MiB\n"
+              << "  - Available: " << mem->memAvailable / 1024 << " MiB\n";
+
+    auto load = analyzer.getSystemLoadAverage();
+    if (!load) {
+        std::cerr << "Error reading load average: " << load.error().message() << '\n';
+        return 1;
+    }
+    std::cout << "Load Average: " << load->oneMin << " (1m), "
+              << load->fiveMin << " (5m), " << load->fifteenMin << " (15m)\n";
+
     return 0;
 }
 ```
@@ -131,7 +121,8 @@ int main() {
         std::cout << "Read:  " << usage.readBytesPerSec  << " bytes/s\n";
         std::cout << "Write: " << usage.writeBytesPerSec << " bytes/s\n";
     } else {
-        std::cout << "Disk I/O unavailable\n";
+        std::cerr << "Disk I/O unavailable for PID " << pid << '\n';
+        return 1;
     }
 
     return 0;
@@ -156,22 +147,26 @@ int main() {
 
     // Counters accumulate until the interface resets.
     auto statsResult = analyzer.getNetworkInterfaceStats();
-    if (statsResult) {
-        for (const auto& iface : *statsResult) {
-            std::cout << iface.interfaceName
-                      << "  RX: " << iface.rxBytes << " bytes"
-                      << "  TX: " << iface.txBytes << " bytes\n";
-        }
+    if (!statsResult) {
+        std::cerr << "Error reading network counters: " << statsResult.error().message() << '\n';
+        return 1;
+    }
+    for (const auto& iface : *statsResult) {
+        std::cout << iface.interfaceName
+                  << "  RX: " << iface.rxBytes << " bytes"
+                  << "  TX: " << iface.txBytes << " bytes\n";
     }
 
     // Live throughput over 200 ms
     auto ratesResult = analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(200));
-    if (ratesResult) {
-        for (const auto& r : *ratesResult) {
-            std::cout << r.interfaceName
-                      << "  RX: " << r.rxBytesPerSec << " bytes/s"
-                      << "  TX: " << r.txBytesPerSec << " bytes/s\n";
-        }
+    if (!ratesResult) {
+        std::cerr << "Error sampling network rates: " << ratesResult.error().message() << '\n';
+        return 1;
+    }
+    for (const auto& r : *ratesResult) {
+        std::cout << r.interfaceName
+                  << "  RX: " << r.rxBytesPerSec << " bytes/s"
+                  << "  TX: " << r.txBytesPerSec << " bytes/s\n";
     }
 
     return 0;
@@ -193,22 +188,26 @@ int main() {
 
     // Counters accumulate until the device resets.
     auto statsResult = analyzer.getSystemDiskIoStats();
-    if (statsResult) {
-        for (const auto& dev : *statsResult) {
-            std::cout << dev.deviceName
-                      << "  reads: "  << dev.readsCompleted
-                      << "  writes: " << dev.writesCompleted << "\n";
-        }
+    if (!statsResult) {
+        std::cerr << "Error reading disk counters: " << statsResult.error().message() << '\n';
+        return 1;
+    }
+    for (const auto& dev : *statsResult) {
+        std::cout << dev.deviceName
+                  << "  reads: "  << dev.readsCompleted
+                  << "  writes: " << dev.writesCompleted << "\n";
     }
 
     // Live I/O rate over 200 ms
     auto ratesResult = analyzer.getSystemDiskIoRates(std::chrono::milliseconds(200));
-    if (ratesResult) {
-        for (const auto& r : *ratesResult) {
-            std::cout << r.deviceName
-                      << "  reads/s: "  << r.readsPerSec
-                      << "  writes/s: " << r.writesPerSec << "\n";
-        }
+    if (!ratesResult) {
+        std::cerr << "Error sampling disk rates: " << ratesResult.error().message() << '\n';
+        return 1;
+    }
+    for (const auto& r : *ratesResult) {
+        std::cout << r.deviceName
+                  << "  reads/s: "  << r.readsPerSec
+                  << "  writes/s: " << r.writesPerSec << "\n";
     }
 
     return 0;
@@ -229,12 +228,14 @@ int main() {
 
     // Live activity rates over 200 ms
     auto ratesResult = analyzer.getSystemActivityRates(std::chrono::milliseconds(200));
-    if (ratesResult) {
-        const auto& r = *ratesResult;
-        std::cout << "context switches/s: " << r.contextSwitchesPerSec << "\n"
-                  << "interrupts/s: "       << r.interruptsPerSec      << "\n"
-                  << "processes and threads created/s: " << r.processForkRate << "\n";
+    if (!ratesResult) {
+        std::cerr << "Error sampling system activity: " << ratesResult.error().message() << '\n';
+        return 1;
     }
+    const auto& r = *ratesResult;
+    std::cout << "context switches/s: " << r.contextSwitchesPerSec << "\n"
+              << "interrupts/s: "       << r.interruptsPerSec      << "\n"
+              << "processes and threads created/s: " << r.processForkRate << "\n";
 
     return 0;
 }
@@ -253,8 +254,7 @@ int main() {
     try {
         ProcessAnalyzer analyzer;
         for (const auto& process : analyzer.streamProcesses()) {
-            std::cout << "PID: " << process.pid
-                      << ", Name: " << process.name << std::endl;
+            std::cout << "PID: " << process.pid << '\n';
         }
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;
@@ -267,9 +267,7 @@ int main() {
 **Example `CMakeLists.txt`:**
 ```cmake
 cmake_minimum_required(VERSION 3.21)
-project(MyMonitor)
-
-set(CMAKE_CXX_STANDARD 23)
+project(MyMonitor LANGUAGES CXX)
 
 # Add processAnalyzer as a subdirectory
 add_subdirectory(path/to/processAnalyzer)

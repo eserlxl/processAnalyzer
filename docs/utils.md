@@ -254,8 +254,8 @@ Include `utils/string.h` for string operations and numeric parsing. Case convers
 Numeric conversions and checks reject multiple leading signs. Integer bases must be between 2 and 36. `defaultRadix` is 10.
 
 - `template<typename TInt> std::optional<TInt> parseInteger(std::string_view text, int base = defaultRadix)` parses an integer and returns `std::nullopt` on failure.
-- `bool isInteger(std::string_view s)`: Checks if a string represents an integer.
-- `bool isFloatingPoint(std::string_view s)`: Checks if a string represents a floating-point number.
+- `bool isInteger(std::string_view s)`: Checks if a string is a decimal integer in the range of `long long`. For another type, call its conversion.
+- `bool isFloatingPoint(std::string_view s)`: Checks if a string is a finite number in the range of `double`.
 - `Result<long> toLong(std::string_view s, int base = defaultRadix)` converts a string to a `long`.
 - `Result<double> toDouble(std::string_view s)`: Converts a string to a `double`.
 - `Result<int> toInt(std::string_view s, int base = defaultRadix)` converts a string to an `int`.
@@ -267,7 +267,7 @@ Numeric conversions and checks reject multiple leading signs. Integer bases must
 Include `utils/system.h`.
 
 - `struct CommandOutput { std::string stdoutStr; std::string stderrStr; int exitCode; }`: Holds command standard output, standard error, and exit code.
-- `Result<CommandOutput> executeCommand(std::string_view command)`: Runs the text with `/bin/sh -c` and captures `stdout` and `stderr` separately. `exitCode` is the exit status of the command, or 128 plus the signal number when a signal ended it. If the status is no longer available (`waitpid` reports `ECHILD`), the function still returns both streams with `exitCode` set to `-1`. Returns `UtilsError::invalidArgument` for an empty text or an embedded NUL byte, and the error of the operating system when the shell cannot be started. A program that the shell cannot find or run is not such an error: `exitCode` is 127 or 126, and `stderrStr` holds the message. The caller must escape text from outside, or it can run any command.
+- `Result<CommandOutput> executeCommand(std::string_view command)`: Runs the text with `/bin/sh -c` and captures `stdout` and `stderr` separately. `exitCode` is the exit status of the command, or 128 plus the signal number when a signal ended it. If the status is no longer available (`waitpid` reports `ECHILD`), the function still returns both streams with `exitCode` set to `-1`. Returns `UtilsError::invalidArgument` for an empty text or an embedded NUL byte, and the error of the operating system when the shell cannot be started. A program that the shell cannot find or run is not such an error: for a single command without redirections, `exitCode` is then 127 or 126, and `stderrStr` holds the message. The caller must escape text from outside, or it can run any command.
 - `Result<std::string> getEnv(std::string_view name)`: Retrieves the value of an environment variable. Returns `UtilsError::envVarNotFound` when the variable does not exist, and `UtilsError::invalidArgument` for invalid names.
 - `Result<void> setEnv(std::string_view name, std::string_view value)`: Sets an environment variable. Returns `UtilsError::invalidArgument` for invalid names/values.
 - `Result<void> unsetEnv(std::string_view name)`: Unsets an environment variable. Returns `UtilsError::invalidArgument` for invalid names.

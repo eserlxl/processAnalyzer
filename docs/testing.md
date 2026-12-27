@@ -2,21 +2,20 @@
 
 The project uses **GoogleTest** for unit testing. Tests are automatically discovered and built when you follow the standard build instructions.
 
-CTest also runs `processAnalyzer` to check that `--help` prints usage and exits with status 0, while an unknown command and a lookup for a nonexistent PID both exit with status 1.
+CTest also runs `processAnalyzer` to check that `--help` prints usage and exits with status 0, while an unknown command and a lookup for a nonexistent PID both exit with status 1. It also builds a small project that embeds the libraries, and it checks that an installation consists of the program only.
 
 ## Running the Test Suite
 
-After building the project, you can run tests in two ways:
+These commands use the default build. For Clang or Make, use the [test commands for your build directory](build.md#running-tests).
 
 1.  **Run all tests with CTest**:
-    This is the recommended way to run the entire test suite. From the repository root, execute:
+    From the repository root, run the full suite with four tests at a time.
     ```bash
     ctest --preset default --output-on-failure
     ```
-    The preset runs four tests at a time.
 
 2.  **Run the test executable directly**:
-    This method allows for more granular control, such as running specific test cases or using GoogleTest flags. The single test executable is located at `build/tests/ProcessAnalyzerTests`.
+    Use GoogleTest flags to select tests.
 
     ```bash
     # Run all unit tests
@@ -28,11 +27,13 @@ After building the project, you can run tests in two ways:
 
 ## Code Coverage
 
-Install `gcovr` and the reader from the same major release as your compiler, `gcov` for GCC and `llvm-cov` for Clang. CMake looks for a name with the release number first, such as `gcov-14`, and passes the reader to `gcovr`. If no `llvm-cov` matches a Clang compiler, CMake warns and leaves the default reader in place.
+Install `gcovr` and a reader matching your compiler's major version (`gcov` for GCC or `llvm-cov` for Clang). CMake tries versioned names such as `gcov-14` first and warns if no `llvm-cov` matches Clang. If you had to select a compiler for the default build, select it here again.
 
 ```bash
 cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
 cmake --build build/coverage
+# Clear counts from earlier runs, keeping the compiled objects.
+find build/coverage -type f -name '*.gcda' -delete
 ctest --test-dir build/coverage --output-on-failure
 cmake --build build/coverage --target coverage
 ```

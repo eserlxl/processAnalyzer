@@ -111,7 +111,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
-- **Disk Usage** — for each mounted filesystem with nonzero capacity (including `overlay` and FUSE mounts, excluding `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems; see the [API Reference](api-reference.md) for the full list): device, mount point, and the total, free and available space in GiB. As in `df`, available is what ordinary users can still write. A filesystem whose mount point you may not enter is left out. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive or dead network mount can still block `statvfs()`, as `df` does.
+- **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.
@@ -163,7 +163,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by disk I/O (read + write bytes per second) instead of CPU. Processes whose counters you may not read come last, with `N/A` in the table and `null` in JSON.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
 - `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause after each frame and defaults to 2 seconds. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
@@ -345,7 +345,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `cpu-user-time` | User-space CPU ticks |
 | `cpu-kernel-time` | Kernel-space CPU ticks |
 | `io-read` | Bytes fetched from storage |
-| `io-write` | Bytes written for storage |
+| `io-write` | Bytes handed over for storage, including cancelled writes |
 | `priority` | Kernel priority, not the nice value |
 
 ### Output Control
@@ -417,7 +417,7 @@ Use these names with `--columns` or `--field`.
 | `cpu-user-time` | User CPU time (clock ticks) |
 | `cpu-kernel-time` | Kernel CPU time (clock ticks) |
 | `io-read` | Total bytes fetched from storage, which excludes cached reads |
-| `io-write` | Total bytes written for storage, which the kernel counts before the disk has them |
+| `io-write` | Bytes the process handed over for storage (`write_bytes`), including data deleted before it reached disk. Another process can cancel a write, so the CLI does not subtract `cancelled_write_bytes`. |
 | `priority` | Kernel priority (lower values mean higher priority) |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
@@ -447,7 +447,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [ms]` | Wait once between scans (default 200 ms). The process's share of total CPU capacity uses the time between `stat` reads. Disk read and write rates in bytes per second use the time between `io` reads. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once between scans (default 200 ms). CPU share uses the time between `stat` reads. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
 
 ### General Options
 

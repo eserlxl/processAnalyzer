@@ -30,7 +30,7 @@ To get your development environment ready, follow the [Building from Source](bui
 
 Unit tests are a crucial part of `processAnalyzer` and are located in the `tests/` directory. We use Google Test as our testing framework.
 
-When writing tests for components that interact with the `/proc` filesystem, you should use the `MockProc` utility class found in `tests/utils/testing_framework.h`. This class provides a convenient way to create a mock `/proc` directory structure for your tests, ensuring they are hermetic and repeatable.
+Tests of code that reads `/proc` use the `MockProc` class in `tests/utils/testing_framework.h`, which creates such a directory tree. It supplies files only: `sendSignal()`, `setProcessPriority()` and `setProcessCpuAffinity()` refuse a tree without a matching `self/status` and otherwise act on real processes, so their tests use a child that the test starts and waits for.
 
 ### Using the `MockProc` Utility
 
@@ -48,6 +48,7 @@ mockProc->buildProcess(300)
     .withCmdline({"/bin/fluent", "--mode=fast"})
     .withMap({.addressRange="1000-2000", .perms="r-xp", .pathname="/lib/libc.so"})
     .create();
+ProcessAnalyzer analyzer(mockProc->getPath());
 ```
 
 #### High-Level `addProcess`
@@ -73,8 +74,8 @@ mockProc->addProcess(205, options);
 *   `createFdDir(pid, fds)`: Creates a mock `/proc/<pid>/fd` directory.
 *   `createMaps(pid, entries)`: Creates a mock `/proc/<pid>/maps` file.
 *   `createIo(pid, stats)`: Creates a mock `/proc/<pid>/io` file.
-*   `createStat(pid, data)`: Creates a mock `/proc/<pid>/stat` file.
-*   `createSystemStat(data)`: Creates a mock `/proc/stat` file.
+*   `createStat(pid, data)`: Creates a mock `/proc/<pid>/stat` file. Set `data.pid` to the same PID, because the analyzer refuses a file with another one.
+*   `createSystemStat(data)`: Creates a mock `/proc/stat` file without lines for single CPUs. In a vector, the first element is the total and holds the other counters, and the elements after it become `cpu0`, `cpu1` and so on.
 *   `createMeminfo(data)`: Creates a mock `/proc/meminfo` file.
 
 Using these utilities is highly encouraged to simplify test creation and maintain consistency across the test suite.

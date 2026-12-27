@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `system --output json` lists the errors and dropped packets of each network interface (`rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`).
+
+### Changed
+
+- `--ppid`, `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm`, `--min-threads`, and `--max-threads` reject negative values.
+- `toInt()`, `toLong()`, `toFloat()`, and `toDouble()` return `invalidArgument` instead of `outOfRange` when other text follows a number that is too large.
+- `executeCommand()` returns the output with exit code -1 when another part of the program has already collected the exit status. It returned an error before.
+- `top` reports an error and exits with status 1 when it runs out of file descriptors after the sample. It left out processes before.
+- Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For a command line of 11,000 characters, `\w+\.jar(?!.*-src).*Worker` can take a quarter of a second and `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` 0.4 seconds.
+- `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
+
+### Fixed
+
+- `list --network` and `show --network` find the sockets of a process that has a file with a path longer than 4,095 bytes open.
+- A long lookahead in one alternative of a pattern no longer slows down the search for the others.
+- `parseTimestamp()` checks a week number behind `%p` in languages without names for AM and PM.
+- A query for one PID no longer reads the beginning of the list of all processes.
+- Projects that embed the libraries can install an export of them and can have a header `utils/types.h` of their own.
+- `printProcessSummary()` no longer aligns to the left what the program prints after it.
+- A new compiler warning no longer makes the program impossible to build: configure with `cmake --preset default --compile-no-warning-as-error` (CMake 3.24 or newer).
+
 ## [1.0.0-alpha.1] - 2026-12-27
 
 ### Changed
@@ -106,7 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ProcessAnalyzer` reads the parent, children, descendants, threads, open files, sockets, environment, memory maps, resource limits, cgroups, and CPU affinity of a process.
 - `ProcessAnalyzer` reads system information, memory, load, CPU, disk, network, and activity counters, mounted filesystems, and rates over a given time.
-- `streamPids()`, `streamProcesses()`, and `streamQueryProcesses()` return processes through `std::generator`.
+- `streamPids()` yields integer process IDs. `streamProcesses()` and `streamQueryProcesses()` yield `ProcessInfo` records.
 - Utility functions return `Result<T>` (`std::expected`) instead of `std::optional` or out-parameters. Only `parseInteger()` returns `std::optional`.
 - `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`. `readBinaryFile()` reads a pipe to its end instead of failing.
 - `SystemActivityStats::interruptsByNumber` replaces `interruptsPerCpu`. The vector is indexed by interrupt number.

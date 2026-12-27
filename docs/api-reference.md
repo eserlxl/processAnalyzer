@@ -1,6 +1,6 @@
 # API Reference
 
-Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that exit or become inaccessible before it can read their details. In a partial record, unreadable values are marked unknown. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
+Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that exit or become inaccessible before it can read their details. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
 If the configured proc directory cannot be opened, `getPids()`, `snapshot()`, `queryProcesses()`, hierarchy lookups and all-process usage scans report the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file.
 
@@ -24,7 +24,7 @@ Include `analyzer/core.h` to use `ProcessAnalyzer`.
 ProcessAnalyzer analyzer;
 ```
 
--   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory.
+-   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database.
 -   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads. Do not call it while you iterate over a stream, which keeps values of the old directory.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
@@ -34,7 +34,7 @@ Several threads may call the const functions of one analyzer at the same time, b
 
 Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
 
-`ProcessInfo::cmdline` drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. Command line filters use this same text.
+`ProcessInfo::cmdline` drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Command line filters use this same text.
 
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
 -   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority. A thread ID that differs from the process ID gives `analyzerProcessNotFound`.
@@ -61,7 +61,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 ### Process Performance Metrics
 
--   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. If the first scan finds none of them, it returns an empty list without the wait. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
+-   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. If the first scan finds none of them, it returns an empty list without the wait. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. `ProcessUsageMode::cpu` skips the I/O reads, so `ioAvailable` is false and both rates are zero. `ProcessUsageMode::diskIo` skips the system CPU count, so `cpuPercentage` is always zero.
 -   `utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const` samples one process's CPU usage.
 -   `utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const` samples CPU usage for all listed PIDs over one interval.
 -   `utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const` samples one process's read and write rates.
@@ -74,7 +74,7 @@ For each process, the analyzer records the time on a monotonic clock just after 
 Read and write rates are the increases in bytes divided by the seconds between the two `io` reads. When a parent collects an exited child's status, the kernel adds the child's I/O to the parent's counters, so the parent's rates can jump. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
 ### Process Control & Manipulation
-The three calls that change a process may require elevated privileges. They take the process ID (the main thread's ID). They return `analyzerProcessNotFound` for any other thread ID and `invalidArgument` for a PID below 1 or a proc path in another PID namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.
+The three control calls can change real processes even with a mock proc tree and may require elevated privileges. They take the process ID (the main thread's ID) and return `analyzerProcessNotFound` for other thread IDs. They return `invalidArgument` if the PID is below 1 or `self/status` is missing or does not match the caller's PID and namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.
 
 -   `utils::Result<void> sendSignal(int pid, int signal) const` sends a signal to a process. It uses a PID file descriptor to guard against PID reuse, and sends by PID only if `pidfd_open` is unavailable (`ENOSYS`) or blocked (`EPERM`). An invalid signal number gives `invalidArgument`.
 -   `utils::Result<void> setProcessPriority(int pid, int niceValue) const` sets the nice value of the process's main thread.
@@ -89,18 +89,18 @@ The three calls that change a process may require elevated privileges. They take
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
 -   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.
 -   `utils::Result<SystemLoadAverage> getSystemLoadAverage() const` reads the load averages over 1, 5 and 15 minutes.
--   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` returns usage statistics for mounted filesystems listed in `/proc/mounts`. It accepts an empty device name and decodes octal escapes in the device name, mount point and filesystem type. When multiple entries share a mount point, only the last entry is kept (if that last entry has an excluded type, the path is omitted). It excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`) are included when `statvfs()` succeeds and reports nonzero capacity. Entries where `statvfs()` fails or reports zero total size are skipped. Note that an unresponsive or dead network mount can still block `statvfs()`, as `df` does.
+-   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` reads device names, mount points and filesystem types from `mounts` in the selected proc tree. It accepts an empty device name and decodes octal escapes in all three fields. Only the last entry for each mount point counts, even if its type is excluded. The analyzer excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). It includes `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`). Even for a saved tree, `statvfs()` measures space at each path in the caller's live mount namespace. Entries where it fails or reports zero capacity are skipped. An unresponsive network mount can still block `statvfs()`, as with `df`.
 -   `utils::Result<std::vector<DiskIoDeviceStats>> getSystemDiskIoStats() const` reads `/proc/diskstats` for each block device. Read and write counts accumulate from device creation until reset. `ioInProgress` counts operations currently in progress.
 -   `utils::Result<std::vector<NetworkInterfaceStats>> getNetworkInterfaceStats() const` reads per-interface counters from `/proc/net/dev` and returns any file read error. The counters accumulate from interface creation until reset.
 -   `utils::Result<SystemActivityStats> getSystemActivityStats() const` reads interrupts, context switches and the number of processes and threads created since boot.
--   `utils::Result<SystemCpuStats> getSystemCpuStats() const` reads aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) from the first `cpu` line in `/proc/stat`.
+-   `utils::Result<SystemCpuStats> getSystemCpuStats() const` reads aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) in clock ticks from the first `cpu` line in `/proc/stat`. The kernel counts `guest` in `user` too, and `guestNice` in `nice`.
 
 Disk and network interface statistics use decimal counters regardless of the global locale. A malformed data row in `/proc/diskstats` or `/proc/net/dev` makes the corresponding call return `analyzerParsingError` for the whole table.
 
 ### System Performance Metrics
 Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out.
 
--   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100.
+-   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used.
 -   `utils::Result<PerCpuUsage> getPerCpuUsage(std::chrono::milliseconds duration) const` reports one `SingleCpuUsage{cpuId, cpuPercentage}` per logical CPU in `cpuUsages`. Each percentage ranges from 0 to 100.
 -   `utils::Result<std::vector<NetworkInterfaceRates>> getNetworkInterfaceRates(std::chrono::milliseconds duration) const` reports `rxBytesPerSec`, `txBytesPerSec`, `rxPacketsPerSec` and `txPacketsPerSec` for each `interfaceName`.
 -   `utils::Result<std::vector<DiskIoDeviceRates>> getSystemDiskIoRates(std::chrono::milliseconds duration) const` reports `readsPerSec`, `writesPerSec`, `sectorsReadPerSec` and `sectorsWrittenPerSec` for each `deviceName`.
@@ -121,7 +121,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 A process whose executable path is unknown, such as a kernel thread, matches no condition on the path, whatever the pattern.
 
-On a very long command line, `std::regex` can be slow and, with an older `libstdc++`, run out of stack. The CLI avoids both with the flags `std::regex::ECMAScript | std::regex_constants::__polynomial`. They refuse back-references, so a pattern with one keeps these limits.
+The CLI uses `std::regex::ECMAScript | std::regex_constants::__polynomial` to avoid excessive backtracking and usually adds an anchored prefix to search all starting positions together. Back-references require the plain matcher, which can exhaust the stack on older `libstdc++`. `ProcessFilter` uses `std::regex_search` directly, so even with those flags it can retry a long search at each position. Use `^` when the match must start at the beginning.
 
 `ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.
 
@@ -146,15 +146,15 @@ Streams cannot report file or directory errors. A failed listing yields no recor
 
 ## Error Handling
 
-`utils::Result<T>` is an alias for `std::expected<T, std::error_code>`. Check for success before accessing the value. This example uses the `analyzer` above and `<iostream>`.
+`utils::Result<T>` is an alias for `std::expected<T, std::error_code>`. Check for success before accessing the value. This example runs in `main()` with the `analyzer` above and `<iostream>`.
 
 ```cpp
 auto result = analyzer.getProcessDetails(1);
-if (result) {
-    std::cout << result->name << '\n';
-} else {
-    std::cerr << "Error fetching process details: " << result.error().message() << std::endl;
+if (!result) {
+    std::cerr << "Error reading PID 1: " << result.error().message() << '\n';
+    return 1;
 }
+std::cout << "RSS: " << result->residentMemory << " KB\n";
 ```
 
 ---
