@@ -19,7 +19,7 @@ We welcome and appreciate contributions to the `processAnalyzer` project! Whethe
 
 ## Coding Style
 
-*   Before you stage your changes, format the C++ lines in them with `git clang-format -f` (`clang-format` 20 or newer, rules in `.clang-format`). Leave the other lines as they are, because older code does not follow every rule.
+*   Before you stage your changes, format the C++ lines in them with `git clang-format -f` (`clang-format` 20 or newer, rules in `.clang-format`). It skips a new file until you announce the file with `git add -N`. Leave the other lines as they are, because older code does not follow every rule.
 *   Follow best practices for C++ development, including clear naming conventions, robust error handling, and efficient algorithms.
 
 ## Development Setup

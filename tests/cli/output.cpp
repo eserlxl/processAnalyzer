@@ -611,7 +611,7 @@ TEST(OutputFieldTest, EmptySetEmitsNothing) {
 }
 
 // --field accepts a known field name and rejects an unknown one (or a missing
-// argument) at parse time, so getProcessInfoValue's std::unreachable is safe.
+// argument) at parse time, so the std::unreachable in columnSpec() is safe.
 TEST(OutputFieldTest, ParseAcceptsValidFieldRejectsUnknown) {
     auto ok = parseArgsForField({"processAnalyzer", "list", "--field", "pid"});
     ASSERT_TRUE(ok.has_value());
@@ -622,9 +622,9 @@ TEST(OutputFieldTest, ParseAcceptsValidFieldRejectsUnknown) {
     EXPECT_FALSE(parseArgsForField({"processAnalyzer", "list", "--field"}).has_value());
 }
 
-// Raw scalar mode is deliberately unescaped (unlike json/csv, which escape
-// control characters): the bytes pass through verbatim so the consumer sees the
-// real value. This pins that contract.
+// Raw scalar mode is deliberately unescaped (unlike JSON, which escapes control
+// characters): the bytes pass through verbatim so the consumer sees the real
+// value. This pins that contract.
 TEST(OutputFieldTest, EmitsRawUnescapedValues) {
     ProcessInfo p = makeNode(1, 0, "a\tb");
     testing::internal::CaptureStdout();

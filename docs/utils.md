@@ -75,11 +75,21 @@ Utility error codes with a standard equivalent compare equal to the correspondin
 | `UtilsError` | `std::errc` |
 | --- | --- |
 | `fileNotFound`, `commandNotFound` | `no_such_file_or_directory` |
+| `permissionDenied`, `permissionDeniedCwd`, `analyzerPermissionDenied` | `permission_denied` |
 | `analyzerProcessNotFound` | `no_such_process` |
+| `invalidArgument`, `pathError`, `invalidPathFormat`, `pathNotRelative`, `pathNotAbsolute`, `basePathNotAncestor`, `invalidBase64Input`, `invalidUrlEncoding`, `invalidUuidFormat`, `invalidTimeFormat`, `timeParseError`, `analyzerParsingError` | `invalid_argument` |
+| `outOfRange` | `result_out_of_range` |
+| `ioError` | `io_error` |
 | `fileTooLarge` | `file_too_large` |
+| `fileAlreadyExists` | `file_exists` |
+| `directoryNotEmpty` | `directory_not_empty` |
+| `notADirectory` | `not_a_directory` |
+| `isADirectory` | `is_a_directory` |
+| `diskFull`, `noSpaceOnDevice` | `no_space_on_device` |
 | `traversalStopped` | `operation_canceled` |
+| `unsupportedOperation`, `tempDirectoryError` | `operation_not_supported` |
 
-`analyzerSystemError`, `commandExecutionError`, `commandFailed` and `processSpawnFailure` keep their own `UtilsError` conditions. None implies `std::errc::operation_not_permitted`.
+All other codes keep their own `UtilsError` conditions. None of them implies `std::errc::operation_not_permitted`.
 
 ### Analyzer-Specific Errors
 These errors are used within the `analyzer` component.

@@ -393,7 +393,7 @@ TEST_F(MockProcTest, CpuinfoDataExplicitDefaults) {
     ASSERT_TRUE(fs::exists(cpuinfoPath));
     auto content = readFileContent(cpuinfoPath);
     if (content) {
-        // These defaults come from include/utils/test.h
+        // These defaults come from tests/utils/testing_framework.h
         // std::string vendorId = "GenuineIntel";
         // float cpuMhz = 2600.000;
         // int siblings = 12;
