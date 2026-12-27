@@ -8,7 +8,9 @@
 #include <string>
 #include <array>
 #include <iomanip>
+#include <locale>
 #include <sstream>
+#include <string_view>
 // #include <stdexcept> // Required for std::runtime_error if using custom Result
 
 // Define constants for clarity and maintainability using camelCase for global scope, ensuring long long arithmetic
@@ -214,6 +216,41 @@ TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
     EXPECT_EQ(utils::parseTimestamp("2024-10-14 W04", "%Y-%m-%d W%W"), wrong);
     EXPECT_EQ(utils::parseTimestamp("2024-03-04 01 17:30", "%Y-%m-%d %W %H:%M"), wrong);
     EXPECT_EQ(utils::parseTimestamp("1:05PM", "%H:%M%p"), wrong);
+}
+
+TEST(TimestampRangeTest, ChecksWeekNumbersAfterLocalizedDayHalves) {
+    struct ReadDayHalf : std::time_get<char> {
+        explicit ReadDayHalf(std::string_view name) : name(name) {}
+        std::string_view name;
+        iter_type do_get(iter_type first, iter_type last, std::ios_base& stream, std::ios_base::iostate& error,
+                         std::tm* date, char field, char modifier) const override {
+            if (field == 'p') return get(first, last, stream, error, date, name.begin(), name.end());
+            return time_get::do_get(first, last, stream, error, date, field, modifier);
+        }
+    };
+    struct WriteDayHalf : std::time_put<char> {
+        explicit WriteDayHalf(std::string_view name) : name(name) {}
+        std::string_view name;
+        iter_type do_put(iter_type out, std::ios_base& stream, char fill, const std::tm* date,
+                         char field, char modifier) const override {
+            if (field == 'p') return put(out, stream, fill, date, name.begin(), name.end());
+            return time_put::do_put(out, stream, fill, date, field, modifier);
+        }
+    };
+    struct RestoreLocale {
+        std::locale previous;
+        ~RestoreLocale() { std::locale::global(previous); }
+    };
+
+    const auto monday = utils::parseTimestamp("2024-01-08 13:05", "%Y-%m-%d %H:%M");
+    ASSERT_TRUE(monday.has_value());
+    const auto wrong = std::unexpected(utils::make_error_code(utils::UtilsError::invalidTimeFormat));
+    for (const std::string name : {"", "0PM"}) {
+        const std::locale input(std::locale::classic(), new ReadDayHalf(name));
+        const RestoreLocale restore{std::locale::global(std::locale(input, new WriteDayHalf(name)))};
+        EXPECT_EQ(utils::parseTimestamp("2024-10-14 13:05 " + name + "04", "%Y-%m-%d %H:%M %p%W"), wrong) << name;
+        EXPECT_EQ(utils::parseTimestamp("2024-01-08 13:05 " + name + " W2", "%Y-%m-%d %H:%M %p W%W"), monday) << name;
+    }
 }
 
 TEST(TimestampRangeTest, FormatWithoutDayMeansFirstOfMonth) {

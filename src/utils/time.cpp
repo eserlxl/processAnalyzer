@@ -113,13 +113,19 @@ Result<::std::string> formatTimestamp(long long unixTimestamp) {
 
 // Reads the text again with the week number, AM or PM of the date in place of %U, %W and %p.
 static bool hasWeekAndDayHalf(const ::std::string& text, ::std::string format, const ::std::tm& date, bool padded) {
-    for (auto pos = format.find('%'); pos != ::std::string::npos; pos = format.find('%', pos + 2)) {
+    for (auto pos = format.find('%'); pos != ::std::string::npos; pos = format.find('%', pos)) {
         const auto field = format.substr(pos, 2);
-        if (field != "%U" && field != "%W" && field != "%p") continue;
+        if (field != "%U" && field != "%W" && field != "%p") {
+            pos += 2;
+            continue;
+        }
         ::std::ostringstream expected;
         expected << ::std::put_time(&date, field.c_str());
-        // In a format, a blank also matches no text, so a number without its zero keeps the length.
-        format.replace(pos, 2, !padded && expected.view().front() == '0' ? " " + expected.str().substr(1) : expected.str());
+        auto replacement = expected.str();
+        // In a format, a blank also matches no text.
+        if (!padded && field != "%p" && replacement.starts_with('0')) replacement[0] = ' ';
+        format.replace(pos, 2, replacement);
+        pos += replacement.size();
     }
     ::std::istringstream stream(text);
     ::std::tm ignored{};
