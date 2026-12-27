@@ -84,13 +84,14 @@ TEST(OutputTest, JsonEmitsNumericColumnsUnquoted) {
 TEST(OutputTest, CsvQuotesCommasAndDoublesEmbeddedQuotes) {
     ProcessInfo info = makeProcess();
     info.name = "a\"b";
-    info.cmdline = "a,b";
+    info.username = "a,b";
+    info.cmdline = R"(tool "a,b")";
 
     testing::internal::CaptureStdout();
-    printProcessCsv({info}, {"name", "cmdline"});
+    printProcessCsv({info}, {"name", "user", "cmdline"});
     const std::string out = testing::internal::GetCapturedStdout();
 
-    EXPECT_EQ(out, "name,cmdline\n\"a\"\"b\",\"a,b\"\n");
+    EXPECT_EQ(out, "name,user,cmdline\n" R"("a""b","a,b","tool ""a,b""")" "\n");
 }
 
 TEST(OutputTest, TablePrintsUppercasedHeader) {
@@ -475,12 +476,7 @@ TEST(OutputTest, ForestPrintsCycleNodesAndMultipleRoots) {
     printProcessForest(procs, /*noTruncateCmdline=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
 
-    // Every pid appears exactly once.
-    for (const char* pid : {"10 rootA", "20 rootB", "30 cycleA", "31 cycleB"}) {
-        EXPECT_NE(out.find(pid), std::string::npos);
-    }
-    // Both standalone roots print at column zero.
-    EXPECT_NE(out.find("\n20 rootB"), std::string::npos);
+    EXPECT_EQ(out, "10 rootA\n20 rootB\n30 cycleA\n  31 cycleB\n");
 }
 
 // With --no-truncate-cmdline the forest appends each process's full command
@@ -598,6 +594,15 @@ TEST(OutputFieldTest, EmitsStringFieldWithoutQuotesOrBraces) {
     EXPECT_EQ(out.find('"'), std::string::npos);
     EXPECT_EQ(out.find('{'), std::string::npos);
     EXPECT_EQ(out.find(','), std::string::npos);
+}
+
+TEST(OutputFieldTest, KeepsRowsForEmptyCommandLines) {
+    auto tool = makeNode(2, 1, "tool");
+    tool.cmdline = "tool --test";
+
+    testing::internal::CaptureStdout();
+    printProcessField({makeNode(1, 0, "first"), tool, makeNode(3, 1, "last")}, "cmdline");
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "\ntool --test\n\n");
 }
 
 // An empty process set emits nothing (not even a "no processes" notice), so an

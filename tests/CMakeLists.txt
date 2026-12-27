@@ -28,12 +28,12 @@ function(add_program_test name arguments status output)
     add_test(NAME Program.${name}
         COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"
             "-Darguments=${arguments}" -Dexpected_status=${status} "-Dexpected_output=${output}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+            "-Dexpected_error=${ARGN}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
     set_tests_properties(Program.${name} PROPERTIES TIMEOUT 120)
 endfunction()
 add_program_test(HelpSucceeds --help 0 "^Usage: processAnalyzer")
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
-add_program_test(UnknownCommandFails unknown-command 1 "^$")
+add_program_test(UnknownCommandFails unknown-command 1 "^$" "Error: Unknown command 'unknown-command'.\n")
 add_program_test(FailedCommandFails "pid;2147483647" 1 "^$")
 
 # Another project exports both libraries but uses only the core.

@@ -678,6 +678,17 @@ TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
     EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  0, 1, 2, 5\n")) << out.str();
 }
 
+TEST_F(CliCommandsTest, ShowPrintsAffinityAfterEnvironmentError) {
+    mockProc.createStatus(workerPid, {{"Cpus_allowed_list", "1,3"}});
+    const auto parsed = parseCommand(
+        {"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--env", "--affinity"});
+    ASSERT_TRUE(parsed);
+
+    EXPECT_EQ(runCommand(*parsed, analyzer), 1);
+    EXPECT_EQ(err.str(), "Error reading environment: File or directory not found\n");
+    EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  1, 3\n")) << out.str();
+}
+
 TEST_F(CliCommandsTest, ShowPrintsDetailsAndChildren) {
     args.command = "show";
     args.pid = parentPid;
@@ -739,7 +750,7 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
     args.showNetworkConnections = true;
 
     EXPECT_EQ(runCommand(args, analyzer), 1);
-    EXPECT_NE(err.str().find("Error reading open files:"), std::string::npos);
+    EXPECT_TRUE(err.str().starts_with("Error reading open files: Analyzer: Permission denied\n"));
     EXPECT_NE(err.str().find("Error reading network connections:"), std::string::npos);
     EXPECT_EQ(out.str().find("No open files found."), std::string::npos);
     EXPECT_EQ(out.str().find("No network connections found."), std::string::npos);
@@ -1016,15 +1027,24 @@ TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
 
 TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
     constexpr int oddNamePid = 300;
-    mockProc.buildProcess(oddNamePid).withName("odd\xFF").withStatusField("VmRSS", "400 kB").create();
+    mockProc.createSystemStat(MockProc::SystemStatData{});
+    mockProc.buildProcess(oddNamePid).withName("odd\"\xFF").withStatusField("VmRSS", "400 kB").create();
     args.command = "top";
     args.outputFormat = "json";
-    args.topByMem = true;
-    args.topCount = 1;
+    args.pid = oddNamePid;
 
-    expectSuccess();
-
-    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"resident_kb\": 400, \"name\": \"odd\uFFFD\"}]\n");
+    for (const auto& [byMem, byIo, metric] : {
+             std::tuple{true, false, R"("resident_kb": 400)"},
+             std::tuple{false, false, R"("cpu_percent": 0)"},
+             std::tuple{false, true, R"("read_bytes_per_sec": null, "write_bytes_per_sec": null)"},
+         }) {
+        SCOPED_TRACE(metric);
+        args.topByMem = byMem;
+        args.topByIo = byIo;
+        out.str("");
+        expectSuccess();
+        EXPECT_EQ(out.str(), std::string{"[{\"pid\": 300, "} + metric + ", \"name\": \"odd\\\"\uFFFD\"}]\n");
+    }
 }
 
 TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {

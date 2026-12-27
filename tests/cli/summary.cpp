@@ -77,6 +77,22 @@ TEST(SummaryTest, PrintsCompleteJsonForTwoStates) {
                    "\"total_threads\": 3, \"total_resident_kb\": 150, \"total_virtual_kb\": 1500}\n");
 }
 
+TEST(SummaryTest, MemoryTotalsExceedSigned32Bits) {
+    constexpr long long rss = 1'100'000'000;
+    constexpr long long vm = 1'200'000'000;
+    const auto summary = summarizeProcesses({makeProc("S", 1, rss, vm), makeProc("R", 1, rss, vm)});
+
+    EXPECT_EQ(summary.totalResidentMemoryKB, 2 * rss);
+    EXPECT_EQ(summary.totalVirtualMemoryKB, 2 * vm);
+
+    testing::internal::CaptureStdout();
+    printProcessSummary(summary, /*asJson=*/true);
+    printProcessSummary(summary, /*asJson=*/false);
+    const auto out = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(out.contains("\"total_resident_kb\": 2200000000, \"total_virtual_kb\": 2400000000}\n")) << out;
+    EXPECT_TRUE(out.ends_with("Total RSS:        2200000000 KB (2148437 MiB)\nTotal VM:         2400000000 KB (2343750 MiB)\n")) << out;
+}
+
 TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {
     const auto summary = summarizeProcesses({makeProc("\xFF", 1, 0, 0)});
     testing::internal::CaptureStdout();
