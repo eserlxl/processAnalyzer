@@ -407,6 +407,11 @@ Use these names with `--columns` or `--field`.
 | `io-write` | Total bytes written |
 | `priority` | Kernel priority (lower values mean higher priority) |
 
+`uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
+process. `ps` shows the effective user, which differs for a running set-user-ID
+program such as `su`. One KB is 1024 bytes. One clock tick is 1/100 second on
+common systems, and `getconf CLK_TCK` prints the ticks per second.
+
 ### Inspection Options
 
 Use these options with the default detailed report from `show` or `pid`, which
