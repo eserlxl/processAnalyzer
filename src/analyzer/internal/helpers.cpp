@@ -75,9 +75,9 @@ std::string ProcessRecordContext::userName(uid_t uid) {
         if (error == ERANGE) buffer.resize(buffer.size() * 2);
     } while (error == ERANGE || error == EINTR);
     // After a failed lookup, the next process of the same user may still get the name.
-    // A few failures are enough, or a dead account service would delay every process.
+    // A few failures per user are enough, or a dead account service would delay every process.
     constexpr int maxFailedLookups = 3;
-    if (error != 0 && ++failedLookups < maxFailedLookups) return std::to_string(uid);
+    if (error != 0 && ++failedLookups[uid] < maxFailedLookups) return std::to_string(uid);
     // An unknown user ID is remembered too, so one scan asks for it only once.
     return userNames.try_emplace(uid, account != nullptr ? account->pw_name : std::to_string(uid)).first->second;
 }

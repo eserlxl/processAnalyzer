@@ -148,6 +148,7 @@ Internal::ProcessRecordContext ProcessAnalyzer::makeProcessRecordContext() const
         .clockTicksPerSecond = clockTicks.value_or(0),
         .currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count(),
         .userNames = {},
+        .failedLookups = {},
     };
 }
 

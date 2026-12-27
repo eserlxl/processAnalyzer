@@ -36,7 +36,7 @@ namespace {
 constexpr uid_t mockUid = 424242;
 constexpr size_t longUserNameSize = 2048;
 thread_local std::string mockUserName;
-thread_local int mockLookupError = 0; // for the next lookup only
+thread_local std::vector<int> mockLookupErrors; // one for each of the next lookups
 thread_local bool mockServiceDown = false;
 thread_local int mockLookups = 0;
 
@@ -47,7 +47,11 @@ extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, siz
     *result = nullptr;
     ++mockLookups;
     if (mockServiceDown) return EAGAIN;
-    if (mockLookupError != 0) return std::exchange(mockLookupError, 0);
+    if (!mockLookupErrors.empty()) {
+        const int error = mockLookupErrors.front();
+        mockLookupErrors.erase(mockLookupErrors.begin());
+        return error;
+    }
     if (uid != mockUid || mockUserName.empty()) return 0;
     if (buflen <= mockUserName.size()) return ERANGE;
     std::ranges::copy(mockUserName, buffer);
@@ -371,12 +375,13 @@ protected:
 
     void TearDown() override {
         mockUserName.clear();
+        mockLookupErrors.clear();
         MockProcTest::TearDown();
     }
 
-    void createProcessWithMockUid(int processId) {
+    void createProcessWithMockUid(int processId, uid_t uid = mockUid) {
         mockProc->buildProcess(processId).withName("mock-user")
-            .withStatusField("Uid", std::to_string(mockUid) + "\t1\t2\t3")
+            .withStatusField("Uid", std::to_string(uid) + "\t1\t2\t3")
             .create();
     }
 };
@@ -614,16 +619,19 @@ TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {
 
 TEST_F(ProcessRecordTest, FailedUserLookupIsNotRemembered) {
     mockUserName = "alice";
-    mockLookupError = EIO;
-    createProcessWithMockUid(pid);
-    createProcessWithMockUid(otherPid);
+    // Failures for other users do not count, and an interrupted lookup starts over at once.
+    mockLookupErrors = {EIO, EIO, EINTR, EIO, EIO};
+    constexpr int foundPid = 5;
+    createProcessWithMockUid(1, 1);
+    createProcessWithMockUid(2, 2);
+    for (const int id : {3, 4, foundPid}) createProcessWithMockUid(id);
 
     ProcessFilter filter;
     filter.userFilter = "alice";
     const auto records = ProcessAnalyzer(mockRootPath).queryProcesses(filter);
     ASSERT_TRUE(records.has_value());
     ASSERT_EQ(records->size(), 1U);
-    EXPECT_EQ(records->front().pid, std::max(pid, otherPid));
+    EXPECT_EQ(records->front().pid, foundPid);
 }
 
 TEST_F(ProcessRecordTest, ScanLimitsUserLookups) {
@@ -645,7 +653,7 @@ TEST_F(ProcessRecordTest, ScanLimitsUserLookups) {
 TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
     const std::string originalName(longUserNameSize, 'a');
     mockUserName = originalName;
-    mockLookupError = EINTR;
+    mockLookupErrors = {EINTR};
     createProcessWithMockUid(pid);
     createProcessWithMockUid(otherPid);
 

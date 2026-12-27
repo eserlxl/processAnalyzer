@@ -44,7 +44,7 @@ struct ProcessRecordContext {
     long clockTicksPerSecond;
     long long currentTimeUnix;
     std::unordered_map<uid_t, std::string> userNames;
-    int failedLookups = 0;
+    std::unordered_map<uid_t, int> failedLookups;
 
     std::string userName(uid_t uid);
 };
