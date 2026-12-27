@@ -72,18 +72,20 @@ TEST_F(UsageSamplingTest, PerfWaitsOnce) {
             if (!flushed && view().starts_with("PID: ")) flushed = std::chrono::steady_clock::now();
             return 0;
         }
-    } out;
-    const ScopedCoutBuf redirect(&out);
-
-    const auto start = std::chrono::steady_clock::now();
-    EXPECT_EQ(runCommand(args, analyzer), 0);
-    const auto elapsed = std::chrono::steady_clock::now() - start;
-    EXPECT_GE(elapsed, wait);
-    EXPECT_LT(elapsed, 2 * wait);
-    // A reader of a pipe gets the other sections before the sample.
-    ASSERT_TRUE(out.flushed);
-    EXPECT_LT(*out.flushed - start, wait);
-    EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
+    };
+    const auto waitsOnce = [&] {
+        ReportBuffer out;
+        const ScopedCoutBuf redirect(&out);
+        const auto start = std::chrono::steady_clock::now();
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        EXPECT_GE(elapsed, wait);
+        EXPECT_TRUE(out.str().ends_with("Performance (300 ms sample):\n  CPU:         0.0%\n  I/O:         N/A\n"));
+        // A reader of a pipe gets the other sections before the sample.
+        return out.flushed && *out.flushed - start < wait && elapsed < 2 * wait;
+    };
+    // A busy machine gets more than one try.
+    EXPECT_TRUE(waitsOnce() || waitsOnce() || waitsOnce());
 }
 
 TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {

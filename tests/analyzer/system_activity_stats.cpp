@@ -15,9 +15,7 @@
 #include <filesystem>
 #include <latch>
 #include <memory>
-#include <poll.h>
 #include <string>
-#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -130,59 +128,6 @@ protected:
     }
 
     template <typename Fn>
-    auto runWithReplacedFile(
-        const std::filesystem::path& relativePath,
-        const std::string& initialContent,
-        const std::string& updatedContent,
-        Fn&& sampleFn) {
-        mockProc->createFileAt(relativePath, initialContent);
-        const std::filesystem::path targetPath = std::filesystem::path(mockProc->getPath()) / relativePath;
-        std::filesystem::path stagingPath = targetPath;
-        stagingPath += ".next";
-        mockProc->createFileAt(std::filesystem::relative(stagingPath, mockProc->getPath()), updatedContent);
-
-        const int rawInotifyFd = ::inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
-        EXPECT_GE(rawInotifyFd, 0);
-        utils::ScopedFd inotifyFd(rawInotifyFd);
-        const int watchDescriptor = ::inotify_add_watch(inotifyFd.get(), targetPath.c_str(), IN_CLOSE_NOWRITE);
-        EXPECT_GE(watchDescriptor, 0);
-
-        std::latch ready{1};
-        std::atomic<bool> stop{false};
-        std::atomic<bool> replaced{false};
-
-        std::thread replacer([&] {
-            ready.count_down();
-            struct pollfd pfd{.fd = inotifyFd.get(), .events = POLLIN, .revents = 0};
-            constexpr int pollTimeoutMs = 20;
-            constexpr size_t inotifyBufSize = 256;
-            while (!stop.load(std::memory_order_acquire)) {
-                const int rc = ::poll(&pfd, 1, pollTimeoutMs);
-                const bool hasPollIn =
-                    (static_cast<unsigned>(pfd.revents) & static_cast<unsigned>(POLLIN)) != 0U;
-                if (rc > 0 && hasPollIn) {
-                    alignas(struct inotify_event) std::array<char, inotifyBufSize> buf{};
-                    while (::read(inotifyFd.get(), buf.data(), buf.size()) > 0) {
-                    }
-                    std::error_code ec;
-                    std::filesystem::rename(stagingPath, targetPath, ec);
-                    if (!ec) {
-                        replaced.store(true, std::memory_order_release);
-                    }
-                    return;
-                }
-            }
-        });
-
-        ready.wait();
-        auto result = sampleFn();
-        stop.store(true, std::memory_order_release);
-        replacer.join();
-        EXPECT_TRUE(replaced.load(std::memory_order_acquire));
-        return result;
-    }
-
-    template <typename Fn>
     auto runWithDelayedFifo(
         const std::filesystem::path& relativePath,
         const std::string& firstContent,
@@ -255,6 +200,14 @@ protected:
         std::filesystem::remove(fifoPath);
         EXPECT_TRUE(finished.load(std::memory_order_acquire));
         return result;
+    }
+
+    // The first read gets another text than the second.
+    auto runWithReplacedFile(const std::filesystem::path& relativePath, const std::string& firstContent,
+                             const std::string& secondContent, const auto& sampleFn) {
+        double totalCallSeconds = 0.0;
+        return runWithDelayedFifo(relativePath, firstContent, secondContent, std::chrono::milliseconds::zero(),
+                                  sampleFn, totalCallSeconds);
     }
 };
 
