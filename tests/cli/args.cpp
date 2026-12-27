@@ -1205,10 +1205,13 @@ TEST(CompileFilterRegexTest, AnchorsInLookaheadsSeeTheWholeText) {
              "(?=^worker)worker", "(?!^)worker", R"(k(?=\B))", R"(k(?=\b))",
              "[^f]+(?=^worker)", "work(?=er$)", "work(?!er)", "(?!f)work", "(?=.*er)work",
              "(?!worker)work", "(?=world)work", "d (?!.*er)", R"(\(?=er)", R"((?=\)|w)worker)",
+             "absent|d(?=.*er)", "(?=.*absent)f|work", R"(absent|k(?=\b)|gone)", "(?=^worker)w||gone",
+             "(?:k(?=.*er)|gone)x", R"((?:k(?=\b)|gone))", R"(k(?=(?:\b)))",
          }) {
         SCOPED_TRACE(pattern);
         const auto regex = compileFilterRegex(pattern);
         ASSERT_TRUE(regex.has_value());
+        EXPECT_NE(static_cast<unsigned>(regex->flags() & std::regex_constants::__polynomial), 0U);
         EXPECT_EQ(std::regex_search(text, *regex), std::regex_search(text, std::regex(pattern)));
     }
 }

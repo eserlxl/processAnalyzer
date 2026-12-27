@@ -366,6 +366,44 @@ namespace {
 
         return true;
     }
+
+    // Rewrites a valid pattern for a search that only asks whether there is a match. The prefix checks all start
+    // positions of an alternative in one pass. It is left out for an alternative with a lookahead that
+    // - has a repetition and no other one before it: it would run at every position up to the end of the match,
+    // - has an anchor: libstdc++ can take the start of the lookahead for the start of the text.
+    std::string searchPattern(const std::string& pattern) {
+        // An escape, a character class, the start of a lookahead or one other character.
+        const std::regex tokens(R"(\\c?[\s\S]|\[(?:\\c?[\s\S]|\[([.:=])[\s\S]*?\1\]|[^\]\\])*\]|\(\?[=!]|[\s\S])");
+        const std::string marked = pattern + '|'; // Ends the last alternative. A valid pattern cannot swallow it.
+        std::string result; // the alternatives without the prefix
+        std::string onePass;
+        std::string alternative;
+        std::string open; // '(' for each open group, '?' for each open lookahead
+        bool omitPrefix = false;
+        bool repeated = false;
+        for (std::sregex_token_iterator it(marked.begin(), marked.end(), tokens), end; it != end; ++it) {
+            const std::string token = *it;
+            if (token == "|" && open.empty()) {
+                (omitPrefix ? result : onePass) += '|' + alternative;
+                alternative.clear();
+                omitPrefix = repeated = false;
+                continue;
+            }
+            const bool repetition = token == "*" || token == "+" || token == "{";
+            if (token.starts_with('(')) {
+                open += token == "(" ? '(' : '?';
+            } else if (token == ")") {
+                open.pop_back();
+            } else if (!open.contains('?')) {
+                repeated |= repetition;
+            } else {
+                omitPrefix |= token == "^" || token == R"(\b)" || token == R"(\B)" || (repetition && !repeated);
+            }
+            alternative += token;
+        }
+        if (!onePass.empty()) result += R"(|^[\s\S]*?(?:)" + onePass.substr(1) + ')';
+        return result.substr(1);
+    }
 }
 
 std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
@@ -373,34 +411,11 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
     try {
         // First the pattern by itself, so that the group cannot complete a broken one like "a)(b".
         regex = std::regex(pattern);
-        // The prefix checks all start positions in one pass up to the first match, but can make
-        // libstdc++ treat the start of a lookahead as the start of the text for ^, \b and \B.
-        // Lookaheads before the first repetition would also run at every position up to the end of the match,
-        // so all of them have to be short: without a group or a repetition.
-        bool omitPrefix = false;
-        for (std::string_view rest = pattern; !omitPrefix; rest.remove_prefix(1)) {
-            rest.remove_prefix(std::min(rest.find_first_of("(*+{"), rest.size()));
-            if (!rest.starts_with('(')) break;
-            if (!rest.starts_with("(?=") && !rest.starts_with("(?!")) continue;
-            rest.remove_prefix(std::min(rest.find_first_of("(*+{)", 1), rest.size() - 1));
-            omitPrefix = rest.front() != ')';
-        }
-        if (!omitPrefix && (pattern.contains("(?=") || pattern.contains("(?!"))) {
-            auto caret = pattern.find('^');
-            while (caret != std::string::npos && caret != 0 && pattern[caret - 1] == '[') {
-                caret = pattern.find('^', caret + 1);
-            }
-            omitPrefix = caret != std::string::npos || pattern.contains(R"(\b)") || pattern.contains(R"(\B)");
-        }
-        regex = std::regex(omitPrefix ? pattern : R"(^[\s\S]*?(?:)" + pattern + ')',
-                           std::regex::ECMAScript | std::regex_constants::__polynomial);
-    } catch (const std::regex_error& error) {
-        // Only that matcher refuses back-references; they keep the plain pattern.
-        if (error.code() != std::regex_constants::error_complexity) {
-            regex.reset();
-        }
+        return std::regex(searchPattern(pattern), std::regex::ECMAScript | std::regex_constants::__polynomial);
+    } catch (const std::regex_error&) {
+        // Empty for a broken pattern. Only the second matcher refuses back-references; they keep the plain pattern.
+        return regex;
     }
-    return regex;
 }
 
 void printUsage() {

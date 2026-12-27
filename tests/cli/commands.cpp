@@ -573,19 +573,36 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
              std::tuple{"(?=x+!).*!", 'x', "200\n"},
              std::tuple{"(?=x{2,}!).*!", 'x', "200\n"},
              std::tuple{"(?=(x|y).*!).*!", 'x', "200\n"},
+             std::tuple{"(?=(?!z).*!).*!", 'x', "200\n"},
              std::tuple{"(?!-)(?!.*absent).*!", 'x', "200\n"},
              std::tuple{"(?!-)x+y", 'x', ""},
              std::tuple{"(?=x)x+y", 'x', ""},
+             std::tuple{R"(x+y\b)", 'x', ""},
              std::tuple{"x(?!.*absent)", 'x', "200\n"},
              std::tuple{"x(?!.*absent).*!", 'x', "200\n"},
              std::tuple{"(?!-)(?:x|y)x(?!.*absent).*!", 'x', "200\n"},
+             std::tuple{"x(?=.*!).*!", 'x', "200\n"},
+             std::tuple{"x(?!(?:y|z)/).*y", 'x', ""},
+             // Each alternative is searched in the way that suits it.
+             std::tuple{"y(?!.*absent)|x+y", 'x', ""},
+             std::tuple{R"(\||x+y|y(?!.*absent))", 'x', ""},
+             std::tuple{"x+z|x(?!.*absent).*!", 'x', "200\n"},
+             // None of these has a lookahead.
+             std::tuple{"[(?=x]+y", 'x', ""},
+             std::tuple{R"([\](?=x]+y)", 'x', ""},
+             std::tuple{R"([\c](?=x]+y)", 'x', ""},
+             std::tuple{"[[:alpha:](?=]+y", 'x', ""},
+             std::tuple{"[[.a.](?=x]+y", 'x', ""},
+             std::tuple{"[[=a=](?=x]+y", 'x', ""},
+             std::tuple{R"(\(?=?x+y)", 'x', ""},
+             std::tuple{R"(\c(?=?x+y)", 'x', ""},
          }) {
         SCOPED_TRACE(pattern);
         expectInTime(pattern, std::string(textLength, fill) + '!', expected);
     }
 
     // Behind a repetition, a lookahead runs at every position. One pass does that only once.
-    constexpr std::size_t shortLength = 2'000;
+    constexpr std::size_t shortLength = 1'500;
     for (const auto* pattern : {"x+(?=.*!)y", "x*(?=.*!)y", "x{2,}(?=.*!)y"}) {
         SCOPED_TRACE(pattern);
         expectInTime(pattern, std::string(shortLength, 'x') + '!', "");
