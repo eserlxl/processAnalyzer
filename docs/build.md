@@ -104,11 +104,11 @@ target_link_libraries(my_app PRIVATE processAnalyzerLib)
 ```
 
 With `add_subdirectory`, the parent project gets only the library targets and no install rules. Add `EXCLUDE_FROM_ALL` to the call to build only the libraries that you link.
-If the parent project installs an export of the library, it installs the headers as well:
+If the parent project installs an export of the library, it installs the headers as well. A folder of their own keeps them apart from other headers with the same names:
 
 ```cmake
-install(TARGETS processAnalyzerLib EXPORT my_app INCLUDES DESTINATION include)
-install(DIRECTORY path/to/processAnalyzer/include/ DESTINATION include)
+install(TARGETS processAnalyzerLib EXPORT my_app INCLUDES DESTINATION include/processAnalyzer)
+install(DIRECTORY path/to/processAnalyzer/include/ DESTINATION include/processAnalyzer)
 install(EXPORT my_app DESTINATION lib/cmake/my_app)
 ```
 

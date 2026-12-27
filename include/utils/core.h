@@ -4,7 +4,7 @@
 #ifndef INCLUDE_UTILS_CORE_H
 #define INCLUDE_UTILS_CORE_H
 
-// This header aggregates all utility headers for backward compatibility.
+// This header aggregates all utility headers except utils/scoped_fd.h for backward compatibility.
 // New code should prefer including specific headers.
 
 #include "utils/types.h"

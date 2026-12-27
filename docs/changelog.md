@@ -18,12 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `executeCommand()` returns the output with exit code -1 when another part of the program has already collected the exit status. It returned an error before.
 - `top` reports an error and exits with status 1 when it runs out of file descriptors after the sample. It left out processes before.
 - Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For a command line of 11,000 characters, `\w+\.jar(?!.*-src).*Worker` can take a quarter of a second and `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` 0.4 seconds.
+- An installed export of the libraries no longer names the source folder. Name the installed headers with `INCLUDES DESTINATION`, as the build guide shows.
+- With CMake older than 3.24, compiler warnings no longer stop the build.
 - `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
 
 ### Fixed
 
 - `list --network` and `show --network` find the sockets of a process that has a file with a path longer than 4,095 bytes open.
-- A long lookahead in one alternative of a pattern no longer slows down the search for the others.
+- A long lookahead in one alternative of a pattern no longer slows down the search for the others. Alternatives inside parentheses still share one search.
 - `parseTimestamp()` checks a week number behind `%p` in languages without names for AM and PM.
 - A query for one PID no longer reads the beginning of the list of all processes.
 - Projects that embed the libraries can install an export of them and can have a header `utils/types.h` of their own.
