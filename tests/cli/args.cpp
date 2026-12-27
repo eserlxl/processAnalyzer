@@ -1228,10 +1228,14 @@ TEST(CompileFilterRegexTest, StopsBehindAMatchNearTheStart) {
         last = std::max(last, &character - text.data());
         return character;
     });
-    const auto regex = compileFilterRegex(R"(java(?=\s+-cp)|^python)");
-    ASSERT_TRUE(regex.has_value());
-    EXPECT_TRUE(std::regex_search(characters.begin(), characters.end(), *regex));
-    EXPECT_LT(last, std::ssize(start));
+    for (const std::string pattern : {R"(java(?=\s+-cp)\s|^python)", R"(java(?=\s+-cp)|python)"}) {
+        SCOPED_TRACE(pattern);
+        last = 0;
+        const auto regex = compileFilterRegex(pattern);
+        ASSERT_TRUE(regex.has_value());
+        EXPECT_TRUE(std::regex_search(characters.begin(), characters.end(), *regex));
+        EXPECT_LT(last, std::ssize(start));
+    }
 }
 
 TEST_F(ArgsTestFixture, ParseExecPathSubstring) {

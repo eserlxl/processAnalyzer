@@ -370,7 +370,8 @@ namespace {
     // Rewrites a valid pattern for a search that only asks whether there is a match. The prefix checks all start
     // positions of an alternative in one pass. It is left out for an alternative that can only match at the start
     // of the text, and for one with a lookahead that
-    // - has a repetition and no other one before it: it would run at every position up to the end of the match,
+    // - has a repetition, no other one before it and more to match behind it: it would run at every position up to
+    //   the end of the match,
     // - has an anchor: libstdc++ can take the start of the lookahead for the start of the text.
     std::string searchPattern(const std::string& pattern) {
         // An escape, a character class, the start of a lookahead or one other character.
@@ -382,12 +383,13 @@ namespace {
         std::string open; // '(' for each open group, '?' for each open lookahead
         bool omitPrefix = false;
         bool repeated = false;
+        bool longLookahead = false;
         for (std::sregex_token_iterator it(marked.begin(), marked.end(), tokens), end; it != end; ++it) {
             const std::string token = *it;
             if (token == "|" && open.empty()) {
                 (omitPrefix || alternative.starts_with('^') ? result : onePass) += '|' + alternative;
                 alternative.clear();
-                omitPrefix = repeated = false;
+                omitPrefix = repeated = longLookahead = false;
                 continue;
             }
             const bool repetition = token == "*" || token == "+" || token == "{";
@@ -397,8 +399,10 @@ namespace {
                 open.pop_back();
             } else if (!open.contains('?')) {
                 repeated |= repetition;
+                omitPrefix |= longLookahead;
             } else {
-                omitPrefix |= token == "^" || token == R"(\b)" || token == R"(\B)" || (repetition && !repeated);
+                omitPrefix |= token == "^" || token == R"(\b)" || token == R"(\B)";
+                longLookahead |= repetition && !repeated;
             }
             alternative += token;
         }
