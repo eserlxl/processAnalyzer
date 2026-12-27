@@ -98,7 +98,7 @@ The three control calls can change real processes even with a mock proc tree and
 Disk and network interface statistics use decimal counters regardless of the global locale. A malformed data row in `/proc/diskstats` or `/proc/net/dev` makes the corresponding call return `analyzerParsingError` for the whole table.
 
 ### System Performance Metrics
-Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out.
+Each function reads its counters, sleeps for `duration` and reads them again. Rates are per second of the time that really passed between the two reads. A counter that fell counts as 0, and a CPU, interface or device that is missing from one of the two reads is left out. CPUs are matched by number, interfaces and devices by name.
 
 -   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used.
 -   `utils::Result<PerCpuUsage> getPerCpuUsage(std::chrono::milliseconds duration) const` reports one `SingleCpuUsage{cpuId, cpuPercentage}` per logical CPU in `cpuUsages`. Each percentage ranges from 0 to 100.

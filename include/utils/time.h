@@ -33,7 +33,7 @@ namespace utils {
     /// to produce a human-readable date and time representation. It is thread-safe.
     ///
     /// @param tp The time_point to format.
-    /// @param formatStr The format string (e.g., "%Y-%m-%d %H:%M:%S"), interpreted by `strftime`.
+    /// @param formatStr The format string for `std::put_time` (e.g., "%Y-%m-%d %H:%M:%S").
     /// @return The formatted string, or an error if the format is empty, produces no text, or formatting fails.
     Result<std::string> formatTimestamp(std::chrono::system_clock::time_point tp, const std::string& formatStr);
     /// @brief Formats a Unix timestamp as UTC text in "%Y-%m-%d %H:%M:%S" format.
