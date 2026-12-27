@@ -580,6 +580,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool asJson = (args.outputFormat == "json");
     const bool topFiltering = hasStaticProcessFilter(args);
     const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
+    bool noteShown = false;
 
     const auto runTopOnce = [&](bool firstFrame) {
         const StreamFormatGuard formatGuard(std::cout);
@@ -716,7 +717,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (asJson) out << "]\n";
         if (watchMode) beginWatchFrame(firstFrame);
         std::cout << out.view();
-        if (args.topByIo && firstFrame && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
+        // On a terminal, the next frame clears the note as well.
+        if (args.topByIo && (!noteShown || ::isatty(STDOUT_FILENO) != 0)
+            && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
+            noteShown = true;
             std::cerr << "Note: some processes come last because their disk I/O cannot be read. "
                          "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
         }

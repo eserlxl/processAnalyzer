@@ -559,6 +559,41 @@ TEST_F(WatchFrameTest, ClearsTheTerminalBeforeEveryFrame) {
     EXPECT_TRUE(frames.str().ends_with("\n\033[2J\033[H" + start)) << frames.str();
 }
 
+TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
+    // Only the first frame can read the counters of the worker, and the third one ends the command.
+    class FrameBuffer : public StopOnSecondMarkerBuf {
+    public:
+        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("N/A  worker\n"), counters(std::move(path)) {}
+
+        int sync() override {
+            fs::remove(counters);
+            return 0;
+        }
+
+    private:
+        fs::path counters;
+    };
+    constexpr const char* counters = "read_bytes: 0\nwrite_bytes: 0\n";
+    mockProc.createProcFile(parentPid, "io", counters);
+    args.command = "top";
+    args.topByIo = true;
+    const auto runInFile = [&] {
+        const StdoutFdCapture captureFd;
+        return runCommand(args, analyzer);
+    };
+    for (const auto& [onTerminal, notes] : {std::pair{true, 2}, {false, 1}}) {
+        mockProc.createProcFile(workerPid, "io", counters);
+        err.str("");
+        {
+            FrameBuffer frames(analyzer.getProcPath() / std::to_string(workerPid) / "io");
+            const ScopedCoutBuf redirect(&frames);
+            EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), 1);
+        }
+        EXPECT_TRUE(err.str().starts_with("Note: ")) << err.str();
+        EXPECT_EQ(std::ranges::count(err.str(), '\n'), notes + 1) << err.str(); // The last line names the full output.
+    }
+}
+
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     args.command = "top";
     EXPECT_EQ(runOnTerminal(), 1);
@@ -741,6 +776,14 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
     EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}, "
                          "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, \"name\": \"parent\"}]\n");
+
+    // The note matters most when the limit hides these processes.
+    out.str("");
+    err.str("");
+    args.topCount = 1;
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_TRUE(err.str().starts_with(note)) << err.str();
+    EXPECT_EQ(std::ranges::count(out.str(), '{'), 1) << out.str();
 
     err.str("");
     mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");

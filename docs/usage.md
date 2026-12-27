@@ -164,7 +164,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a child process ends, its bytes move to its parent, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a child process ends, its bytes move to its parent, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table.
 - `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause of whole seconds after each frame, 2 by default. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
