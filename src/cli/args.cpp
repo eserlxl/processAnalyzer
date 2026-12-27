@@ -534,11 +534,11 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
         constexpr std::string_view memoryArgument = "an argument (KB)";
         const auto readLimit = [&]<typename T>(std::optional<T>& limit, std::string_view requirement = "an argument",
-                                               bool requirePositive = false) {
+                                               T minValue = 0) {
             const auto value = readValue(arg, requirement);
             if (!value) return false;
             limit = parseIntWithinRange<T>(*value);
-            if (!limit || (requirePositive && *limit <= 0)) {
+            if (!limit || *limit < minValue) {
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'.\n";
                 return false;
             }
@@ -640,7 +640,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             const auto value = readValue("--ppid");
             if (!value) return std::nullopt;
             args.ppidFilter = parseIntWithinRange(*value);
-            if (!args.ppidFilter) {
+            if (!args.ppidFilter || *args.ppidFilter < 0) {
                 std::cerr << "Error: Invalid PPID '" << *value << "'.\n";
                 return std::nullopt;
             }
@@ -681,7 +681,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }
         } else if (arg == "--count") {
-            if (!readLimit(args.topCount, "a positive integer argument", true)) return std::nullopt;
+            if (!readLimit(args.topCount, "a positive integer argument", 1)) return std::nullopt;
         } else if (arg == "--io") {
             args.topByIo = true;
         } else if (arg == "--mem") {
@@ -762,10 +762,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (!readLimit(args.minVmKb, memoryArgument)) return std::nullopt;
         } else if (arg == "--max-vm") {
             if (!readLimit(args.maxVmKb, memoryArgument)) return std::nullopt;
-        } else if (arg == "--min-priority") {
-            if (!readLimit(args.minPriority)) return std::nullopt;
-        } else if (arg == "--max-priority") {
-            if (!readLimit(args.maxPriority)) return std::nullopt;
+        } else if (arg == "--min-priority" || arg == "--max-priority") {
+            auto& priority = arg == "--min-priority" ? args.minPriority : args.maxPriority;
+            if (!readLimit(priority, "an argument", std::numeric_limits<int>::min())) return std::nullopt;
         } else if (word.starts_with('-')) {
             std::cerr << "Error: Unknown option '" << word << "'.\n";
             return std::nullopt;

@@ -1651,6 +1651,23 @@ TEST_F(OptionValueTest, PreservesTracingStopAndValidatesOtherStates) {
     expectRejection({"list", "--state", "A"}, {"Invalid state", "'A'"});
 }
 
+TEST_F(OptionValueTest, RejectsNegativePpidMemoryAndThreadLimits) {
+    for (const std::string option : {
+             "--ppid", "--min-rss", "--max-rss", "--min-vm", "--max-vm", "--min-threads", "--max-threads",
+         }) {
+        const auto message = option == "--ppid" ? "Invalid PPID" : "Invalid value for " + option;
+        expectRejection({"list", option, "-1"}, {message + " '-1'"});
+        EXPECT_TRUE(parse({"list", option, "0"})) << option;
+    }
+}
+
+TEST_F(OptionValueTest, AcceptsNegativePriorityFilters) {
+    const auto parsed = parse({"list", "--min-priority", "-2", "--max-priority", "-1"});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->minPriority, -2);
+    EXPECT_EQ(parsed->maxPriority, -1);
+}
+
 TEST_F(OptionValueTest, AcceptsUnsignedUidThroughKernelMaximum) {
     for (const auto& [input, expected] : std::to_array<std::pair<const char*, uint32_t>>({
              {"0", 0U}, {"3000000000", 3000000000U}, {" +4294967294 ", 4294967294U},
