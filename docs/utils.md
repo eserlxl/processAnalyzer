@@ -157,6 +157,8 @@ Include `utils/filesystem_attributes.h` for status and permissions.
 - `Result<bool> isWritable(const std::filesystem::path& path)`: Checks if the calling user may write to the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
 - `Result<bool> isExecutable(const std::filesystem::path& path)`: Checks if the calling user may run the file or enter the folder. Returns an error when the path cannot be checked, for example because it does not exist.
 
+Below a folder that the calling user may not enter, these three return `false`, also for a missing file.
+
 ### Permissions
 
 - `Result<std::filesystem::perms> getPermissions(const std::filesystem::path& path)`: Gets the permissions of a file or directory.

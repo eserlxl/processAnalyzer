@@ -16,6 +16,7 @@ processAnalyzer/
 └── tests/               # GoogleTest unit and integration tests.
     ├── analyzer/        # Tests for process inspection, streaming, filtering, control, network, and system stats.
     ├── cli/             # Tests for CLI argument parsing, command dispatch, summaries, and output formats.
+    ├── consumer/        # A small CMake project that embeds the two libraries, configured by a test.
     └── utils/           # Tests for utility modules and the MockProc testing framework.
 ```
 
