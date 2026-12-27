@@ -549,7 +549,9 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
              std::tuple{R"(\S+(?=\.war ))", 'x', ""},
              std::tuple{R"([^/]+(?=\.war ))", 'x', ""},
              std::tuple{"(?=.*!)(?=.*x)", 'x', "200\n"},
-             std::tuple{"(?!.*absent)x", 'x', "200\n"},
+             std::tuple{"(?=.*x).*!", 'x', "200\n"},
+             std::tuple{"(?!.*absent).*!", 'x', "200\n"},
+             std::tuple{"x(?!.*absent)", 'x', "200\n"},
          }) {
         SCOPED_TRACE(pattern);
         mockProc.createCmdline(workerPid, {std::string(textLength, fill) + '!'});
