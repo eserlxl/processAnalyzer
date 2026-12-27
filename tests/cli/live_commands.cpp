@@ -237,9 +237,11 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         mockProc->buildProcess(pid).withName("worker").withIoStats({}).create();
     }
     const auto hidden = mockRootPath / std::to_string(limit + 1);
-    ASSERT_GE(::inotify_add_watch(events.get(), (hidden / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
-    const int ioWatch = ::inotify_add_watch(events.get(), (hidden / "io").c_str(), IN_OPEN);
-    ASSERT_GE(ioWatch, 0);
+    const int statWatch = ::inotify_add_watch(events.get(), (hidden / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+    ASSERT_GE(statWatch, 0);
+    for (const auto* details : {"status", "io"}) {
+        ASSERT_GE(::inotify_add_watch(events.get(), (hidden / details).c_str(), IN_OPEN), 0);
+    }
     ProcessAnalyzer analyzer(mockRootPath);
     ParsedArguments args;
     args.command = "top";
@@ -250,18 +252,18 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     EXPECT_EQ(std::ranges::count(out.str(), '\n'), limit + 2);
 
     int statOpens = 0;
-    int ioOpens = 0;
+    int detailOpens = 0;
     while (true) {
         inotify_event event{};
         const auto size = ::read(events.get(), &event, sizeof(event));
         if (size < 0 && errno == EAGAIN) break;
         ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
         if ((event.mask & IN_OPEN) == 0U) continue;
-        if (event.wd == ioWatch) ++ioOpens;
-        else ++statOpens;
+        if (event.wd == statWatch) ++statOpens;
+        else ++detailOpens;
     }
     EXPECT_EQ(statOpens, 2);
-    EXPECT_EQ(ioOpens, 0);
+    EXPECT_EQ(detailOpens, 0);
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {

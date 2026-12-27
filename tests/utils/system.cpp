@@ -267,7 +267,10 @@ TEST_F(ExecuteCommandTest, KeepsOutputWhenHandlerReapsShell) {
             errno = saved;
         };
         ::sigemptyset(&action.sa_mask);
-        if (::sigaction(SIGCHLD, &action, nullptr) != 0) ::_exit(EXIT_FAILURE);
+        // The program that starts the tests can block the signal.
+        if (::sigaction(SIGCHLD, &action, nullptr) != 0 || ::sigprocmask(SIG_SETMASK, &action.sa_mask, nullptr) != 0) {
+            ::_exit(EXIT_FAILURE);
+        }
 
         const auto result = utils::executeCommand("echo out; echo err >&2; exec 3<&0; read line <&3 &");
         ::waitpid(-1, nullptr, 0); // Collect the reader if the handler hasn't already.
