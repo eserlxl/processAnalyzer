@@ -138,12 +138,12 @@ TEST(ProcessControlGuardTest, OpensThePidfdBeforeItChecksTheTarget) {
     ASSERT_EQ(::mkfifo(status.c_str(), S_IRUSR | S_IWUSR), 0);
     EXPECT_EXIT({
         mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
-        const std::jthread kernel([&] {
+        std::thread([&] {
             std::ofstream file(status); // This waits until the check reads the file.
             const rlimit none{};
             ::setrlimit(RLIMIT_NOFILE, &none); // It is too late to open a descriptor now.
             file << std::format("Name:\ttest\nTgid:\t{}\n", child.pid());
-        });
+        }).detach(); // It would wait for ever if nothing read the file.
         ::_exit(ProcessAnalyzer(mockProc.getPath()).sendSignal(child.pid(), 0) ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
