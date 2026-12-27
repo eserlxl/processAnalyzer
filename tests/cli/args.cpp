@@ -1404,16 +1404,16 @@ TEST(HasStaticProcessFilterTest, TrueForEachStaticCriterion) {
     { ParsedArguments a; a.executablePathRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.user = "root"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
     { ParsedArguments a; a.stateFilter = 'R'; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.uidFilter = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.ppidFilter = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minRssKb = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxRssKb = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minVmKb = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxVmKb = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minThreads = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxThreads = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minPriority = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxPriority = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.uidFilter = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.ppidFilter = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.minRssKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.maxRssKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.minVmKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.maxVmKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.minThreads = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.maxThreads = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.minPriority = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
+    { ParsedArguments a; a.maxPriority = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
 }
 
 TEST_F(ArgsTestFixture, ParseSignalCommandWithSignalName) {

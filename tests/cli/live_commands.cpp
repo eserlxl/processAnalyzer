@@ -181,7 +181,10 @@ TEST_F(UsageSamplingTest, TopShowsFifteenEqualValuesInPidOrder) {
     for (const auto& [byMemory, byIo] : {std::pair{false, false}, {false, true}, {true, false}}) {
         args->topByMem = byMemory;
         args->topByIo = byIo;
+        const auto start = std::chrono::steady_clock::now();
         const auto output = commandOutput(mockRootPath, *args);
+        const auto sampled = std::chrono::steady_clock::now() - start;
+        EXPECT_GE(sampled, std::chrono::milliseconds(byMemory ? 0 : 500));
         std::vector<int> pids;
         for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
             pids.push_back(std::stoi((*match)[1]));

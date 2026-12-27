@@ -128,24 +128,26 @@ TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
         std::optional<std::string>& text;
         std::optional<std::regex>& pattern;
         const char* matchingText;
+        const char* otherText;
         const char* matchingPattern;
     };
     const auto cases = std::to_array<StringFilterCase>({
         {
             .field = "name", .text = filter.nameContains, .pattern = filter.nameRegex,
-            .matchingText = "fire", .matchingPattern = "fox$",
+            .matchingText = "fire", .otherText = "Fire", .matchingPattern = "fox$",
         },
         {
             .field = "command line", .text = filter.cmdlineContains, .pattern = filter.cmdlineRegex,
-            .matchingText = "firefox", .matchingPattern = "remote$",
+            .matchingText = "firefox", .otherText = "Firefox", .matchingPattern = "remote$",
         },
         {
             .field = "executable path", .text = filter.executablePathContains, .pattern = filter.executablePathRegex,
-            .matchingText = "/usr/bin", .matchingPattern = "fox$",
+            .matchingText = "/usr/bin", .otherText = "/USR/bin", .matchingPattern = "fox$",
         },
         {
             .field = "remote address", .text = networkFilter.remoteAddressContains,
-            .pattern = networkFilter.remoteAddressRegex, .matchingText = "10.", .matchingPattern = "[.]5$",
+            .pattern = networkFilter.remoteAddressRegex,
+            .matchingText = "10.", .otherText = "11.", .matchingPattern = "[.]5$",
         },
     });
     const auto matches = [&] {
@@ -153,7 +155,7 @@ TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
                Internal::passesNetworkFilter(networkFilter, connections);
     };
 
-    for (const auto& [field, text, pattern, matchingText, matchingPattern] : cases) {
+    for (const auto& [field, text, pattern, matchingText, otherText, matchingPattern] : cases) {
         SCOPED_TRACE(field);
         text = matchingText;
         pattern.emplace(matchingPattern);
@@ -162,7 +164,7 @@ TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
         pattern.emplace("^absent$");
         EXPECT_FALSE(matches()) << "Only the text matches";
 
-        text = "absent";
+        text = otherText;
         pattern.emplace(matchingPattern);
         EXPECT_FALSE(matches()) << "Only the pattern matches";
 
