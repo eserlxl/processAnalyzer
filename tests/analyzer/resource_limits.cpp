@@ -72,13 +72,13 @@ TEST_F(GetProcessResourceLimitsTest, MissingLimitsFileReturnsError) {
 TEST_F(GetProcessResourceLimitsTest, AllowsEmptyUnitsColumn) {
     const std::string limitsContent =
         "Limit                     Soft Limit           Hard Limit           Units     \n"
-        "Max nice priority         0                    0                    \n";
+        "Max realtime priority     0                    0                    \n";
     mockProc->createFileAt(std::to_string(kPid) + "/limits", limitsContent);
 
     auto result = analyzer.getProcessResourceLimits(kPid);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->limits.size(), 1U);
-    EXPECT_EQ(result->limits[0].resource, "Max nice priority");
+    EXPECT_EQ(result->limits[0].resource, "Max realtime priority");
     EXPECT_EQ(result->limits[0].softLimit, "0");
     EXPECT_EQ(result->limits[0].hardLimit, "0");
     EXPECT_TRUE(result->limits[0].units.empty());

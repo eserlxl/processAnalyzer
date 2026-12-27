@@ -13,11 +13,13 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <ranges>
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
     ChildProcess child;
@@ -49,15 +51,16 @@ TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
 
 TEST(GetProcessCpuAffinityTest, ParsesRange) {
     constexpr int kPid = 5500;
+    constexpr int cpuCount = 192;
 
     MockProc mockProc("mock_proc_affinity_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
     mockProc.buildProcess(kPid).withName("affinproc").withParent(1)
-        .withStatusField("Cpus_allowed_list", "0-3").create();
+        .withStatusField("Cpus_allowed_list", "0-191").create();
 
     auto result = analyzer.getProcessCpuAffinity(kPid);
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().cpus, (std::vector<int>{0, 1, 2, 3}));
+    EXPECT_EQ(result.value().cpus, std::ranges::to<std::vector>(std::views::iota(0, cpuCount)));
 }
 
 TEST(GetProcessCpuAffinityTest, AbsentPidReturnsError) {
@@ -334,13 +337,14 @@ TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
 TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
     constexpr unsigned int cpuCount = 2;
-    mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu3 0 0 0 0\n"); // CPUs 1 and 2 are offline.
+    mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // CPUs 1 to 9 are offline.
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
     mockProc->createStat(samplePid, stat);
     ++stat.stime;
     mockProc->createProcFile(samplePid, "stat.next", stat.toString());
     constexpr unsigned long bytes = 10000;
-    mockProc->createIo(samplePid, {});
+    constexpr unsigned long firstBytes = 0xFFFF'F000; // The second count needs more than 32 bits.
+    mockProc->createIo(samplePid, {.readBytes = firstBytes, .writeBytes = firstBytes});
 
     const auto dir = mockRootPath / std::to_string(samplePid);
     const auto nextIo = dir / "io.next";
@@ -355,7 +359,7 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
         // Both stat reads are complete. Keep the I/O interval longer even under load.
         maxCpuTime = Clock::now() - start;
         std::this_thread::sleep_for(2 * maxCpuTime);
-        second << MockProc::ProcIoStats{.readBytes = bytes, .writeBytes = bytes}.toString();
+        second << MockProc::ProcIoStats{.readBytes = firstBytes + bytes, .writeBytes = firstBytes + bytes}.toString();
     });
     const auto usages = sampleWithChange(dir / "io", [&] {
         fs::rename(dir / "stat.next", dir / "stat");

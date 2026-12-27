@@ -609,18 +609,23 @@ TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
 }
 
 TEST_F(ProcessRecordTest, ElapsedTimeForProcessStartedDaysAgo) {
-    mockProc->createFileAt("stat", "btime 1\n");
-    mockProc->buildProcess(pid).withName("long-running").create();
+    using std::chrono::days;
+    using std::chrono::system_clock;
+    const auto bootTime = system_clock::to_time_t(system_clock::now() - days{3});
+    mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + '\n');
+    const auto dayAfterBoot = std::chrono::seconds(days{1}).count() * ProcessAnalyzer::getSystemClockTicksPerSecond().value();
+    mockProc->buildProcess(pid)
+        .withStat({.comm = "long-running", .starttime = static_cast<unsigned long long>(dayAfterBoot)}).create();
     const ProcessAnalyzer analyzer(mockRootPath);
 
     const auto record = analyzer.getProcessDetails(pid);
     ASSERT_TRUE(record);
-    EXPECT_TRUE(record->elapsedTime.contains("d ")) << record->elapsedTime;
+    EXPECT_TRUE(record->elapsedTime.starts_with("2d 0h ")) << record->elapsedTime;
 
     const auto records = analyzer.queryProcesses();
     ASSERT_TRUE(records);
     ASSERT_EQ(records->size(), 1U);
-    EXPECT_TRUE(records->front().elapsedTime.contains("d ")) << records->front().elapsedTime;
+    EXPECT_TRUE(records->front().elapsedTime.starts_with("2d 0h ")) << records->front().elapsedTime;
 }
 
 TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {

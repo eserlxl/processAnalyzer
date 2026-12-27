@@ -195,8 +195,8 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
         "cpu1 100 0 0 990 0 0 0 0 0 0\n"
         "cpu2 500 0 0 900 0 0 0 0 0 0\n";
     const std::string sample2 =
-        "cpu  730 0 20 2920 20 0 0 0 0 0\n"
-        "cpu0 120 0 20 940 20 0 0 0 0 0\n"
+        "cpu  730 0 20 2900 20 0 0 0 0 0\n"
+        "cpu0 120 0 20 920 20 0 0 0 0 0\n"
         "cpu2 510 0 0 990 0 0 0 0 0 0\n"
         "cpu3 400 0 0 600 0 0 0 0 0 0\n";
 
@@ -208,19 +208,19 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->cpuUsages.size(), 2ULL);
     EXPECT_EQ(result->cpuUsages[0].cpuId, 0);
-    EXPECT_DOUBLE_EQ(result->cpuUsages[0].cpuPercentage, 40.0);
+    EXPECT_DOUBLE_EQ(result->cpuUsages[0].cpuPercentage, 50.0);
     EXPECT_EQ(result->cpuUsages[1].cpuId, 2);
     EXPECT_DOUBLE_EQ(result->cpuUsages[1].cpuPercentage, 10.0);
 }
 
 TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
     constexpr std::array cases{
-        MockProc::SystemStatData{.user = 40, .idle = 60, .guest = 30}, // Guest times are part of the first two.
-        MockProc::SystemStatData{.nice = 40, .idle = 60, .guestNice = 30},
-        MockProc::SystemStatData{.system = 40, .idle = 60},
-        MockProc::SystemStatData{.idle = 60, .irq = 40},
-        MockProc::SystemStatData{.idle = 60, .softirq = 40},
-        MockProc::SystemStatData{.idle = 60, .steal = 40},
+        MockProc::SystemStatData{.user = 5, .idle = 3, .guest = 4}, // Guest times are part of the first two.
+        MockProc::SystemStatData{.nice = 5, .idle = 3, .guestNice = 4},
+        MockProc::SystemStatData{.system = 5, .idle = 3},
+        MockProc::SystemStatData{.idle = 3, .irq = 5},
+        MockProc::SystemStatData{.idle = 3, .softirq = 5},
+        MockProc::SystemStatData{.idle = 3, .steal = 5},
     };
     const auto snapshot = [](const MockProc::SystemStatData& delta) {
         const MockProc::SystemStatData stats{
@@ -241,13 +241,13 @@ TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
         const auto machine = runWithDelayedFifo("stat", first, second, noWait,
             [&] { return analyzer.getSystemCpuUsage(noWait); }, elapsed);
         ASSERT_TRUE(machine);
-        EXPECT_DOUBLE_EQ(machine->cpuPercentage, 40.0);
+        EXPECT_DOUBLE_EQ(machine->cpuPercentage, 62.5);
 
         const auto perCpu = runWithDelayedFifo("stat", first, second, noWait,
             [&] { return analyzer.getPerCpuUsage(noWait); }, elapsed);
         ASSERT_TRUE(perCpu);
         ASSERT_EQ(perCpu->cpuUsages.size(), 1U);
-        EXPECT_DOUBLE_EQ(perCpu->cpuUsages.front().cpuPercentage, 40.0);
+        EXPECT_DOUBLE_EQ(perCpu->cpuUsages.front().cpuPercentage, 62.5);
     }
 }
 

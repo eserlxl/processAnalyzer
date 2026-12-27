@@ -128,6 +128,15 @@ TEST_F(QueryProcessesTest, FilterByPid) {
     EXPECT_EQ(streamedPids, std::vector<pid_t>{kPidAlphaB});
 }
 
+TEST_F(QueryProcessesTest, FilterByFirstPid) {
+    mockProc->buildProcess(kRootPpid).create();
+    ProcessFilter filter;
+    filter.pidFilter = kRootPpid;
+    const auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kRootPpid});
+}
+
 TEST_F(QueryProcessesTest, PidFilterStillAppliesOtherFilters) {
     ProcessFilter filter;
     filter.pidFilter = kPidBravo;
@@ -736,7 +745,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         {
             .stat = {
                 .pid = 2, .comm = "d", .state = 'T', .ppid = 4, .utime = 1, .stime = 3,
-                .priority = 2, .num_threads = 2, .starttime = 1, .vsize = 2 * kb, .rss = 1,
+                .priority = -2, .num_threads = 2, .starttime = 1, .vsize = 2 * kb, .rss = 1,
             },
             .io = {.readBytes = 1, .writeBytes = 3}, .uids = "3\t100\t4\t20",
             .exe = "/bin/a", .cmdline = "cmd-d", .cwd = "/work/d",
@@ -752,7 +761,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         {
             .stat = {
                 .pid = 4, .comm = "b", .state = 'D', .ppid = 3, .utime = 4, .stime = 2,
-                .priority = 1, .num_threads = 4, .starttime = 4, .vsize = kb, .rss = 2,
+                .priority = -101, .num_threads = 4, .starttime = 4, .vsize = kb, .rss = 2,
             },
             .io = {.readBytes = 3, .writeBytes = 1}, .uids = "4\t20\t3\t100",
             .exe = "/bin/c", .cmdline = "cmd-a", .cwd = "/work/b",
@@ -1089,9 +1098,12 @@ TEST_F(QuerySortTest, EqualValuesStayInPidOrder) {
     for (int i = 0; i < processCount; ++i) {
         mockProc->buildProcess(kLowPid + i).create();
     }
-    for (const auto order : {SortOrder::asc, SortOrder::desc}) {
-        const auto pids = sortedPids(ProcessSortField::state, order);
-        EXPECT_EQ(pids.size(), processCount);
-        EXPECT_TRUE(std::ranges::is_sorted(pids));
+    for (auto field = std::to_underlying(ProcessSortField::ppid); field <= std::to_underlying(ProcessSortField::priority); ++field) {
+        SCOPED_TRACE(testing::PrintToString(field));
+        for (const auto order : {SortOrder::asc, SortOrder::desc}) {
+            const auto pids = sortedPids(static_cast<ProcessSortField>(field), order);
+            EXPECT_EQ(pids.size(), processCount);
+            EXPECT_TRUE(std::ranges::is_sorted(pids));
+        }
     }
 }

@@ -22,7 +22,7 @@ protected:
     static constexpr int kAbsentPid = 9999;
     static constexpr uint64_t kStart = 0x7f0000000000ULL;
     static constexpr uint64_t kEnd = 0x7f0000010000ULL;
-    static constexpr uint64_t kOffset = 0x1000ULL;
+    static constexpr uint64_t kOffset = 0x1'0000'0000ULL;
     static constexpr uint64_t kInode = 4294967321; // over 32 bits
 
     GetProcessMemoryMapsTest() : analyzer("/proc") {}

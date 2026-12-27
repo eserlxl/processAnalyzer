@@ -32,7 +32,7 @@ protected:
         originalProcPath = analyzer.getProcPath();
         analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPid).withName("envproc").withParent(1).create();
-        mockProc->createProcFile(kPid, "environ", "Z=first\0A=second\0Z=third\0Z=third\0"s);
+        mockProc->createProcFile(kPid, "environ", "Z=first\0A=second\0Z=third\0Z=third\0DISPLAY=\0"s);
     }
 
     void TearDown() override {
@@ -44,7 +44,7 @@ protected:
 TEST_F(GetProcessEnvironmentTest, ReturnsEnvironmentEntries) {
     auto result = analyzer.getProcessEnvironment(kPid);
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(*result, (std::vector<std::string>{"Z=first", "A=second", "Z=third", "Z=third"}));
+    EXPECT_EQ(*result, (std::vector<std::string>{"Z=first", "A=second", "Z=third", "Z=third", "DISPLAY="}));
 }
 
 TEST_F(GetProcessEnvironmentTest, AbsentPidReturnsError) {
