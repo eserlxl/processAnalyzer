@@ -605,6 +605,14 @@ TEST_F(ProcessBuilderTest, SocketTableAndDescriptorInAnyOrder) {
     }
 }
 
+TEST_F(MockProcTest, InitHasNoParentByDefault) {
+    mockProc->buildProcess(1).withName("init").create();
+    const auto status = readFileContent(mockRootPath / "1" / "status").value_or("");
+    const auto stat = readFileContent(mockRootPath / "1" / "stat").value_or("");
+    EXPECT_TRUE(status.contains("\nPPid:\t0\n")) << status;
+    EXPECT_TRUE(stat.starts_with("1 (init) R 0 ")) << stat;
+}
+
 TEST_F(MockProcTest, AddThread) {
     const int parentPid = 400;
     const int threadId = 401;

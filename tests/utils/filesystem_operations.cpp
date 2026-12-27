@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr size_t crossFsPayloadSize = 16384;
-constexpr size_t crossFsByteModulus = 256;
+constexpr size_t crossFsByteModulus = 251; // no power of two, so that each block has another text
 constexpr mode_t customFileMode = 0750;
 constexpr mode_t modeMask = 07777;
 constexpr mode_t expectedTempFileMode = 0600;
@@ -737,6 +737,9 @@ TEST_F(CrossFilesystemMoveTest, FailedCopyPreservesSourceAndExistingDestination)
 }
 
 TEST_F(CrossFilesystemMoveTest, SourceReplacedDuringCopyPreservesBothFiles) {
+    // The parent must see the child's changes in the same fixture directories.
+    GTEST_FLAG_SET(death_test_style, "fast");
+
     const utils::ScopedFd dir(::open(otherFsDir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     ASSERT_GE(dir.get(), 0);
     if (::fcntl(dir.get(), F_NOTIFY, 0) != 0) {

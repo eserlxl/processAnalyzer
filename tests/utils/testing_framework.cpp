@@ -539,7 +539,7 @@ void MockProc::addProcess(int pid, const AddProcessOptions& options) {
         if (options.populateDefaultStat) {
             if (statToCreate.pid == 0) statToCreate.pid = pid;
             if (statToCreate.comm.empty() && !options.name.empty()) statToCreate.comm = options.name;
-            if (statToCreate.ppid == 0) statToCreate.ppid = 1;
+            if (statToCreate.ppid == 0 && pid != 1) statToCreate.ppid = 1;
             if (statToCreate.state == '\0') statToCreate.state = 'R';
         }
         if (options.ppid != -1) {
@@ -703,12 +703,17 @@ ScopedPermissionsGuard::~ScopedPermissionsGuard() {
     fs::permissions(targetPath, originalPerms, fs::perm_options::replace, ec);
 }
 
-ChildProcess::ChildProcess() : childPid(::fork()) {
+ChildProcess::ChildProcess() {
+    const pid_t parentPid = ::getpid();
+    childPid = ::fork();
     if (childPid < 0) {
         throw std::system_error(errno, std::generic_category(), "ChildProcess: fork");
     }
     if (childPid == 0) {
-        ::prctl(PR_SET_PDEATHSIG, SIGKILL); // a test program that is killed leaves no child behind
+        // The parent may have exited before the kernel could notify us.
+        if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() != parentPid) {
+            ::_exit(EXIT_FAILURE);
+        }
         ::pause();
         ::_exit(0);
     }

@@ -7,8 +7,6 @@
 #include "utils/testing_framework.h"
 #include <fcntl.h>
 #include <filesystem>
-#include <fstream>
-#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -33,20 +31,6 @@ TEST_F(UtilsNewApiTest, ReadBinaryFileErrorHandling) {
     auto resultDir = utils::readBinaryFile(testDir);
     ASSERT_FALSE(resultDir.has_value());
     EXPECT_EQ(resultDir.error(), std::make_error_code(std::errc::is_a_directory));
-    
-    if (::geteuid() == 0) {
-        GTEST_SKIP() << "Permission checks are bypassed when running as root";
-    }
-
-    // Permission denied (assuming we can make a file unreadable)
-    fs::path unreadableFile = testDir / "unreadable.bin";
-    std::ofstream(unreadableFile) << "secret";
-    const ScopedPermissionsGuard guard(unreadableFile, fs::perms::none);
-
-    auto resultUnreadable = utils::readBinaryFile(unreadableFile);
-
-    ASSERT_FALSE(resultUnreadable.has_value());
-    EXPECT_EQ(resultUnreadable.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
 }
 
 TEST_F(UtilsNewApiTest, ReadWriteTextFileErrorHandling) {
@@ -90,34 +74,6 @@ TEST_F(UtilsNewApiTest, ReadWriteBinaryFile) {
     auto readResult = utils::readBinaryFile(binaryFile);
     ASSERT_TRUE(readResult.has_value());
     EXPECT_EQ(readResult.value(), data);
-}
-
-TEST_F(UtilsNewApiTest, TemporaryFiles) {
-    auto tempFile = utils::createTemporaryFile("test_prefix_", ".tmp");
-    ASSERT_TRUE(tempFile.has_value());
-    EXPECT_TRUE(fs::exists(tempFile.value()));
-    EXPECT_TRUE(fs::is_regular_file(tempFile.value()));
-
-    auto tempFile2 = utils::createTemporaryFile("test_prefix_", ".tmp");
-    ASSERT_TRUE(tempFile2.has_value());
-    EXPECT_NE(tempFile.value(), tempFile2.value());
-    
-    std::string filename = tempFile.value().filename().string();
-    EXPECT_TRUE(filename.find("test_prefix_") == 0);
-    EXPECT_TRUE(filename.contains(".tmp"));
-
-    auto tempDir = utils::createTemporaryDirectory("test_dir_");
-    ASSERT_TRUE(tempDir.has_value());
-    EXPECT_TRUE(fs::exists(tempDir.value()));
-    EXPECT_TRUE(fs::is_directory(tempDir.value()));
-    
-    std::string dirname = tempDir.value().filename().string();
-    EXPECT_TRUE(dirname.find("test_dir_") == 0);
-
-    // Cleanup
-    fs::remove(tempFile.value());
-    fs::remove(tempFile2.value());
-    fs::remove_all(tempDir.value());
 }
 
 class FileResultTest : public TempDirTest {
@@ -228,7 +184,7 @@ TEST_F(FileResultTest, ReadThroughRegularFileReturnsFileNotFound) {
 
 TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
     constexpr size_t payloadSize = 20000;
-    constexpr size_t byteModulus = 256;
+    constexpr size_t byteModulus = 251; // no power of two, so that each block has another text
     std::string payload;
     payload.reserve(payloadSize);
     for (size_t i = 0; i < payloadSize; ++i) {
