@@ -108,6 +108,16 @@ TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {
 
 using HelpOutputTest = CliCommandsTest;
 
+TEST_F(HelpOutputTest, PrintsOnlyUsage) {
+    printUsage();
+    const auto usage = out.str();
+    out.str("");
+
+    args.showHelp = true;
+    expectSuccess();
+    EXPECT_EQ(out.str(), usage);
+}
+
 TEST_F(HelpOutputTest, ReportsWriteFailure) {
     args.showHelp = true;
     StopOnSecondMarkerBuf buffer("\n");

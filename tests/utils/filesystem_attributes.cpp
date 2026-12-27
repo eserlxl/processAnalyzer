@@ -86,6 +86,8 @@ TEST_F(FilesystemAttributesTest, GetAndSetPermissions) {
     auto nonExistentPath = testDir / "nonexistent.txt";
     auto getNonExistentResult = utils::getPermissions(nonExistentPath);
     EXPECT_FALSE(getNonExistentResult.has_value());
+    EXPECT_EQ(utils::setPermissions(nonExistentPath, newPerms),
+              std::unexpected(std::errc::no_such_file_or_directory));
 }
 
 TEST_F(FilesystemAttributesTest, AddAndRemovePermissions) {

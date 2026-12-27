@@ -191,6 +191,9 @@ TEST(StringConversionTest, ParseBoolValid) {
 }
 
 TEST(StringConversionTest, ParseBoolInvalid) {
+    for (const auto* prefix : {"t", "tru", "fals"}) {
+        EXPECT_TRUE(hasError(utils::parseBool(prefix), utils::UtilsError::invalidArgument)) << prefix;
+    }
     EXPECT_TRUE(hasError(utils::parseBool("yes"), utils::UtilsError::invalidArgument));
     EXPECT_TRUE(hasError(utils::parseBool("no"), utils::UtilsError::invalidArgument));
     EXPECT_TRUE(hasError(utils::parseBool("other"), utils::UtilsError::invalidArgument));

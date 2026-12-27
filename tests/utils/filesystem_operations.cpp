@@ -153,6 +153,9 @@ TEST_F(FilesystemOperationsTest, CreateDirectoriesErrorHandling) {
     fs::path fileAsIntermediateDir = testDir / "file_here";
     std::ofstream(fileAsIntermediateDir) << "content";
 
+    EXPECT_EQ(utils::createDirectories(fileAsIntermediateDir),
+              std::unexpected(utils::make_error_code(utils::UtilsError::fileAlreadyExists)));
+
     auto pathToCreate = fileAsIntermediateDir / "sub_dir" / "another_sub";
     auto result = utils::createDirectories(pathToCreate);
     ASSERT_FALSE(result.has_value());
@@ -269,6 +272,23 @@ TEST_F(FilesystemOperationsTest, ListDirectoryErrorHandling) {
     auto resultInacc = utils::listDirectory(inaccessibleDir);
     ASSERT_FALSE(resultInacc.has_value());
     EXPECT_TRUE(resultInacc.error() == std::errc::permission_denied);
+}
+
+TEST_F(FilesystemOperationsTest, BareDestinationNamesUseCurrentDirectory) {
+    const auto original = fs::current_path();
+    const auto source = testDir / "source";
+    for (const auto& [name, operation] : destinationOperations) {
+        SCOPED_TRACE(name);
+        if (operation == utils::createSymlink && !canCreateSymlinks()) {
+            GTEST_SKIP() << "Symlink creation not supported.";
+        }
+        ASSERT_TRUE(utils::writeTextFile(source, "content"));
+        fs::current_path(testDir);
+        const auto result = operation(source, name);
+        fs::current_path(original);
+        EXPECT_TRUE(result);
+        EXPECT_EQ(utils::readTextFile(testDir / name), "content");
+    }
 }
 
 TEST_F(FilesystemOperationsTest, CopyFile) {
@@ -1083,6 +1103,7 @@ TEST_F(FilesystemOperationsTest, SymlinkManagement) {
     std::ofstream(targetPath) << "symlink target";
 
     auto linkPath = testDir / "link.txt";
+    EXPECT_EQ(utils::readSymlink(linkPath), std::unexpected(std::errc::no_such_file_or_directory));
 
     auto createResult = utils::createSymlink(targetPath, linkPath);
     ASSERT_TRUE(createResult.has_value());

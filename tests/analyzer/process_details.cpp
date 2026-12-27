@@ -608,6 +608,21 @@ TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
     EXPECT_EQ(record->elapsedTime, "N/A");
 }
 
+TEST_F(ProcessRecordTest, ElapsedTimeForProcessStartedDaysAgo) {
+    mockProc->createFileAt("stat", "btime 1\n");
+    mockProc->buildProcess(pid).withName("long-running").create();
+    const ProcessAnalyzer analyzer(mockRootPath);
+
+    const auto record = analyzer.getProcessDetails(pid);
+    ASSERT_TRUE(record);
+    EXPECT_TRUE(record->elapsedTime.contains("d ")) << record->elapsedTime;
+
+    const auto records = analyzer.queryProcesses();
+    ASSERT_TRUE(records);
+    ASSERT_EQ(records->size(), 1U);
+    EXPECT_TRUE(records->front().elapsedTime.contains("d ")) << records->front().elapsedTime;
+}
+
 TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {
     createProcessWithMockUid(pid);
 

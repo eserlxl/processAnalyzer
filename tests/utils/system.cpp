@@ -151,13 +151,18 @@ TEST(SystemUtilsTest, SetCurrentWorkingDirectoryChangesDir) {
     const auto originalCwd = fs::current_path();
     EXPECT_EQ(utils::getCurrentWorkingDirectory(), originalCwd);
 
-    const auto tempDir = fs::canonical(fs::temp_directory_path());
+    const MockProc temp("working_directory");
+    const auto tempDir = fs::canonical(temp.getPath());
     auto setResult = utils::setCurrentWorkingDirectory(tempDir);
     ASSERT_TRUE(setResult.has_value());
 
     const auto newCwd = fs::current_path();
     EXPECT_EQ(newCwd, tempDir);
     EXPECT_EQ(utils::getCurrentWorkingDirectory(), newCwd);
+
+    EXPECT_EQ(utils::setCurrentWorkingDirectory(tempDir / "missing"),
+              std::unexpected(std::errc::no_such_file_or_directory));
+    EXPECT_EQ(fs::current_path(), newCwd);
 
     // Restore original CWD.
     auto restoreResult = utils::setCurrentWorkingDirectory(originalCwd);

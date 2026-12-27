@@ -4,11 +4,14 @@
 #include "utils/types.h"
 #include "utils/string.h"
 #include "gtest/gtest.h"
+#include <array>
 #include <limits>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 // --- Test Cases ---
@@ -93,54 +96,65 @@ TEST(ParseIntegerNoThrowTest, InvalidBases) {
     EXPECT_EQ(utils::parseInteger<int>("100", 36), 1296);
 }
 
-TEST(UtilsErrorConditionTest, StandardConditions) {
-    const auto missing = utils::make_error_code(utils::UtilsError::fileNotFound);
-    EXPECT_STREQ(missing.category().name(), "UtilsError");
-    EXPECT_EQ(missing.message(), "File or directory not found");
-    EXPECT_EQ(missing.default_error_condition(), std::errc::no_such_file_or_directory);
-    EXPECT_EQ(missing, std::errc::no_such_file_or_directory);
+TEST(UtilsErrorConditionTest, MessagesAndConditions) {
+    using enum utils::UtilsError;
+    using ErrorCase = std::tuple<utils::UtilsError, std::string_view, std::optional<std::error_condition>>;
+    const auto cases = std::to_array<ErrorCase>({
+        {none, "No error", std::error_condition{}},
+        {analyzerPermissionDenied, "Analyzer: Permission denied", std::errc::permission_denied},
+        {analyzerParsingError, "Analyzer: Parsing error", std::errc::invalid_argument},
+        {analyzerProcessNotFound, "Analyzer: Process not found", std::errc::no_such_process},
+        {analyzerSystemError, "Analyzer: System error", std::nullopt},
+        {basePathNotAncestor, "Base path is not an ancestor", std::errc::invalid_argument},
+        {commandExecutionError, "Command execution error", std::nullopt},
+        {commandFailed, "Command failed", std::nullopt},
+        {commandNotFound, "Command not found", std::errc::no_such_file_or_directory},
+        {directoryNotEmpty, "Directory not empty", std::errc::directory_not_empty},
+        {diskFull, "Disk full", std::errc::no_space_on_device},
+        {envVarNotFound, "Environment variable not found", std::nullopt},
+        {fileAlreadyExists, "File already exists", std::errc::file_exists},
+        {fileNotFound, "File or directory not found", std::errc::no_such_file_or_directory},
+        {fileTooLarge, "File is too large to process", std::errc::file_too_large},
+        {invalidArgument, "Invalid argument", std::errc::invalid_argument},
+        {invalidBase64Input, "Invalid Base64 input", std::errc::invalid_argument},
+        {invalidPathFormat, "Invalid path format", std::errc::invalid_argument},
+        {invalidTimeFormat, "Invalid time format", std::errc::invalid_argument},
+        {invalidUrlEncoding, "Invalid URL encoding", std::errc::invalid_argument},
+        {invalidUuidFormat, "Invalid UUID format", std::errc::invalid_argument},
+        {ioError, "I/O error", std::errc::io_error},
+        {isADirectory, "Is a directory", std::errc::is_a_directory},
+        {noSpaceOnDevice, "No space left on device", std::errc::no_space_on_device},
+        {notAFile, "Not a file", std::nullopt},
+        {notADirectory, "Not a directory", std::errc::not_a_directory},
+        {outOfRange, "Value out of range", std::errc::result_out_of_range},
+        {pathError, "Path error", std::errc::invalid_argument},
+        {pathNotAbsolute, "Path is not absolute", std::errc::invalid_argument},
+        {pathNotRelative, "Path is not relative", std::errc::invalid_argument},
+        {permissionDenied, "Permission denied", std::errc::permission_denied},
+        {permissionDeniedCwd, "Permission denied for changing CWD", std::errc::permission_denied},
+        {processSpawnFailure, "Process spawn failure", std::nullopt},
+        {tempDirectoryError, "Temporary directory error", std::errc::operation_not_supported},
+        {timeParseError, "Time parsing error", std::errc::invalid_argument},
+        {traversalStopped, "Directory traversal stopped by callback", std::errc::operation_canceled},
+        {unsupportedOperation, "Unsupported operation", std::errc::operation_not_supported},
+        {unknownError, "Unknown error", std::nullopt},
+    });
 
-    const auto denied = utils::make_error_code(utils::UtilsError::permissionDenied);
-    EXPECT_EQ(denied.default_error_condition(), std::errc::permission_denied);
-    EXPECT_EQ(denied, std::errc::permission_denied);
-
-    const auto range = utils::make_error_code(utils::UtilsError::outOfRange);
-    EXPECT_EQ(range.default_error_condition(), std::errc::result_out_of_range);
-    EXPECT_EQ(range, std::errc::result_out_of_range);
-
-    for (const auto& [error, condition] : {
-             std::pair{utils::UtilsError::diskFull, std::errc::no_space_on_device},
-             std::pair{utils::UtilsError::noSpaceOnDevice, std::errc::no_space_on_device},
-             std::pair{utils::UtilsError::fileTooLarge, std::errc::file_too_large},
-             std::pair{utils::UtilsError::traversalStopped, std::errc::operation_canceled},
-             std::pair{utils::UtilsError::commandNotFound, std::errc::no_such_file_or_directory},
-         }) {
+    int index = 0;
+    for (const auto& [error, message, condition] : cases) {
+        SCOPED_TRACE(message);
+        EXPECT_EQ(std::to_underlying(error), index);
+        ++index;
         const auto code = utils::make_error_code(error);
-        EXPECT_EQ(code.default_error_condition(), condition);
-        EXPECT_EQ(code, condition);
+        const auto expected = condition.value_or(std::error_condition(code.value(), code.category()));
+        EXPECT_STREQ(code.category().name(), "UtilsError");
+        EXPECT_EQ(code.message(), message);
+        EXPECT_EQ(code.default_error_condition(), expected);
+        EXPECT_EQ(code, expected);
+        if (!condition) {
+            EXPECT_NE(code, std::errc::operation_not_permitted);
+        }
     }
-}
-
-TEST(UtilsErrorConditionTest, NoneIsSuccess) {
-    const auto success = utils::make_error_code(utils::UtilsError::none);
-    EXPECT_EQ(success.default_error_condition(), std::error_condition{});
-    EXPECT_EQ(success, std::error_condition{});
-}
-
-TEST(UtilsErrorConditionTest, UnmappedErrorsUseUtilsCategory) {
-    const auto unknown = utils::make_error_code(utils::UtilsError::unknownError);
-    const std::error_condition condition(unknown.value(), unknown.category());
-    EXPECT_EQ(unknown.default_error_condition(), condition);
-    EXPECT_EQ(unknown, condition);
-}
-
-TEST(UtilsErrorConditionTest, UnspecifiedFailuresDoNotImplyPermissionErrors) {
-    for (const auto error : {
-             utils::UtilsError::analyzerSystemError, utils::UtilsError::commandExecutionError,
-             utils::UtilsError::commandFailed, utils::UtilsError::processSpawnFailure,
-         }) {
-        const auto code = utils::make_error_code(error);
-        EXPECT_NE(code, std::errc::operation_not_permitted);
-        EXPECT_EQ(code.default_error_condition(), std::error_condition(code.value(), code.category()));
-    }
+    // A new value needs a row above.
+    EXPECT_EQ(utils::utilsErrorCategory().message(index), "Unknown UtilsError");
 }
