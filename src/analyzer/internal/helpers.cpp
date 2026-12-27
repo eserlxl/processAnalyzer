@@ -74,6 +74,8 @@ std::string ProcessRecordContext::userName(uid_t uid) {
         error = ::getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &account);
         if (error == ERANGE) buffer.resize(buffer.size() * 2);
     } while (error == ERANGE || error == EINTR);
+    // After a failed lookup, the next process of the same user may still get the name.
+    if (error != 0) return std::to_string(uid);
     // An unknown user ID is remembered too, so one scan asks for it only once.
     return userNames.try_emplace(uid, account != nullptr ? account->pw_name : std::to_string(uid)).first->second;
 }

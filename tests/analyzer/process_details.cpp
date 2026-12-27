@@ -608,6 +608,20 @@ TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {
     EXPECT_EQ(record->username, std::to_string(mockUid));
 }
 
+TEST_F(ProcessRecordTest, FailedUserLookupIsNotRemembered) {
+    mockUserName = "alice";
+    mockLookupError = EIO;
+    createProcessWithMockUid(pid);
+    createProcessWithMockUid(otherPid);
+
+    ProcessFilter filter;
+    filter.userFilter = "alice";
+    const auto records = ProcessAnalyzer(mockRootPath).queryProcesses(filter);
+    ASSERT_TRUE(records.has_value());
+    ASSERT_EQ(records->size(), 1U);
+    EXPECT_EQ(records->front().pid, std::max(pid, otherPid));
+}
+
 TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
     const std::string originalName(longUserNameSize, 'a');
     mockUserName = originalName;
