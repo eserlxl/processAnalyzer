@@ -45,12 +45,6 @@ public:
     void createEnviron(int pid, const std::map<std::string, std::string>& envVars);
     void createFdDir(int pid, const std::vector<std::pair<int, std::string>>& fds);
     void createSocketTable(int pid, const std::string& protocol, const std::string& content);
-
-
-    // Iteration 8
-
-
-
     void createComm(int pid, const std::string& commName);
 
     // Structs for complex files
@@ -133,7 +127,6 @@ public:
         [[nodiscard]] std::string toString() const;
     };
 
-    // --- Iteration 12 Additions ---
     struct SystemStatData {
         unsigned long long user = 0, nice = 0, system = 0, idle = 0;
         unsigned long long iowait = 0, irq = 0, softirq = 0, steal = 0;
@@ -169,8 +162,6 @@ public:
         std::optional<ProcIoStats> ioStats;
         ProcStatData statData;
         bool populateDefaultStat = false;
-        
-        // Iteration 12
         int ppid = -1;
         std::optional<std::vector<ProcMapEntry>> maps;
     };
@@ -181,14 +172,12 @@ public:
     void createMeminfo(const MeminfoData& data);
     void createCpuinfo(const std::vector<CpuinfoData>& cores);
 
-    // Iteration 12 System Files
     void createSystemStat(const SystemStatData& data);
     void createSystemStat(const std::vector<SystemStatData>& perCpuData);
     void createUptime(double uptimeSeconds, double idleSeconds);
     void createVersion(const std::string& versionString);
     void createNetDev(const std::vector<NetDevStats>& devices);
 
-    // Iteration 12 Thread Support
     void addThread(int parentPid, int threadId, const AddThreadOptions& options);
 
     // High level API

@@ -7,7 +7,6 @@
 #include <string>
 #include <cstdint>
 
-// New for Iteration 9: Network Activity Monitoring
 // Enum for network protocol families
 enum class AddressFamily : std::uint8_t {
     iPv4,

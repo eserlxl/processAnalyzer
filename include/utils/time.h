@@ -50,13 +50,10 @@ namespace utils {
     /// @param formatStr The format string for `std::get_time` (e.g., "%Y-%m-%d %H:%M:%S"). `%Z` accepts only `UTC` and `GMT`.
     /// @return The parsed time_point, or an error for invalid input or a date outside the clock's range.
     Result<std::chrono::system_clock::time_point> parseTimestamp(const std::string& timestampStr, const std::string& formatStr);
-    /// @brief Formats a duration in seconds into a human-readable string (e.g., "X days, Y hours, Z minutes, W seconds").
+    /// @brief Formats a duration in seconds into a human-readable string (e.g., "1d 2h 3m 4s").
     ///
-    /// This function converts a raw number of seconds into a more understandable elapsed time format.
-    /// It handles potential edge cases for the input 'seconds' value and returns a Result object.
-    ///
-    /// @param seconds The total number of seconds to format. Expected to be within a reasonable range for `long long`.
-    /// @return A Result object containing the formatted string on success, or an error if formatting fails.
+    /// @param seconds The total number of seconds to format.
+    /// @return The formatted string, or `UtilsError::invalidArgument` for a negative number.
     Result<std::string> formatElapsedTime(long long seconds);
 
 } // namespace utils

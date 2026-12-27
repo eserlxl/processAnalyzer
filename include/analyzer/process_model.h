@@ -18,15 +18,14 @@ struct ProcessInfo {
     std::string username = "Unknown";
     std::string name = "Unknown";
     std::string state = "?";
-    long long residentMemory = 0; // in KB (formerly memory_usage)
+    long long residentMemory = 0; // in KB
     long long virtualMemory = 0;  // in KB
     long threadCount = 0;
     std::string cmdline;
 
-    // --- New Fields for Iteration 5 ---
     long long startTimeTicks = 0; // Process start time in clock ticks since system boot
-    long long startTimeUnix = 0;  // Process start time as Unix timestamp (seconds since epoch) - NEW for Iteration 13
-    std::string elapsedTime = "N/A";  // Formatted string representing uptime, e.g., "01:23:45" or "1d 2h" - NEW for Iteration 13
+    long long startTimeUnix = 0;  // Process start time as Unix timestamp (seconds since epoch)
+    std::string elapsedTime = "N/A";  // Time since the process started, e.g., "1d 2h 3m 4s"
     std::string executablePath; // Path to the executable file (symlink /proc/<pid>/exe)
     std::string currentWorkingDirectory; // Current working directory (symlink /proc/<pid>/cwd)
     std::vector<std::string> environmentVariables; // Always empty. Use getProcessEnvironment(pid) for KEY=VALUE entries.
@@ -65,7 +64,6 @@ struct ProcessUsage {
     bool ioAvailable = false;
 };
 
-// New for Iteration 9: Process Threads Details
 struct ThreadInfo {
     pid_t tid = 0;                // Thread ID (which is also the PID of the kernel's representation of the thread)
     std::string name;       // Thread name (from /proc/[pid]/task/[tid]/comm)
@@ -75,7 +73,6 @@ struct ThreadInfo {
     // ... potentially add more details like priority, context switches if needed
 };
 
-// New for Iteration 14: Memory Maps
 struct MemoryMapInfo {
     uint64_t startAddress = 0;
     uint64_t endAddress = 0;
@@ -86,7 +83,6 @@ struct MemoryMapInfo {
     std::string pathname;    // e.g., "/usr/bin/ls" or "[stack]"
 };
 
-// New for Iteration 14: Resource Limits
 struct ResourceLimit {
     std::string resource;
     std::string softLimit; // "unlimited" or numerical value
@@ -98,7 +94,6 @@ struct ResourceLimitInfo {
     std::vector<ResourceLimit> limits;
 };
 
-// New for Iteration 14: Cgroup Information
 struct CgroupEntry {
     int id = 0;
     std::string controllers; // Comma-separated list, e.g., "cpu,cpuacct"
@@ -109,7 +104,6 @@ struct CgroupInfo {
     std::vector<CgroupEntry> entries;
 };
 
-// New for Iteration 14: Detailed Open File Descriptors
 enum class OpenFileType : std::uint8_t {
     file,
     socket,
@@ -131,10 +125,9 @@ struct OpenFileDescriptorInfo {
 // Predicate for filtering processes
 using ProcessPredicate = std::function<bool(const ProcessInfo&)>;
 
-// New structures and enums for Iteration 3 filtering and sorting
 struct ProcessFilter {
-    std::optional<std::string> nameContains; // Existing: Simple substring match
-    std::optional<std::regex> nameRegex;     // New: Regex for process name
+    std::optional<std::string> nameContains;
+    std::optional<std::regex> nameRegex;
     std::optional<std::string> userFilter;
     std::optional<char> stateFilter;
 
@@ -145,17 +138,17 @@ struct ProcessFilter {
     std::optional<long long> minVirtualMemoryKB;
     std::optional<long long> maxVirtualMemoryKB;
 
-    std::optional<std::string> cmdlineContains; // Existing
-    std::optional<std::regex> cmdlineRegex;    // New: Regex for command line
+    std::optional<std::string> cmdlineContains;
+    std::optional<std::regex> cmdlineRegex;
     std::optional<std::string> executablePathContains;
-    std::optional<std::regex> executablePathRegex; // New: Regex for executable path
+    std::optional<std::regex> executablePathRegex;
 
     std::optional<uint32_t> uidFilter;
     std::optional<int> minPriority;
     std::optional<int> maxPriority;
     std::optional<pid_t> ppidFilter;
 
-    // New: Filter processes with network connections matching criteria
+    // One connection of the process must match all of these.
     struct NetworkFilterCriteria {
         std::optional<uint16_t> localPort;
         std::optional<uint16_t> remotePort;
@@ -176,7 +169,7 @@ enum class ProcessSortField : std::uint8_t {
     rss,
     vmsize,
     startTime,
-    cpuTime, // New for Iteration 7
+    cpuTime,
     name,
     executablePath,
     cmdline,

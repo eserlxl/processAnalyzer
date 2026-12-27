@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Human-readable reports escape control characters and invalid UTF-8 bytes in process text and paths. Each byte of a Unicode text direction control appears as `\xNN`.
 - Tables separate columns, keep numbers intact, and truncate text only between characters. The `uid` column is 10 characters wide and `system` uses 15 characters for interface names.
 - Tables and vertical reports label start times as UTC.
-- Unknown UIDs, start times, and elapsed times appear as `N/A` in text and `null` in JSON and NDJSON.
+- Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear as `N/A` in text and `null` in JSON and NDJSON.
 - `show` and `pid` report failed sections on standard error, print the other sections, and exit with status 1 if any requested section fails. A process that ended meanwhile gives `Process not found`.
 - `show --threads` includes thread state and CPU ticks.
 - `show --descendants` prints an indented tree.
@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `list`, `name`, `user`, and `top` apply `--pid` together with the other filters. A thread ID other than the process ID matches no process and is refused by `show` and `pid`. `top --mem --pid <pid>` reads only the requested process record.
 - `name` and `--name` ignore ASCII case.
-- Regular expression filters honor anchors in lookaheads. Patterns without back-references avoid excessive backtracking on long inputs.
+- Regular expression filters honor anchors in lookaheads. Patterns without back-references or lookaheads avoid excessive backtracking on long inputs.
 - `--state t` selects tracing stops.
 - `--uid` accepts values through 4294967294 and skips processes with an unknown owner.
 - `list`, `name`, `user`, and `top` keep equal sort keys in PID order. Start time sorts compare clock ticks.
