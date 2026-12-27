@@ -44,7 +44,7 @@ add_test(NAME Program.EmbedsInAnotherProject
         --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
         --build-target consumer --build-noclean --build-options
         "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
-        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
         --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
 # It compiles the core library again with four jobs, which takes minutes on a small machine.
 set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")

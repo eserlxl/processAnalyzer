@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
-#ifndef UTILS_TYPES_H
-#define UTILS_TYPES_H
+#pragma once
 
 #include <system_error>
 #include <expected>
@@ -181,5 +180,3 @@ namespace std {
 template <>
 struct is_error_code_enum<utils::UtilsError> : ::std::true_type {};
 } // namespace std
-
-#endif // UTILS_TYPES_H

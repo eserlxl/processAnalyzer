@@ -30,6 +30,9 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 endif()
 
+# Our headers come first, because a parent project can have a folder with the same names.
+include_directories(BEFORE include)
+
 # Create a library for the core logic to be shared with tests
 add_library(processAnalyzerLib STATIC
     src/analyzer/internal/helpers.cpp

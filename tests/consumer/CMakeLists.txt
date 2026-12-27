@@ -12,6 +12,10 @@ set(vendor "${CMAKE_CURRENT_BINARY_DIR}/vendor")
 file(REMOVE_RECURSE "${vendor}")
 file(COPY ../../CMakeLists.txt ../../include ../../src DESTINATION "${vendor}"
     PATTERN consumer EXCLUDE) # This folder can be below src.
+# The application has a header with the name and the include guard of one of ours, and an old way to name its folder.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/include/utils/types.h"
+    "#ifndef UTILS_TYPES_H\n#define UTILS_TYPES_H\nstruct OwnType {};\n#endif\n")
+include_directories("${CMAKE_CURRENT_BINARY_DIR}/include")
 add_subdirectory("${vendor}" processAnalyzer)
 if(TARGET processAnalyzer)
     message(FATAL_ERROR "The parent project got the program too.")
@@ -20,10 +24,7 @@ export(TARGETS processAnalyzerLib processAnalyzerCliLib FILE targets.cmake)
 install(TARGETS processAnalyzerLib processAnalyzerCliLib EXPORT consumer)
 install(EXPORT consumer DESTINATION lib/cmake/consumer)
 
-# The application has a header with the name of one of ours.
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/include/utils/types.h" "#error This is the header of the application\n")
 add_executable(consumer main.cc)
-target_include_directories(consumer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
 target_link_libraries(consumer PRIVATE processAnalyzerLib)
 
 # The headers need C++23, also in a project with an older default.
