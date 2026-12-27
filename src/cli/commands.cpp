@@ -744,14 +744,20 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 }
 
 // An empty listing does not prove that there is no such process.
-void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const std::filesystem::path& procPath) {
+void explainNoMatch(const ParsedArguments& args, ProcessFilter filter, const ProcessAnalyzer& analyzer) {
     constexpr std::size_t kernelNameBytes = 15;
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
-    // Whoever may not look into process 1 may not look into the processes of other users either.
-    if (filter.networkConnectionFilter && ::access((procPath / "1" / "fd").c_str(), R_OK) != 0) {
-        std::cerr << "Note: the connections of other users' processes were skipped. Only root can read them.\n";
+    if (!filter.networkConnectionFilter) return;
+    filter.networkConnectionFilter.reset();
+    const auto candidates = analyzer.queryProcesses(filter);
+    const auto isLocked = [&](const ProcessInfo& process) {
+        const auto descriptors = analyzer.getProcPath() / std::to_string(process.pid) / "fd";
+        return ::access(descriptors.c_str(), R_OK) != 0 && errno == EACCES;
+    };
+    if (candidates && std::ranges::any_of(*candidates, isLocked)) {
+        std::cerr << "Note: some processes were skipped, because only root can read their connections.\n";
     }
 }
 
@@ -763,7 +769,7 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return 1;
     }
     printProcesses(args, *processesResult);
-    if (processesResult->empty()) explainNoMatch(args, filter, analyzer.getProcPath());
+    if (processesResult->empty()) explainNoMatch(args, filter, analyzer);
     return 0;
 }
 

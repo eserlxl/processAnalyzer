@@ -405,8 +405,13 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
 
     args.name.reset();
     args.networkPortFilter = 1;
-    EXPECT_TRUE(note().contains("Only root can read them.")) << err.str();
-    mockProc.createDirectoryAt("1/fd");
+    EXPECT_EQ(note(), "");
+    if (::geteuid() == 0) return; // Root can read a locked folder.
+    const auto descriptors = fs::path(std::to_string(parentPid)) / "fd";
+    mockProc.createDirectoryAt(descriptors);
+    fs::permissions(analyzer.getProcPath() / descriptors, fs::perms::none);
+    EXPECT_TRUE(note().contains("only root can read their connections")) << err.str();
+    args.pid = workerPid;
     EXPECT_EQ(note(), "");
 }
 

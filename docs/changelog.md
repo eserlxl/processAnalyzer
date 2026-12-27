@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Connection filters reject unknown values for `--net-protocol` and `--net-state`.
 - `list`, `name`, `user`, `top`, and `summary` report an error and exit with status 1 if they cannot read the proc directory.
 - Empty listings produce `[]` in JSON, just the header in CSV, and no output with NDJSON or `--field`.
-- Empty listings add a note on standard error if the name was longer than the 15 bytes Linux keeps, or if a connection filter had to skip the processes of other users.
+- Empty listings add a note on standard error if the name was longer than the 15 bytes Linux keeps, or if a connection filter had to skip processes that only root can inspect.
 - JSON and NDJSON replace invalid UTF-8 bytes with U+FFFD.
 - The `nice` value is a number in JSON and NDJSON.
 - A one-column CSV quotes an empty field as `""`.

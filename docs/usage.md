@@ -361,7 +361,7 @@ When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched. `list`, `name`, and `user` add a note on standard
 error if the name was longer than 15 bytes, or if a connection filter had to
-skip the processes of other users.
+skip processes that only root can inspect.
 
 Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
 as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`
