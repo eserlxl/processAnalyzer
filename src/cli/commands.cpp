@@ -749,15 +749,20 @@ void explainNoMatch(const ParsedArguments& args, ProcessFilter filter, const Pro
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
-    if (!filter.networkConnectionFilter) return;
+    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
     filter.networkConnectionFilter.reset();
+    filter.executablePathContains.reset();
+    filter.executablePathRegex.reset();
     const auto candidates = analyzer.queryProcesses(filter);
+    // Whoever may read this link may read the links to the sockets as well.
     const auto isLocked = [&](const ProcessInfo& process) {
-        const auto descriptors = analyzer.getProcPath() / std::to_string(process.pid) / "fd";
-        return ::access(descriptors.c_str(), R_OK) != 0 && errno == EACCES;
+        const auto link = analyzer.getProcPath() / std::to_string(process.pid) / "exe";
+        char firstLetter = 0;
+        return ::readlink(link.c_str(), &firstLetter, 1) < 0 && errno == EACCES;
     };
     if (candidates && std::ranges::any_of(*candidates, isLocked)) {
-        std::cerr << "Note: some processes were skipped, because only root can read their connections.\n";
+        std::cerr << "Note: some processes were skipped. "
+                     "Reading their executable paths and connections needs root (CAP_SYS_PTRACE).\n";
     }
 }
 

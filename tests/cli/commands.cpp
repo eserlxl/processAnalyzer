@@ -411,14 +411,31 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
 
     args.name.reset();
     args.networkPortFilter = 1;
-    mockProc.createDirectoryAt("200/fd");
+    mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
-    if (::geteuid() == 0) return; // Root can read a locked folder.
-    mockProc.createDirectoryAt("100/fd");
-    fs::permissions(analyzer.getProcPath() / "100/fd", fs::perms::none);
-    EXPECT_TRUE(note().contains("only root can read their connections")) << err.str();
-    args.pid = workerPid;
-    EXPECT_EQ(note(), "");
+}
+
+TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
+    char firstLetter = 0;
+    if (::readlink("/proc/1/exe", &firstLetter, 1) >= 0 || errno != EACCES) {
+        GTEST_SKIP() << "Process 1 can be inspected";
+    }
+    ProcessAnalyzer live;
+    const auto expectNote = [&](int pid, bool expected) {
+        err.str("");
+        args.pid = pid;
+        EXPECT_EQ(runCommand(args, live), 0);
+        EXPECT_EQ(err.str().contains("some processes were skipped"), expected) << err.str();
+    };
+    args.networkPortFilter = 1;
+    expectNote(1, true);
+    expectNote(::getpid(), false);
+    args.networkPortFilter.reset();
+    args.executablePathFilter = "/no such program";
+    expectNote(1, true);
+    args.executablePathFilter.reset();
+    args.executablePathRegexPattern = "^no such program";
+    expectNote(1, true);
 }
 
 TEST_F(CliCommandsTest, NameFiltersIgnoreAsciiCase) {

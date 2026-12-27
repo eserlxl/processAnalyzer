@@ -17,6 +17,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
 - [Options Reference](#%EF%B8%8F-options-reference)
   - [Filtering Options](#filtering-options)
   - [Sorting Options](#sorting-options)
+  - [Sort Field Reference](#sort-field-reference)
   - [Output Control](#output-control)
   - [Column Reference](#column-reference)
   - [Inspection Options](#inspection-options)
@@ -26,6 +27,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [Advanced Filtering and Sorting](#advanced-filtering-and-sorting)
   - [Detailed Process Inspection](#detailed-process-inspection)
   - [Custom Output Formats](#custom-output-formats)
+- [Quick Start Examples](#-quick-start-examples)
 
 ---
 
@@ -262,7 +264,7 @@ connection filters from `--network <port>` through `--net-state`.
 
 Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
 leave out the running `processAnalyzer`, whose own command line contains the
-pattern.
+pattern, but not a `sudo` or shell that started it.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
@@ -292,12 +294,16 @@ pattern.
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
+Filters for executable paths and connections skip processes that may not be
+inspected, which without root are those of all other users. In a container,
+root needs `CAP_SYS_PTRACE` for them. The path of a program file that was
+replaced or removed ends in ` (deleted)`.
+
 Connection filters look for a socket that matches all the criteria in the
-process's own network namespace. They skip processes whose connections cannot
-be read, which without root are those of all other users. The kernel lists
-`TIME_WAIT` sockets without an owner and omits TCP sockets that are only bound,
-so neither can match a process. A UDP socket with a fixed peer is
-`ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
+process's own network namespace. The kernel lists `TIME_WAIT` sockets without
+an owner and omits TCP sockets that are only bound, so neither can match a
+process. A UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are
+`UNCONN`, as in `ss`.
 
 ### Sorting Options
 
@@ -360,8 +366,8 @@ line and no enclosing array.
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched. `list`, `name`, and `user` add a note on standard
-error if the name was longer than 15 bytes, or if a connection filter had to
-skip processes that only root can inspect.
+error if the name was longer than 15 bytes, or if a filter for executable paths
+or connections had to skip processes that only root can inspect.
 
 Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
 as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`
