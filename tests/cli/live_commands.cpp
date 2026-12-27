@@ -189,7 +189,7 @@ TEST_F(UsageSamplingTest, TopShowsFifteenEqualValuesInPidOrder) {
 }
 
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
-    constexpr unsigned long unit = 1'000'000;
+    constexpr unsigned long long unit = 1'000'000'000'000'000; // more digits than a column has
     constexpr int bothPid = 300;
     const auto zero = MockProc::ProcIoStats{}.toString();
     for (const bool json : {false, true}) {

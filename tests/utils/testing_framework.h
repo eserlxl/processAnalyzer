@@ -92,13 +92,13 @@ public:
     };
     
     struct ProcIoStats {
-        unsigned long rchar = 0;
-        unsigned long wchar = 0;
-        unsigned long syscr = 0;
-        unsigned long syscw = 0;
-        unsigned long readBytes = 0;
-        unsigned long writeBytes = 0;
-        unsigned long cancelledWriteBytes = 0;
+        unsigned long long rchar = 0;
+        unsigned long long wchar = 0;
+        unsigned long long syscr = 0;
+        unsigned long long syscw = 0;
+        unsigned long long readBytes = 0;
+        unsigned long long writeBytes = 0;
+        unsigned long long cancelledWriteBytes = 0;
         [[nodiscard]] std::string toString() const;
     };
 

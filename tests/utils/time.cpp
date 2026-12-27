@@ -213,7 +213,7 @@ TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
     EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%U"), wrong);
     EXPECT_EQ(utils::parseTimestamp("2024-10-14 W04", "%Y-%m-%d W%W"), wrong);
     EXPECT_EQ(utils::parseTimestamp("2024-03-04 01 17:30", "%Y-%m-%d %W %H:%M"), wrong);
-    EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%H:%M %p"), wrong);
+    EXPECT_EQ(utils::parseTimestamp("1:05PM", "%H:%M%p"), wrong);
 }
 
 TEST(TimestampRangeTest, FormatWithoutDayMeansFirstOfMonth) {
