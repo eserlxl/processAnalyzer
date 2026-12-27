@@ -4,13 +4,17 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 
 #include <algorithm>
 #include <bit>
+#include <cerrno>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <sys/inotify.h>
+#include <unistd.h>
 #include <vector>
 
 class StreamQueryProcessesTest : public ::testing::Test {
@@ -50,6 +54,27 @@ TEST_F(StreamQueryProcessesTest, FilterOnlyReturnsMatchingProcesses) {
     }
     ASSERT_EQ(names.size(), 1U);
     EXPECT_EQ(names[0], "bravo_unique");
+}
+
+TEST_F(StreamQueryProcessesTest, PidLookupLeavesOtherProcessesAlone) {
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    const auto otherStat = analyzer.getProcPath() / std::to_string(kPidAlpha) / "stat";
+    ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
+
+    ProcessFilter filter;
+    filter.pidFilter = kPidBravo;
+    std::vector<pid_t> pids;
+    for (const auto& info : analyzer.streamQueryProcesses(filter)) {
+        pids.push_back(info.pid);
+    }
+    EXPECT_EQ(pids, std::vector<pid_t>{kPidBravo});
+
+    inotify_event event{};
+    const auto bytesRead = ::read(events.get(), &event, sizeof(event));
+    const int readError = errno;
+    ASSERT_EQ(bytesRead, -1) << otherStat << " was opened";
+    EXPECT_EQ(readError, EAGAIN);
 }
 
 class StoredStreamTest : public StreamQueryProcessesTest {};

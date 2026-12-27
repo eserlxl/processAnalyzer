@@ -7,6 +7,11 @@
 #include "analyzer/process_model.h"
 #include "analyzer/network_model.h"
 
+#include <array>
+#include <optional>
+#include <regex>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -99,6 +104,59 @@ TEST(FilterHelpersTest, ExecutablePathRegexHitAndMiss) {
     EXPECT_FALSE(Internal::passesStaticFilters(miss, makeProcess()));
 }
 
+TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
+    const auto process = makeProcess();
+    const std::vector<NetworkConnection> connections{makeConn(kSshPort, "LISTEN", "TCP", "10.0.0.5")};
+    ProcessFilter filter;
+    ProcessFilter::NetworkFilterCriteria networkFilter;
+    struct StringFilterCase {
+        const char* field;
+        std::optional<std::string>& text;
+        std::optional<std::regex>& pattern;
+        const char* matchingText;
+        const char* matchingPattern;
+    };
+    const auto cases = std::to_array<StringFilterCase>({
+        {
+            .field = "name", .text = filter.nameContains, .pattern = filter.nameRegex,
+            .matchingText = "fire", .matchingPattern = "fox$",
+        },
+        {
+            .field = "command line", .text = filter.cmdlineContains, .pattern = filter.cmdlineRegex,
+            .matchingText = "firefox", .matchingPattern = "remote$",
+        },
+        {
+            .field = "executable path", .text = filter.executablePathContains, .pattern = filter.executablePathRegex,
+            .matchingText = "/usr/bin", .matchingPattern = "fox$",
+        },
+        {
+            .field = "remote address", .text = networkFilter.remoteAddressContains,
+            .pattern = networkFilter.remoteAddressRegex, .matchingText = "10.", .matchingPattern = "[.]5$",
+        },
+    });
+    const auto matches = [&] {
+        return Internal::passesStaticFilters(filter, process) &&
+               Internal::passesNetworkFilter(networkFilter, connections);
+    };
+
+    for (const auto& [field, text, pattern, matchingText, matchingPattern] : cases) {
+        SCOPED_TRACE(field);
+        text = matchingText;
+        pattern.emplace(matchingPattern);
+        EXPECT_TRUE(matches());
+
+        pattern.emplace("^absent$");
+        EXPECT_FALSE(matches()) << "Only the text matches";
+
+        text = "absent";
+        pattern.emplace(matchingPattern);
+        EXPECT_FALSE(matches()) << "Only the pattern matches";
+
+        text.reset();
+        pattern.reset();
+    }
+}
+
 TEST(FilterHelpersTest, StateFilterMatchAndNonMatch) {
     ProcessFilter match;
     match.stateFilter = 'S';
@@ -144,6 +202,25 @@ TEST(FilterHelpersTest, ThreadRangeEdges) {
     ProcessFilter aboveMax;
     aboveMax.maxThreads = kProcThreads - 1;
     EXPECT_FALSE(Internal::passesStaticFilters(aboveMax, makeProcess()));
+}
+
+TEST(FilterHelpersTest, MemoryRangeEdges) {
+    ProcessFilter filter;
+    filter.minResidentMemoryKB = kProcRssKb - 1;
+    filter.maxResidentMemoryKB = kProcRssKb + 1;
+    filter.minVirtualMemoryKB = kProcVmKb - 1;
+    filter.maxVirtualMemoryKB = kProcVmKb + 1;
+    for (const auto& [field, memory] : {
+             std::pair{"resident", &ProcessInfo::residentMemory},
+             std::pair{"virtual", &ProcessInfo::virtualMemory},
+         }) {
+        for (const int offset : {-2, -1, 1, 2}) {
+            SCOPED_TRACE(std::string(field) + " " + std::to_string(offset));
+            auto process = makeProcess();
+            process.*memory += offset;
+            EXPECT_EQ(Internal::passesStaticFilters(filter, process), offset == -1 || offset == 1);
+        }
+    }
 }
 
 TEST(FilterHelpersTest, PpidFilterMatchAndNonMatch) {

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <generator>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -44,8 +45,43 @@ TEST_F(StreamTest, StreamProcessesYieldsBuiltProcesses) {
     for (const auto& info : analyzer.streamProcesses()) {
         pids.push_back(info.pid);
     }
-    std::ranges::sort(pids);
     EXPECT_EQ(pids, (std::vector<pid_t>{kPidA, kPidB}));
+}
+
+TEST_F(StreamTest, SkipsAProcessWithoutARecord) {
+    mockProc->createProcFile(kPidA, "stat", std::to_string(kPidA) + " (alpha\n");
+
+    const auto checkRecords = [](const char* streamName, std::generator<ProcessInfo> records) {
+        SCOPED_TRACE(streamName);
+        std::vector<pid_t> pids;
+        for (const auto& info : records) {
+            pids.push_back(info.pid);
+        }
+        EXPECT_EQ(pids, std::vector<pid_t>{kPidB});
+    };
+
+    checkRecords("streamProcesses", analyzer.streamProcesses());
+    checkRecords("streamQueryProcesses", analyzer.streamQueryProcesses());
+}
+
+TEST_F(StreamTest, ReadsEachRecordWhenItIsAskedFor) {
+    const auto checkRecords = [this](const char* streamName, std::generator<ProcessInfo> records,
+                                     const char* newName) {
+        SCOPED_TRACE(streamName);
+        auto it = records.begin();
+        ASSERT_NE(it, records.end());
+        ASSERT_EQ((*it).pid, kPidA);
+
+        mockProc->createStat(kPidB, {.pid = kPidB, .comm = newName, .ppid = 1});
+        ++it;
+        ASSERT_NE(it, records.end());
+        const auto& second = *it;
+        EXPECT_EQ(second.pid, kPidB);
+        EXPECT_EQ(second.name, newName);
+    };
+
+    checkRecords("streamProcesses", analyzer.streamProcesses(), "charlie");
+    checkRecords("streamQueryProcesses", analyzer.streamQueryProcesses(), "delta");
 }
 
 TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
