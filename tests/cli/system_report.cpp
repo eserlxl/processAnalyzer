@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Eser KUBALI
+
+#include "gtest/gtest.h"
+#include "cli/commands.h"
+
+#include <chrono>
+#include <expected>
+#include <string>
+#include <system_error>
+
+namespace {
+
+struct Printed {
+    int exitCode = 0;
+    std::string out;
+    std::string err;
+};
+
+Printed print(const SystemReport& report, bool asJson) {
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    Printed printed{.exitCode = printSystemReport(report, asJson), .out = {}, .err = {}};
+    printed.out = testing::internal::GetCapturedStdout();
+    printed.err = testing::internal::GetCapturedStderr();
+    return printed;
+}
+
+SystemReport unreadableReport() {
+    const auto denied = std::unexpected(std::make_error_code(std::errc::permission_denied));
+    return {
+        .info = denied, .loadAverage = denied, .cpuUsage = denied, .perCpuUsage = denied,
+        .memory = denied, .disks = denied, .network = denied, .networkRates = denied,
+        .diskIo = denied, .diskIoRates = denied, .activity = denied, .activityRates = denied,
+    };
+}
+
+} // namespace
+
+// No value occurs twice, so a value in the wrong place shows.
+TEST(SystemReportTest, ShowsEveryValue) {
+    constexpr unsigned long long gib = 1024ULL * 1024 * 1024;
+    const SystemReport report{
+        .info = SystemInfo{
+            .uptime = std::chrono::seconds{93784}, .kernelVersion = "Linux version 6.0.0-test", .osName = "Test OS", .hostname = "host",
+        },
+        .loadAverage = SystemLoadAverage{.oneMin = 0.25, .fiveMin = 1.5, .fifteenMin = 17.75},
+        .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5},
+        .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
+        .memory = SystemMemoryInfo{
+            .memTotal = 16777216, .memFree = 2097152, .memAvailable = 8388608, .buffers = 524288, .cached = 4194304,
+            .swapTotal = 3145728, .swapFree = 1048576,
+        },
+        .disks = std::vector<MountPointInfo>{
+            {.mountPoint = "/", .filesystemType = "ext4", .device = "/dev/sda1",
+             .totalSpaceBytes = 400 * gib, .freeSpaceBytes = 300 * gib, .availableSpaceBytes = 200 * gib,},
+            {.mountPoint = "/boot", .filesystemType = "vfat", .device = "/dev/sda2",
+             .totalSpaceBytes = 7 * gib, .freeSpaceBytes = 6 * gib, .availableSpaceBytes = 5 * gib,},
+        },
+        .network = std::vector<NetworkInterfaceStats>{
+            {.interfaceName = "lo", .rxBytes = 101, .rxPackets = 102, .rxErrors = 103, .rxDropped = 104,
+             .txBytes = 105, .txPackets = 106, .txErrors = 107, .txDropped = 108,},
+            {.interfaceName = "br-0123456789ab", .rxBytes = 99999999999999, .rxPackets = 202, .rxErrors = 203, .rxDropped = 204,
+             .txBytes = 205, .txPackets = 206, .txErrors = 207, .txDropped = 208,},
+        },
+        .networkRates = std::vector<NetworkInterfaceRates>{
+            {.interfaceName = "lo", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
+            {.interfaceName = "br-0123456789ab", .rxBytesPerSec = 401, .txBytesPerSec = 402, .rxPacketsPerSec = 403, .txPacketsPerSec = 404},
+        },
+        .diskIo = std::vector<DiskIoDeviceStats>{
+            {.deviceName = "sda", .readsCompleted = 501, .readsMerged = 502, .sectorsRead = 503, .readTimeMs = 504,
+             .writesCompleted = 505, .writesMerged = 506, .sectorsWritten = 507, .writeTimeMs = 508,
+             .ioProgressMs = 509, .ioWeightedTimeMs = 510, .ioInProgress = 511,},
+            {.deviceName = "nvme0n1", .readsCompleted = 601, .readsMerged = 602, .sectorsRead = 603, .readTimeMs = 604,
+             .writesCompleted = 605, .writesMerged = 606, .sectorsWritten = 607, .writeTimeMs = 608,
+             .ioProgressMs = 609, .ioWeightedTimeMs = 610, .ioInProgress = 611,},
+        },
+        .diskIoRates = std::vector<DiskIoDeviceRates>{
+            {.deviceName = "sda", .readsPerSec = 701.25, .writesPerSec = 702.25, .sectorsReadPerSec = 703.25, .sectorsWrittenPerSec = 704.25},
+            {.deviceName = "nvme0n1", .readsPerSec = 801, .writesPerSec = 802, .sectorsReadPerSec = 803, .sectorsWrittenPerSec = 804},
+        },
+        .activity = SystemActivityStats{
+            .interruptsTotal = 901, .interruptsByNumber = {902}, .contextSwitches = 903, .processesForked = 904,
+        },
+        .activityRates = SystemActivityRates{.contextSwitchesPerSec = 905.25, .interruptsPerSec = 906.25, .processForkRate = 907.25},
+    };
+
+    const auto text = print(report, /*asJson=*/false);
+    EXPECT_EQ(text.exitCode, 0);
+    EXPECT_EQ(text.err, "");
+    EXPECT_EQ(text.out, R"(=== System Information ===
+Hostname:           host
+OS:                 Test OS
+Kernel:             Linux version 6.0.0-test
+Uptime:             1d 2h 3m 4s
+
+=== Load Average ===
+1 min:              0.25
+5 min:              1.5
+15 min:             17.75
+
+=== CPU Usage (200 ms sample) ===
+Total:              37.5%
+Core 0:             62.5%
+Core 5:             12.5%
+
+=== Memory (MiB) ===
+Total:              16384
+Free:               2048
+Available:          8192
+Buffers:            512
+Cached:             4096
+Swap Total:         3072
+Swap Free:          1024
+
+=== Disk Usage ===
+Device               Mount Point              Total(GiB)  Free(GiB) Avail(GiB)
+------------------------------------------------------------------------------
+/dev/sda1            /                             400.0      300.0      200.0
+/dev/sda2            /boot                           7.0        6.0        5.0
+
+=== Network Interfaces ===
+Interface             RX Bytes       TX Bytes     RX Packets     TX Packets
+---------------------------------------------------------------------------
+lo                         101            105            102            106
+br-0123456789ab 99999999999999            205            202            206
+
+=== Network Interface Rates (200 ms sample) ===
+Interface             RX bytes/s       TX bytes/s
+-------------------------------------------------
+lo                           302              303
+br-0123456789ab              401              402
+
+=== Disk I/O Stats ===
+Device                  Reads         Writes     Rd Sectors     Wr Sectors
+--------------------------------------------------------------------------
+sda                       501            505            503            507
+nvme0n1                   601            605            603            607
+
+=== Disk I/O Rates (200 ms sample) ===
+Device                Reads/s       Writes/s
+--------------------------------------------
+sda                     701.2          702.2
+nvme0n1                 801.0          802.0
+
+=== System Activity ===
+Context Switches:   903
+Interrupts:         901
+Forks:              904
+
+=== System Activity Rates (200 ms sample) ===
+Context Switches/s: 905.2
+Interrupts/s:       906.2
+Forks/s:            907.2
+)");
+    const auto json = print(report, /*asJson=*/true);
+    EXPECT_EQ(json.exitCode, 0);
+    EXPECT_EQ(json.err, "");
+    EXPECT_EQ(json.out,
+        "{\n"
+        R"(  "system_info": {"hostname": "host", "os_name": "Test OS", "kernel_version": "Linux version 6.0.0-test", "uptime_seconds": 93784},)" "\n"
+        R"(  "load_average": {"one": 0.25, "five": 1.5, "fifteen": 17.75},)" "\n"
+        R"(  "cpu_usage_percent": 37.5,)" "\n"
+        R"(  "per_cpu": [{"cpu_id": 0, "usage_percent": 62.5}, {"cpu_id": 5, "usage_percent": 12.5}],)" "\n"
+        R"(  "memory_kb": {"total": 16777216, "free": 2097152, "available": 8388608, "buffers": 524288, "cached": 4194304, )"
+        R"("swap_total": 3145728, "swap_free": 1048576},)" "\n"
+        R"(  "disk_usage": [{"device": "/dev/sda1", "mount_point": "/", "filesystem_type": "ext4", )"
+        R"("total_bytes": 429496729600, "free_bytes": 322122547200, "available_bytes": 214748364800}, )"
+        R"({"device": "/dev/sda2", "mount_point": "/boot", "filesystem_type": "vfat", )"
+        R"("total_bytes": 7516192768, "free_bytes": 6442450944, "available_bytes": 5368709120}],)" "\n"
+        R"(  "network_interfaces": [{"interface": "lo", "rx_bytes": 101, "tx_bytes": 105, "rx_packets": 102, "tx_packets": 106}, )"
+        R"({"interface": "br-0123456789ab", "rx_bytes": 99999999999999, "tx_bytes": 205, "rx_packets": 202, "tx_packets": 206}],)" "\n"
+        R"(  "network_interface_rates": [{"interface": "lo", "rx_bytes_per_sec": 301.75, "tx_bytes_per_sec": 302.75, )"
+        R"("rx_packets_per_sec": 303.75, "tx_packets_per_sec": 304.75}, )"
+        R"({"interface": "br-0123456789ab", "rx_bytes_per_sec": 401, "tx_bytes_per_sec": 402, )"
+        R"("rx_packets_per_sec": 403, "tx_packets_per_sec": 404}],)" "\n"
+        R"(  "disk_io_stats": [{"device": "sda", "reads_completed": 501, "writes_completed": 505, "sectors_read": 503, "sectors_written": 507}, )"
+        R"({"device": "nvme0n1", "reads_completed": 601, "writes_completed": 605, "sectors_read": 603, "sectors_written": 607}],)" "\n"
+        R"(  "disk_io_rates": [{"device": "sda", "reads_per_sec": 701.25, "writes_per_sec": 702.25, )"
+        R"("sectors_read_per_sec": 703.25, "sectors_written_per_sec": 704.25}, )"
+        R"({"device": "nvme0n1", "reads_per_sec": 801, "writes_per_sec": 802, )"
+        R"("sectors_read_per_sec": 803, "sectors_written_per_sec": 804}],)" "\n"
+        R"(  "system_activity": {"context_switches": 903, "interrupts": 901, "forks": 904},)" "\n"
+        R"(  "system_activity_rates": {"context_switches_per_sec": 905.25, "interrupts_per_sec": 906.25, "forks_per_sec": 907.25})" "\n"
+        "}\n");
+}
+
+TEST(SystemReportTest, NamesUnreadableParts) {
+    const auto report = unreadableReport();
+    for (const bool asJson : {false, true}) {
+        const auto printed = print(report, asJson);
+        EXPECT_EQ(printed.exitCode, 1);
+        EXPECT_EQ(printed.out, "");
+        EXPECT_EQ(printed.err,
+            "Error reading system information: Permission denied\n"
+            "Error reading load average: Permission denied\n"
+            "Error reading CPU usage: Permission denied\n"
+            "Error reading per-CPU usage: Permission denied\n"
+            "Error reading memory: Permission denied\n"
+            "Error reading disk usage: Permission denied\n"
+            "Error reading network interfaces: Permission denied\n"
+            "Error reading network interface rates: Permission denied\n"
+            "Error reading disk I/O stats: Permission denied\n"
+            "Error reading disk I/O rates: Permission denied\n"
+            "Error reading system activity: Permission denied\n"
+            "Error reading system activity rates: Permission denied\n");
+    }
+}
+
+TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
+    auto report = unreadableReport();
+    report.perCpuUsage = PerCpuUsage{};
+    constexpr SystemMemoryInfo withoutSwap{
+        .memTotal = 5120, .memFree = 4096, .memAvailable = 3072, .buffers = 2048, .cached = 1024,
+    };
+    report.memory = withoutSwap;
+    report.disks.emplace();
+    report.network.emplace();
+    report.networkRates.emplace();
+    report.diskIo.emplace();
+    report.diskIoRates.emplace();
+    const auto text = print(report, /*asJson=*/false);
+    EXPECT_EQ(text.exitCode, 0);
+    EXPECT_EQ(text.out,
+        "\n=== Memory (MiB) ===\n"
+        "Total:              5\n"
+        "Free:               4\n"
+        "Available:          3\n"
+        "Buffers:            2\n"
+        "Cached:             1\n");
+    const auto json = print(report, /*asJson=*/true);
+    EXPECT_EQ(json.exitCode, 0);
+    EXPECT_EQ(json.out,
+        "{\n"
+        R"(  "per_cpu": [],)" "\n"
+        R"(  "memory_kb": {"total": 5120, "free": 4096, "available": 3072, "buffers": 2048, "cached": 1024, "swap_total": 0, "swap_free": 0},)" "\n"
+        R"(  "disk_usage": [],)" "\n"
+        R"(  "network_interfaces": [],)" "\n"
+        R"(  "network_interface_rates": [],)" "\n"
+        R"(  "disk_io_stats": [],)" "\n"
+        R"(  "disk_io_rates": [])" "\n"
+        "}\n");
+}

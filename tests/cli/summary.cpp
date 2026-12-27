@@ -86,20 +86,22 @@ TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {
                    "\"total_threads\": 1, \"total_resident_kb\": 0, \"total_virtual_kb\": 0}\n");
 }
 
-// The human report carries the labelled sections a reader scans for.
-TEST(SummaryTest, HumanOutputContainsKeyLabels) {
+TEST(SummaryTest, PrintsCompleteTextReport) {
     const std::vector<ProcessInfo> procs = {
-        makeProc("S", 2, 2048, 8192),
+        makeProc("S", 2, 51200, 102400),
+        makeProc("S", 4, 51200, 102400),
+        makeProc("Z", 1, 0, 0),
     };
     testing::internal::CaptureStdout();
     printProcessSummary(summarizeProcesses(procs), /*asJson=*/false);
-    const std::string out = testing::internal::GetCapturedStdout();
-
-    EXPECT_NE(out.find("Process Summary"), std::string::npos);
-    EXPECT_NE(out.find("Total processes:"), std::string::npos);
-    EXPECT_NE(out.find("By state:"), std::string::npos);
-    EXPECT_NE(out.find("Zombies:"), std::string::npos);
-    EXPECT_NE(out.find("Total threads:"), std::string::npos);
-    EXPECT_TRUE(out.contains("Total RSS:        2048 KB (2 MiB)\n")) << out;
-    EXPECT_TRUE(out.contains("Total VM:         8192 KB (8 MiB)\n")) << out;
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "=== Process Summary ===\n"
+              "Total processes:  3\n"
+              "\nBy state:\n"
+              "  S     2\n"
+              "  Z     1\n"
+              "\nZombies:          1\n"
+              "Total threads:    7\n"
+              "Total RSS:        102400 KB (100 MiB)\n"
+              "Total VM:         204800 KB (200 MiB)\n");
 }

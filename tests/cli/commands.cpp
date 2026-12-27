@@ -904,16 +904,34 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
     EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
 }
 
-// The first scan cannot finish reading the FIFO until the next counters are in place.
-std::jthread serveFirstSample(const fs::path& file, std::string first) {
-    const auto next = file.string() + ".next";
-    fs::rename(file, next);
-    EXPECT_EQ(::mkfifo(file.c_str(), 0600), 0);
-    return std::jthread([file, next, first = std::move(first)] {
-        std::ofstream fifo(file);
-        fs::rename(next, file);
-        fifo << first;
+// The first reads of the file get another text. None of them can finish before the file for the next one is in place.
+std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1) {
+    const auto withLeft = [file](int left) { return file.string() + "." + std::to_string(left); };
+    fs::rename(file, withLeft(0));
+    for (int left = 1; left <= reads; ++left) {
+        EXPECT_EQ(::mkfifo(withLeft(left).c_str(), 0600), 0);
+    }
+    fs::rename(withLeft(reads), file);
+    return std::jthread([=, text = std::move(text)] {
+        for (int left = reads - 1; left >= 0; --left) {
+            std::ofstream fifo(file);
+            fs::rename(withLeft(left), file);
+            fifo << text;
+        }
     });
+}
+
+TEST_F(UsageSamplingTest, PerfShowsReadsAndWrites) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    constexpr unsigned long written = 1'000'000;
+    mockProc->buildProcess(workerPid).withName("worker").withIoStats({.writeBytes = written}).create();
+    const auto args = parseCommand({"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--perf", "20"});
+    ASSERT_TRUE(args.has_value());
+    // The process record takes the first read.
+    const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "io", MockProc::ProcIoStats{}.toString(), 2);
+    const auto output = commandOutput(mockRootPath, *args);
+    EXPECT_TRUE(std::regex_search(output, std::regex(
+        "\nPerformance \\(20 ms sample\\):\n  CPU:         0\\.0%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
@@ -926,7 +944,7 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
     constexpr unsigned long busyTicks = 100;
     worker.utime = busyTicks;
     mockProc->createStat(workerPid, worker);
-    const auto change = serveFirstSample(mockRootPath / std::to_string(workerPid) / "stat", first);
+    const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
 
     const auto output = commandOutput(mockRootPath, *args);
     constexpr std::string_view prefix = R"([{"pid": 200, "cpu_percent": )";
@@ -947,8 +965,8 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
                                : parseCommand({"processAnalyzer", "top", "--io"});
         ASSERT_TRUE(args);
-        const auto reader = serveFirstSample(mockRootPath / std::to_string(parentPid) / "io", zero);
-        const auto writer = serveFirstSample(mockRootPath / std::to_string(workerPid) / "io", zero);
+        const auto reader = serveFirstReads(mockRootPath / std::to_string(parentPid) / "io", zero);
+        const auto writer = serveFirstReads(mockRootPath / std::to_string(workerPid) / "io", zero);
         const auto output = commandOutput(mockRootPath, *args);
 
         const auto rows = json
@@ -1022,7 +1040,6 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
 
 TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
-    const auto dir = mockRootPath / std::to_string(workerPid);
     MockProc::ProcStatData stat{.pid = workerPid, .comm = "bash", .starttime = 1};
     const auto original = stat.toString();
     stat.comm = "python3";
@@ -1033,19 +1050,9 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
     for (const bool byIo : {false, true}) {
         SCOPED_TRACE(byIo ? "I/O" : "CPU");
         args.topByIo = byIo;
-        mockProc->createProcFile(workerPid, "stat.next", stat.toString());
-        fs::remove(dir / "stat");
-        ASSERT_EQ(::mkfifo((dir / "stat").c_str(), 0600), 0);
-        ASSERT_EQ(::mkfifo((dir / "stat.first").c_str(), 0600), 0);
-
+        mockProc->createStat(workerPid, stat);
         // Only the filter and the first sample see the shell before it calls exec.
-        const std::jthread replace([&] {
-            for (const auto* next : {"stat.first", "stat.next"}) {
-                std::ofstream current(dir / "stat");
-                fs::rename(dir / next, dir / "stat");
-                current << original;
-            }
-        });
+        const auto shell = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", original, 2);
         std::ostringstream out;
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
@@ -1063,41 +1070,21 @@ TEST_F(CliCommandsTest, PortsAreShown) {
     mockProc.createFileAt("100/net/tcp", "header\n0: " + loopback4 + ":1F90 " + loopback4 + ":0050 01" + rest + "10001\n");
     mockProc.createFileAt("100/net/tcp6",
         "header\n0: " + loopback6 + ":1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
-        "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF 01" + rest + "10003\n");
+        "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF FFFFFFFFFFFFFFFFFFFFFFFF00000000:FFFF 01" + rest + "10003\n");
     args.command = "show";
     args.pid = parentPid;
     args.selectedColumns.clear();
     args.showNetworkConnections = true;
     expectSuccess();
 
-    const std::string longest = "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535";
-    const auto column = [&](std::string text) { return text.append(longest.size() + 1 - text.size(), ' '); };
     const auto output = out.str();
-    EXPECT_TRUE(output.ends_with(
-        "  Proto    " + column("Local Address") + column("Remote Address") + "State\n"
-        "  " + std::string((2 * longest.size()) + 22, '-') + "\n"
-        "  TCP      " + column("127.0.0.1:8080") + column("127.0.0.1:80") + "ESTABLISHED\n"
-        "  TCP6     " + column("[::1]:8080") + column("*:*") + "LISTEN\n"
-        "  TCP6     " + column(longest) + column(longest) + "ESTABLISHED\n")) << output;
-}
-
-TEST_F(CliCommandsTest, ThreadColumns) {
-    constexpr int threadId = 101;
-    constexpr unsigned long userTicks = 120;
-    constexpr unsigned long kernelTicks = 35;
-    MockProc::AddThreadOptions thread;
-    thread.name = "pool";
-    thread.statData.state = 'S';
-    thread.statData.utime = userTicks;
-    thread.statData.stime = kernelTicks;
-    mockProc.addThread(parentPid, threadId, thread);
-    args.command = "show";
-    args.pid = parentPid;
-    args.selectedColumns.clear();
-    args.showThreads = true;
-    expectSuccess();
-    EXPECT_TRUE(out.str().contains("\n  TID      State User ticks   Kernel ticks Name\n")) << out.str();
-    EXPECT_TRUE(out.str().contains("\n  101      S     120          35           pool\n")) << out.str();
+    EXPECT_EQ(output.substr(std::min(output.find("\nNetwork"), output.size())),
+        "\nNetwork Connections:\n"
+        "  Proto    Local Address                                   Remote Address                          State\n"
+        "  ------------------------------------------------------------------------------------------------------------\n"
+        "  TCP      127.0.0.1:8080                                  127.0.0.1:80                            ESTABLISHED\n"
+        "  TCP6     [::1]:8080                                      *:*                                     LISTEN\n"
+        "  TCP6     [ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535 [ffff:ffff:ffff:ffff:ffff:ffff::]:65535 ESTABLISHED\n");
 }
 
 TEST_F(CliCommandsTest, DescendantsAsTree) {
@@ -1160,35 +1147,6 @@ TEST_F(CliCommandsTest, SystemJson) {
 
     EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
-}
-
-TEST_F(CliCommandsTest, SystemJsonDistinguishesFreeAndAvailableMemory) {
-    populateSystemTree();
-    args.command = "system";
-    args.outputFormat = "json";
-
-    expectSuccess();
-
-    EXPECT_TRUE(out.str().contains(R"("free": 524288, "available": 786432,)")) << out.str();
-}
-
-TEST_F(CliCommandsTest, InterfaceCountersAndRatesAlignForFullLengthNames) {
-    populateSystemTree();
-    mockProc.createNetDev({{.interface = "lo"}, {.interface = "br-0123456789ab"}});
-    args.command = "system";
-    expectSuccess();
-
-    std::istringstream rows(out.str());
-    std::string row;
-    std::vector<std::size_t> columns;
-    while (std::getline(rows, row)) {
-        if (row.starts_with("lo ") || row.starts_with("br-0123456789ab ")) {
-            columns.push_back(row.find_first_not_of(' ', row.find(' ')));
-        }
-    }
-    ASSERT_EQ(columns.size(), 4U);
-    EXPECT_EQ(columns[0], columns[1]) << out.str();
-    EXPECT_EQ(columns[2], columns[3]) << out.str();
 }
 
 using SystemWithoutThreadsTest = CliCommandsTest;
@@ -1431,6 +1389,14 @@ TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}]\n");
+
+    out.str("");
+    args.outputFormat.reset();
+    expectSuccess();
+    EXPECT_EQ(out.str(),
+        "=== Top processes by resident memory ===\n"
+        "PID            RSS (KB)  NAME\n"
+        "200                 300  worker\n");
 }
 
 TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
@@ -1642,17 +1608,19 @@ TEST_F(TerminalTextTest, ListTreeHonorsSortByAndEscapesText) {
         << defaultOrder;
 }
 
-TEST_F(TerminalTextTest, ShowEscapesAllSectionsAndSeparatesMemoryMapColumns) {
+TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
     constexpr int targetPid = 400;
     constexpr int threadId = 401;
-    constexpr int openFd = 3;
+    constexpr int openFd = 12;
+    constexpr unsigned long userTicks = 120;
+    constexpr unsigned long kernelTicks = 35;
     mockProc.buildProcess(targetPid)
         .withName("app\x1b[31m\n")
         .withCmdline({"app", "\t\x1b[32marg"})
         .withExe("/tmp/exe\x1b[33mpath")
         .withCwd("/tmp/cwd\tdir")
         .withFd(openFd, "/tmp/open\x1b[34mfile")
-        .withEnviron({{"KEY", "val\n\x1b[35m"}})
+        .withEnviron({{"KEY", "val\n\x1b[35m"}, {"LANG", "C"}})
         .withMaps({
             MockProc::ProcMapEntry{
                 .addressRange = "558b990d8000-558b990da000",
@@ -1669,8 +1637,15 @@ TEST_F(TerminalTextTest, ShowEscapesAllSectionsAndSeparatesMemoryMapColumns) {
 
     MockProc::AddThreadOptions threadOpts;
     threadOpts.name = "thr\x1b[31m\t1";
+    threadOpts.statData.state = 'D';
+    threadOpts.statData.utime = userTicks;
+    threadOpts.statData.stime = kernelTicks;
     mockProc.addThread(targetPid, threadId, threadOpts);
-    mockProc.createProcFile(targetPid, "cgroup", "0:cpu:/slice/\x1b[31munit\tname\n");
+    mockProc.createProcFile(targetPid, "limits",
+        "Limit                     Soft Limit           Hard Limit           Units     \n"
+        "Max open files            1024                 524288               files     \n"
+        "Max nice priority         0                    40                   \n");
+    mockProc.createProcFile(targetPid, "cgroup", "7:cpu,cpuacct:/slice/\x1b[31munit\tname\n0::/init.scope\n");
 
     args.command = "show";
     args.pid = targetPid;
@@ -1679,24 +1654,51 @@ TEST_F(TerminalTextTest, ShowEscapesAllSectionsAndSeparatesMemoryMapColumns) {
     args.showThreads = true;
     args.showEnv = true;
     args.showMemoryMaps = true;
+    args.showLimits = true;
     args.showCgroupInfo = true;
     expectSuccess();
-
-    const std::string output = out.str();
-    expectNoRawControlBytes(output);
-    EXPECT_NE(output.find("Name:              app\\x1b[31m\\n"), std::string::npos) << output;
-    EXPECT_NE(output.find("Executable Path:   /tmp/exe\\x1b[33mpath"), std::string::npos) << output;
-    EXPECT_NE(output.find("Working Directory: /tmp/cwd\\tdir"), std::string::npos) << output;
-    EXPECT_NE(output.find("Command:           app \\t\\x1b[32marg"), std::string::npos) << output;
-    EXPECT_NE(output.find("/tmp/open\\x1b[34mfile"), std::string::npos) << output;
-    EXPECT_NE(output.find("thr\\x1b[31m\\t1"), std::string::npos) << output;
-    EXPECT_NE(output.find("KEY=val\\n\\x1b[35m"), std::string::npos) << output;
-    EXPECT_NE(output.find("0:cpu:/slice/\\x1b[31munit\\tname"), std::string::npos) << output;
-    EXPECT_NE(output.find("/lib/\\x1b[36mfoo.so"), std::string::npos) << output;
-    // Address ranges and permissions must never run together.
-    EXPECT_EQ(output.find("558b990d8000-558b990da000r--p"), std::string::npos) << output;
-    EXPECT_NE(output.find("558b990d8000-558b990da000         r--p"), std::string::npos) << output;
-    EXPECT_NE(output.find("ffffffffffffffff-ffffffffffffffff rw-p"), std::string::npos) << output;
+    EXPECT_EQ(out.str(),
+        "PID:               400\n"
+        "PPID:              1\n"
+        "UID:               N/A\n"
+        "User:              Unknown\n"
+        "Name:              app\\x1b[31m\\n\n"
+        "State:             R\n"
+        "Nice Value:        0\n"
+        "RSS Memory:        0 KB\n"
+        "Virtual Memory:    0 KB\n"
+        "Threads:           1\n"
+        "Start Time (UTC):  N/A\n"
+        "Elapsed Time:      N/A\n"
+        "Executable Path:   /tmp/exe\\x1b[33mpath\n"
+        "Working Directory: /tmp/cwd\\tdir\n"
+        "CPU User Time:     0 ticks\n"
+        "CPU Kernel Time:   0 ticks\n"
+        "IO Read:           N/A\n"
+        "IO Write:          N/A\n"
+        "Command:           app \\t\\x1b[32marg\n"
+        "\nOpen Files:\n"
+        "  fd  12: /tmp/open\\x1b[34mfile\n"
+        "\nThreads:\n"
+        "  TID      State User ticks   Kernel ticks Name\n"
+        "  ---------------------------------------------------------\n"
+        "  401      D     120          35           thr\\x1b[31m\\t1\n"
+        "\nEnvironment Variables:\n"
+        "  KEY=val\\n\\x1b[35m\n"
+        "  LANG=C\n"
+        "\nMemory Maps:\n"
+        "  Address Range                     Perms  Pathname\n"
+        "  --------------------------------------------------------------------------\n"
+        "  558b990d8000-558b990da000         r--p   /lib/\\x1b[36mfoo.so\n"
+        "  ffffffffffffffff-ffffffffffffffff rw-p   [max]\n"
+        "\nResource Limits:\n"
+        "  Limit                     Soft Limit           Hard Limit           Units\n"
+        "  -----------------------------------------------------------------------------\n"
+        "  Max open files            1024                 524288               files\n"
+        "  Max nice priority         0                    40                   \n"
+        "\nCgroup Membership:\n"
+        "  7:cpu,cpuacct:/slice/\\x1b[31munit\\tname\n"
+        "  0::/init.scope\n");
 }
 
 TEST_F(TerminalTextTest, TopByMemoryKeepsEqualSizesInPidOrder) {

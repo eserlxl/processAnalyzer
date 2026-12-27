@@ -195,19 +195,36 @@ struct SectionCheck {
     }
 };
 
-int printSystemJson(const ProcessAnalyzer& analyzer) {
-    const auto sampleDuration = std::chrono::milliseconds(kCpuSampleMs);
+SystemReport readSystemReport(const ProcessAnalyzer& analyzer) {
+    const auto sample = std::chrono::milliseconds(kCpuSampleMs);
     // The default policy lets independent samples overlap when threads are available.
-    auto fCpu       = std::async([&]{ return analyzer.getSystemCpuUsage(sampleDuration); });
-    auto fPerCpu    = std::async([&]{ return analyzer.getPerCpuUsage(sampleDuration); });
-    auto fNetRates  = std::async([&]{ return analyzer.getNetworkInterfaceRates(sampleDuration); });
-    auto fDiskRates = std::async([&]{ return analyzer.getSystemDiskIoRates(sampleDuration); });
-    auto fActRates  = std::async([&]{ return analyzer.getSystemActivityRates(sampleDuration); });
+    auto cpuUsage = std::async([&] { return analyzer.getSystemCpuUsage(sample); });
+    auto perCpuUsage = std::async([&] { return analyzer.getPerCpuUsage(sample); });
+    auto networkRates = std::async([&] { return analyzer.getNetworkInterfaceRates(sample); });
+    auto diskIoRates = std::async([&] { return analyzer.getSystemDiskIoRates(sample); });
+    auto activityRates = std::async([&] { return analyzer.getSystemActivityRates(sample); });
+    return {
+        .info = analyzer.getSystemInfo(),
+        .loadAverage = analyzer.getSystemLoadAverage(),
+        .cpuUsage = cpuUsage.get(),
+        .perCpuUsage = perCpuUsage.get(),
+        .memory = analyzer.getSystemMemoryInfo(),
+        .disks = analyzer.getSystemDiskUsage(),
+        .network = analyzer.getNetworkInterfaceStats(),
+        .networkRates = networkRates.get(),
+        .diskIo = analyzer.getSystemDiskIoStats(),
+        .diskIoRates = diskIoRates.get(),
+        .activity = analyzer.getSystemActivityStats(),
+        .activityRates = activityRates.get(),
+    };
+}
+
+int printSystemJson(const SystemReport& report) {
     std::vector<std::string> members;
     auto quote = [](std::string_view s) { return "\"" + jsonEscape(s) + "\""; };
     SectionCheck check;
 
-    if (auto r = analyzer.getSystemInfo(); check(r, "system information")) {
+    if (const auto& r = report.info; check(r, "system information")) {
         std::ostringstream s;
         s << R"("system_info": {"hostname": )" << quote(r->hostname)
           << ", \"os_name\": " << quote(r->osName)
@@ -216,18 +233,18 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
           << std::chrono::duration_cast<std::chrono::seconds>(r->uptime).count() << "}";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getSystemLoadAverage(); check(r, "load average")) {
+    if (const auto& r = report.loadAverage; check(r, "load average")) {
         std::ostringstream s;
         s << R"("load_average": {"one": )" << r->oneMin << ", \"five\": " << r->fiveMin
           << ", \"fifteen\": " << r->fifteenMin << "}";
         members.push_back(s.str());
     }
-    if (auto r = fCpu.get(); check(r, "CPU usage")) {
+    if (const auto& r = report.cpuUsage; check(r, "CPU usage")) {
         std::ostringstream s;
         s << "\"cpu_usage_percent\": " << r->cpuPercentage;
         members.push_back(s.str());
     }
-    if (auto r = fPerCpu.get(); check(r, "per-CPU usage")) {
+    if (const auto& r = report.perCpuUsage; check(r, "per-CPU usage")) {
         std::ostringstream s;
         s << "\"per_cpu\": [";
         for (std::size_t i = 0; i < r->cpuUsages.size(); ++i) {
@@ -238,7 +255,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getSystemMemoryInfo(); check(r, "memory")) {
+    if (const auto& r = report.memory; check(r, "memory")) {
         std::ostringstream s;
         s << R"("memory_kb": {"total": )" << r->memTotal << ", \"free\": " << r->memFree
           << ", \"available\": " << r->memAvailable << ", \"buffers\": " << r->buffers
@@ -246,7 +263,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
           << ", \"swap_free\": " << r->swapFree << "}";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getSystemDiskUsage(); check(r, "disk usage")) {
+    if (const auto& r = report.disks; check(r, "disk usage")) {
         std::ostringstream s;
         s << "\"disk_usage\": [";
         for (std::size_t i = 0; i < r->size(); ++i) {
@@ -261,7 +278,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getNetworkInterfaceStats(); check(r, "network interfaces")) {
+    if (const auto& r = report.network; check(r, "network interfaces")) {
         std::ostringstream s;
         s << "\"network_interfaces\": [";
         for (std::size_t i = 0; i < r->size(); ++i) {
@@ -274,7 +291,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = fNetRates.get(); check(r, "network interface rates")) {
+    if (const auto& r = report.networkRates; check(r, "network interface rates")) {
         std::ostringstream s;
         s << "\"network_interface_rates\": [";
         for (std::size_t i = 0; i < r->size(); ++i) {
@@ -289,7 +306,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getSystemDiskIoStats(); check(r, "disk I/O stats")) {
+    if (const auto& r = report.diskIo; check(r, "disk I/O stats")) {
         std::ostringstream s;
         s << "\"disk_io_stats\": [";
         for (std::size_t i = 0; i < r->size(); ++i) {
@@ -302,7 +319,7 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = fDiskRates.get(); check(r, "disk I/O rates")) {
+    if (const auto& r = report.diskIoRates; check(r, "disk I/O rates")) {
         std::ostringstream s;
         s << "\"disk_io_rates\": [";
         for (std::size_t i = 0; i < r->size(); ++i) {
@@ -316,13 +333,13 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
         s << "]";
         members.push_back(s.str());
     }
-    if (auto r = analyzer.getSystemActivityStats(); check(r, "system activity")) {
+    if (const auto& r = report.activity; check(r, "system activity")) {
         std::ostringstream s;
         s << R"("system_activity": {"context_switches": )" << r->contextSwitches
           << ", \"interrupts\": " << r->interruptsTotal << ", \"forks\": " << r->processesForked << "}";
         members.push_back(s.str());
     }
-    if (auto r = fActRates.get(); check(r, "system activity rates")) {
+    if (const auto& r = report.activityRates; check(r, "system activity rates")) {
         std::ostringstream s;
         s << R"("system_activity_rates": {"context_switches_per_sec": )" << r->contextSwitchesPerSec
           << ", \"interrupts_per_sec\": " << r->interruptsPerSec
@@ -337,32 +354,12 @@ int printSystemJson(const ProcessAnalyzer& analyzer) {
     return 0;
 }
 
-int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firstFrame) {
+int printSystemText(const SystemReport& report) {
     const StreamFormatGuard formatGuard(std::cout);
-    const auto rateSample = std::chrono::milliseconds(kCpuSampleMs);
-    auto fCpuUsage   = std::async([&]{ return analyzer.getSystemCpuUsage(rateSample); });
-    auto fPerCpu     = std::async([&]{ return analyzer.getPerCpuUsage(rateSample); });
-    auto fNetRates   = std::async([&]{ return analyzer.getNetworkInterfaceRates(rateSample); });
-    auto fDiskRates  = std::async([&]{ return analyzer.getSystemDiskIoRates(rateSample); });
-    auto fActRates   = std::async([&]{ return analyzer.getSystemActivityRates(rateSample); });
-    auto infoResult = analyzer.getSystemInfo();
-    auto loadResult = analyzer.getSystemLoadAverage();
-    auto memResult = analyzer.getSystemMemoryInfo();
-    auto diskResult = analyzer.getSystemDiskUsage();
-    auto netIfResult = analyzer.getNetworkInterfaceStats();
-    auto diskIoResult = analyzer.getSystemDiskIoStats();
-    auto activityResult = analyzer.getSystemActivityStats();
-    auto cpuUsageResult = fCpuUsage.get();
-    auto perCpuResult = fPerCpu.get();
-    auto netRatesResult = fNetRates.get();
-    auto diskRatesResult = fDiskRates.get();
-    auto activityRatesResult = fActRates.get();
-
-    if (watchMode) beginWatchFrame(firstFrame);
     SectionCheck check;
     // System info
-    if (check(infoResult, "system information")) {
-        const auto& info = *infoResult;
+    if (check(report.info, "system information")) {
+        const auto& info = *report.info;
         std::cout << "=== System Information ===\n";
         std::cout << std::left << std::setw(labelWidth) << "Hostname:" << escapeForTerminal(info.hostname) << "\n";
         std::cout << std::left << std::setw(labelWidth) << "OS:" << escapeForTerminal(info.osName) << "\n";
@@ -372,25 +369,25 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         std::cout << std::left << std::setw(labelWidth) << "Uptime:" << uptimeStr << "\n";
     }
     // Load average
-    if (check(loadResult, "load average")) {
-        const auto& avg = *loadResult;
+    if (check(report.loadAverage, "load average")) {
+        const auto& avg = *report.loadAverage;
         std::cout << "\n=== Load Average ===\n";
         std::cout << std::left << std::setw(labelWidth) << "1 min:" << avg.oneMin << "\n";
         std::cout << std::left << std::setw(labelWidth) << "5 min:" << avg.fiveMin << "\n";
         std::cout << std::left << std::setw(labelWidth) << "15 min:" << avg.fifteenMin << "\n";
     }
     // CPU usage (sampled over 200 ms)
-    const bool hasCpuUsage = check(cpuUsageResult, "CPU usage");
-    const bool hasPerCpu = check(perCpuResult, "per-CPU usage");
-    if (hasCpuUsage || (hasPerCpu && !perCpuResult->cpuUsages.empty())) {
+    const bool hasCpuUsage = check(report.cpuUsage, "CPU usage");
+    const bool hasPerCpu = check(report.perCpuUsage, "per-CPU usage");
+    if (hasCpuUsage || (hasPerCpu && !report.perCpuUsage->cpuUsages.empty())) {
         std::cout << "\n=== CPU Usage (200 ms sample) ===\n";
         if (hasCpuUsage) {
             std::cout << std::left << std::setw(labelWidth) << "Total:"
                       << std::fixed << std::setprecision(1)
-                      << cpuUsageResult->cpuPercentage << "%\n";
+                      << report.cpuUsage->cpuPercentage << "%\n";
         }
         if (hasPerCpu) {
-            for (const auto& core : perCpuResult->cpuUsages) {
+            for (const auto& core : report.perCpuUsage->cpuUsages) {
                 std::string label = "Core " + std::to_string(core.cpuId) + ":";
                 std::cout << std::left << std::setw(labelWidth) << label
                           << std::fixed << std::setprecision(1)
@@ -399,8 +396,8 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // Memory
-    if (check(memResult, "memory")) {
-        const auto& mem = *memResult;
+    if (check(report.memory, "memory")) {
+        const auto& mem = *report.memory;
         constexpr unsigned long kbPerMib = 1024;
         std::cout << "\n=== Memory (MiB) ===\n";
         std::cout << std::left << std::setw(labelWidth) << "Total:" << mem.memTotal / kbPerMib << "\n";
@@ -414,12 +411,12 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // Disk usage
-    if (check(diskResult, "disk usage") && !diskResult->empty()) {
+    if (check(report.disks, "disk usage") && !report.disks->empty()) {
         std::cout << "\n=== Disk Usage ===\n";
-        printDiskTable(*diskResult);
+        printDiskTable(*report.disks);
     }
     // Network interface stats
-    if (check(netIfResult, "network interfaces") && !netIfResult->empty()) {
+    if (check(report.network, "network interfaces") && !report.network->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int numWidth = 14;
         std::cout << "\n=== Network Interfaces ===\n";
@@ -430,7 +427,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
                   << ' ' << std::setw(numWidth) << "TX Packets"
                   << "\n";
         std::cout << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
-        for (const auto& iface : *netIfResult) {
+        for (const auto& iface : *report.network) {
             std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
                       << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
                       << ' ' << std::setw(numWidth) << iface.txBytes
@@ -440,7 +437,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // Network interface rates
-    if (check(netRatesResult, "network interface rates") && !netRatesResult->empty()) {
+    if (check(report.networkRates, "network interface rates") && !report.networkRates->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int numWidth = 16;
         std::cout << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
@@ -449,7 +446,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
                   << ' ' << std::setw(numWidth) << "TX bytes/s"
                   << "\n";
         std::cout << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
-        for (const auto& iface : *netRatesResult) {
+        for (const auto& iface : *report.networkRates) {
             std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
                       << ' ' << std::right << std::fixed << std::setprecision(0)
                       << std::setw(numWidth) << iface.rxBytesPerSec
@@ -458,7 +455,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // Disk I/O stats
-    if (check(diskIoResult, "disk I/O stats") && !diskIoResult->empty()) {
+    if (check(report.diskIo, "disk I/O stats") && !report.diskIo->empty()) {
         constexpr int devWidth = 14;
         constexpr int numWidth = 14;
         std::cout << "\n=== Disk I/O Stats ===\n";
@@ -469,7 +466,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
                   << ' ' << std::setw(numWidth) << "Wr Sectors"
                   << "\n";
         std::cout << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
-        for (const auto& dev : *diskIoResult) {
+        for (const auto& dev : *report.diskIo) {
             std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
                       << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
                       << ' ' << std::setw(numWidth) << dev.writesCompleted
@@ -479,7 +476,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // Disk I/O rates
-    if (check(diskRatesResult, "disk I/O rates") && !diskRatesResult->empty()) {
+    if (check(report.diskIoRates, "disk I/O rates") && !report.diskIoRates->empty()) {
         constexpr int devWidth = 14;
         constexpr int numWidth = 14;
         std::cout << "\n=== Disk I/O Rates (" << kCpuSampleMs << " ms sample) ===\n";
@@ -488,7 +485,7 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
                   << ' ' << std::setw(numWidth) << "Writes/s"
                   << "\n";
         std::cout << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
-        for (const auto& dev : *diskRatesResult) {
+        for (const auto& dev : *report.diskIoRates) {
             std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
                       << ' ' << std::right << std::fixed << std::setprecision(1)
                       << std::setw(numWidth) << dev.readsPerSec
@@ -497,16 +494,16 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
         }
     }
     // System activity stats
-    if (check(activityResult, "system activity")) {
-        const auto& act = *activityResult;
+    if (check(report.activity, "system activity")) {
+        const auto& act = *report.activity;
         std::cout << "\n=== System Activity ===\n";
         std::cout << std::left << std::setw(labelWidth) << "Context Switches:" << act.contextSwitches << "\n";
         std::cout << std::left << std::setw(labelWidth) << "Interrupts:" << act.interruptsTotal << "\n";
         std::cout << std::left << std::setw(labelWidth) << "Forks:" << act.processesForked << "\n";
     }
     // System activity rates (live, sampled over kCpuSampleMs)
-    if (check(activityRatesResult, "system activity rates")) {
-        const auto& rates = *activityRatesResult;
+    if (check(report.activityRates, "system activity rates")) {
+        const auto& rates = *report.activityRates;
         std::cout << "\n=== System Activity Rates (" << kCpuSampleMs << " ms sample) ===\n";
         std::cout << std::left << std::setw(labelWidth) << "Context Switches/s:"
                   << std::fixed << std::setprecision(1) << rates.contextSwitchesPerSec << "\n";
@@ -521,11 +518,13 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
 int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Machine-readable JSON output for automation/diagnostics tooling.
     if (args.outputFormat == "json") {
-        return printSystemJson(analyzer);
+        return printSystemReport(readSystemReport(analyzer), /*asJson=*/true);
     }
 
     return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
-        return printSystemReport(analyzer, args.watchIntervalSeconds.has_value(), firstFrame);
+        const auto report = readSystemReport(analyzer);
+        if (args.watchIntervalSeconds) beginWatchFrame(firstFrame);
+        return printSystemReport(report, /*asJson=*/false);
     });
 }
 
@@ -1017,6 +1016,10 @@ int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer
 }
 
 } // namespace
+
+int printSystemReport(const SystemReport& report, bool asJson) {
+    return asJson ? printSystemJson(report) : printSystemText(report);
+}
 
 int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
     errno = 0;

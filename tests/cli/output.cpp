@@ -316,8 +316,11 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     constexpr long long readBytes = 512;
     constexpr long long writeBytes = 640;
     constexpr int priority = 16;
+    constexpr long long startTime = 1234567890;
     auto info = makeProcess();
     info.startTimeKnown = true;
+    info.startTimeTicks = 1;
+    info.startTimeUnix = startTime;
     info.elapsedTime = "5s";
     info.executablePath = "/bin/bash";
     info.nice = -4;
@@ -340,7 +343,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     printProcessNdjson({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
               R"({"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss": 2048, )"
-              R"("vm": 4096, "threads": 3, "cmdline": "bash -c true", "start-time": "1970-01-01 00:00:00", )"
+              R"("vm": 4096, "threads": 3, "cmdline": "bash -c true", "start-time": "2009-02-13 23:31:30", )"
               R"("elapsed-time": "5s", "exec-path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu-time": 6, )"
               R"("cpu-user-time": 4, "cpu-kernel-time": 2, "io-read": 512, "io-write": 640, "priority": 16})" "\n");
 
@@ -354,26 +357,32 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         "CPU-KERNEL-TIME(TICKS) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
     EXPECT_TRUE(table.ends_with(
         "\n1234     1        1000       alice           bash                      S            2048       4096       3        "
-        "bash -c true                             1970-01-01 00:00:00    5s               "
+        "bash -c true                             2009-02-13 23:31:30    5s               "
         "/bin/bash                      -4     /home/alice                    6               4                    "
         "2                      512              640              16      \n")) << table;
-}
-
-TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
-    constexpr unsigned long long kUserTicks = 4200;
-    constexpr unsigned long long kKernelTicks = 1800;
-    ProcessInfo info = makeProcess();
-    info.cpuUserTimeTicks = kUserTicks;
-    info.cpuKernelTimeTicks = kKernelTicks;
 
     testing::internal::CaptureStdout();
     printVerticalProcessDetails(info);
-    const std::string out = testing::internal::GetCapturedStdout();
-
-    EXPECT_NE(out.find("CPU User Time:"), std::string::npos);
-    EXPECT_NE(out.find("CPU Kernel Time:"), std::string::npos);
-    EXPECT_NE(out.find("4200"), std::string::npos);
-    EXPECT_NE(out.find("1800"), std::string::npos);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "PID:               1234\n"
+              "PPID:              1\n"
+              "UID:               1000\n"
+              "User:              alice\n"
+              "Name:              bash\n"
+              "State:             S\n"
+              "Nice Value:        -4\n"
+              "RSS Memory:        2048 KB\n"
+              "Virtual Memory:    4096 KB\n"
+              "Threads:           3\n"
+              "Start Time (UTC):  2009-02-13 23:31:30\n"
+              "Elapsed Time:      5s\n"
+              "Executable Path:   /bin/bash\n"
+              "Working Directory: /home/alice\n"
+              "CPU User Time:     4 ticks\n"
+              "CPU Kernel Time:   2 ticks\n"
+              "IO Read:           512 B\n"
+              "IO Write:          640 B\n"
+              "Command:           bash -c true\n");
 }
 
 TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
