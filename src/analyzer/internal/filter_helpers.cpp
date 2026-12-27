@@ -57,9 +57,9 @@ bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) 
     // An empty path is an unknown one, so a pattern such as "not below /usr" must not take it for a match.
     if ((filter.executablePathContains || filter.executablePathRegex) && pInfo.executablePath.empty()) return false;
     if (!applyContainsFilter(filter.nameContains, pInfo.name)) return false;
+    if (!applyRegexFilter(filter.nameRegex, pInfo.name)) return false;
     if (!applyContainsFilter(filter.cmdlineContains, pInfo.cmdline)) return false;
     if (!applyContainsFilter(filter.executablePathContains, pInfo.executablePath)) return false;
-    if (!applyRegexFilter(filter.nameRegex, pInfo.name)) return false;
     if (!applyRegexFilter(filter.cmdlineRegex, pInfo.cmdline)) return false;
     if (!applyRegexFilter(filter.executablePathRegex, pInfo.executablePath)) return false;
     if (filter.customPredicate && !(*filter.customPredicate)(pInfo)) return false;
