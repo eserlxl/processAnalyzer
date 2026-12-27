@@ -400,11 +400,11 @@ int printSystemText(const SystemReport& report) {
         std::cout << std::left << std::setw(labelWidth) << "5 min:" << avg.fiveMin << "\n";
         std::cout << std::left << std::setw(labelWidth) << "15 min:" << avg.fifteenMin << "\n";
     }
-    // CPU usage (sampled over 200 ms)
+    // CPU usage
     const bool hasCpuUsage = check(report.cpuUsage, "CPU usage");
     const bool hasPerCpu = check(report.perCpuUsage, "per-CPU usage");
     if (hasCpuUsage || (hasPerCpu && !report.perCpuUsage->cpuUsages.empty())) {
-        std::cout << "\n=== CPU Usage (200 ms sample) ===\n";
+        std::cout << "\n=== CPU Usage (" << kCpuSampleMs << " ms sample) ===\n";
         if (hasCpuUsage) {
             std::cout << std::left << std::setw(labelWidth) << "Total:"
                       << std::fixed << std::setprecision(1)
@@ -769,7 +769,8 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         char firstLetter = 0;
         const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
-        if (linkLocked || (Internal::passesStaticFilters(filter, process) && !utils::isReadable(folder / "fd").value_or(true))) {
+        if (linkLocked || (filter.networkConnectionFilter && !utils::isReadable(folder / "fd").value_or(true) &&
+                           Internal::passesStaticFilters(filter, process))) {
             std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
                          "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
             return;

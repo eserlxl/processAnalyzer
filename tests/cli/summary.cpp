@@ -5,6 +5,7 @@
 #include "cli/summary.h"
 #include "analyzer/process_model.h"
 
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,8 @@ TEST(SummaryTest, PrintsCompleteTextReport) {
         makeProc("S", 4, 51200, 102400),
         makeProc("Z", 1, 0, 0),
     };
+    const auto savedFlags = std::cout.setf(std::ios::internal, std::ios::adjustfield);
+    const auto flagsBefore = std::cout.flags();
     testing::internal::CaptureStdout();
     printProcessSummary(summarizeProcesses(procs), /*asJson=*/false);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
@@ -104,4 +107,6 @@ TEST(SummaryTest, PrintsCompleteTextReport) {
               "Total threads:    7\n"
               "Total RSS:        102400 KB (100 MiB)\n"
               "Total VM:         204800 KB (200 MiB)\n");
+    EXPECT_EQ(std::cout.flags(), flagsBefore);
+    std::cout.flags(savedFlags);
 }

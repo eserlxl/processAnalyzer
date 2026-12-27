@@ -47,6 +47,7 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
     constexpr int labelWidth = 18;
     constexpr int stateColWidth = 6;
     constexpr unsigned long kbPerMib = 1024;
+    const auto savedFlags = std::cout.flags();
     std::cout << "=== Process Summary ===\n";
     std::cout << std::left << std::setw(labelWidth) << "Total processes:" << summary.processCount << "\n";
     std::cout << "\nBy state:\n";
@@ -62,4 +63,5 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
     std::cout << std::left << std::setw(labelWidth) << "Total VM:"
               << summary.totalVirtualMemoryKB << " KB ("
               << summary.totalVirtualMemoryKB / static_cast<long long>(kbPerMib) << " MiB)\n";
+    std::cout.flags(savedFlags);
 }
