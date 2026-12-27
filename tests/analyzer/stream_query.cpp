@@ -61,6 +61,7 @@ TEST_F(StreamQueryProcessesTest, PidLookupLeavesOtherProcessesAlone) {
     if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
     const auto otherStat = analyzer.getProcPath() / std::to_string(kPidAlpha) / "stat";
     ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
+    ASSERT_GE(::inotify_add_watch(events.get(), analyzer.getProcPath().c_str(), IN_ACCESS), 0);
 
     ProcessFilter filter;
     filter.pidFilter = kPidBravo;
@@ -73,7 +74,7 @@ TEST_F(StreamQueryProcessesTest, PidLookupLeavesOtherProcessesAlone) {
     inotify_event event{};
     const auto bytesRead = ::read(events.get(), &event, sizeof(event));
     const int readError = errno;
-    ASSERT_EQ(bytesRead, -1) << otherStat << " was opened";
+    ASSERT_EQ(bytesRead, -1) << "The list of processes or another process was read";
     EXPECT_EQ(readError, EAGAIN);
 }
 

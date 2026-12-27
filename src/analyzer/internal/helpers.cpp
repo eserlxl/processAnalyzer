@@ -21,20 +21,28 @@ namespace fs = std::filesystem;
 
 namespace Internal {
 
+namespace {
+
+// The caller closes the descriptor.
+utils::Result<int> openDirectory(const fs::path& path, utils::UtilsError missingError) {
+    int fd;
+    do {
+        fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return std::unexpected(directoryError({errno, std::generic_category()}, missingError));
+    return fd;
+}
+
+} // namespace
+
 utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath, pid_t pid) {
     const auto path = procPath / std::to_string(pid);
     if (utils::hasEmbeddedNul(path)) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
-    int fd;
-    do {
-        fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0) {
-        const std::error_code ec(errno, std::generic_category());
-        return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
-    }
-    return utils::Result<ProcessDirectory>{std::in_place, fd, pid};
+    const auto fd = openDirectory(path, utils::UtilsError::analyzerProcessNotFound);
+    if (!fd) return std::unexpected(fd.error());
+    return utils::Result<ProcessDirectory>{std::in_place, *fd, pid};
 }
 
 utils::Result<std::string> ProcessDirectory::readFile(const char* name) const {
@@ -124,10 +132,7 @@ utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(c
 }
 
 utils::Result<void> checkDirectory(const fs::path& path, utils::UtilsError missingError) {
-    std::error_code ec;
-    fs::directory_iterator testIter(path, ec);
-    if (ec) return std::unexpected(directoryError(ec, missingError));
-    return {};
+    return openDirectory(path, missingError).transform([](int fd) { ::close(fd); });
 }
 
 bool isNonLeaderThread(pid_t pid, std::string_view status) {
