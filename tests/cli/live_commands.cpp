@@ -510,6 +510,17 @@ TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
     }
 }
 
+TEST_F(WatchFrameTest, ClearsTheTerminalBeforeEveryFrame) {
+    args.command = "top";
+    args.topByMem = true;
+    const std::string start = "=== Top processes by resident memory ===\n";
+    StopOnSecondMarkerBuf frames(start);
+    const ScopedCoutBuf redirect(&frames);
+    EXPECT_EQ(runOnTerminal(), 1);
+    EXPECT_TRUE(frames.str().starts_with("\033[2J\033[H" + start)) << frames.str();
+    EXPECT_TRUE(frames.str().ends_with("\n\033[2J\033[H" + start)) << frames.str();
+}
+
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     args.command = "top";
     EXPECT_EQ(runOnTerminal(), 1);

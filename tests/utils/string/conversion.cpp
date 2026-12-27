@@ -83,6 +83,7 @@ TEST(StringConversionTest, ToLongValid) {
     EXPECT_EQ(utils::toLong("FF", 16).value(), 255L);
     EXPECT_EQ(utils::toLong("101", 2).value(), 5L); // Binary
     EXPECT_EQ(utils::toLong("10", 8).value(), 8L); // Octal
+    EXPECT_EQ(utils::toLong("Z", 36).value(), 35L);
 }
 
 TEST(StringConversionTest, ToLongInvalid) {

@@ -516,8 +516,10 @@ TEST_F(RegexFilterTest, SearchesOnlyProcessesThatPassTheOtherFilters) {
     // The pattern would take minutes on the command line of the parent.
     constexpr std::size_t textLength = 100'000;
     constexpr rlimit cpuSeconds{.rlim_cur = 10, .rlim_max = 10};
+    constexpr int otherWorkerPid = 201;
     mockProc.createCmdline(parentPid, {std::string(textLength, 'x')});
     mockProc.createCmdline(workerPid, {"worker --flag"});
+    mockProc.buildProcess(otherWorkerPid).withName("worker").withCmdline({"worker", "--debug"}).create();
     args.cmdlineRegexPattern = "(?=.*absent)|flag";
     args.singleField = "pid";
 

@@ -171,7 +171,7 @@ TEST_F(MockProcTest, CreatePerCpuStat) {
     perCpu.push_back(core0);
     
     MockProc::SystemStatData core1;
-    core1.user = user100;
+    core1.user = user200;
     core1.idle = idle200;
     perCpu.push_back(core1);
     
@@ -182,7 +182,7 @@ TEST_F(MockProcTest, CreatePerCpuStat) {
     if (content) {
         EXPECT_TRUE(content->contains("cpu  200"));
         EXPECT_TRUE(content->contains("cpu0 100"));
-        EXPECT_TRUE(content->contains("cpu1 100"));
+        EXPECT_TRUE(content->contains("cpu1 200"));
     } else {
         FAIL() << "Expected to read file content.";
     }

@@ -911,7 +911,7 @@ TEST_F(FilesystemOperationsTest, TraverseDirectory) {
         return utils::TraversalControl::Continue;
     }, opts).has_value());
     
-    EXPECT_GE(visited.size(), 6);
+    EXPECT_EQ(visited.size(), 7);
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectoryStop) {

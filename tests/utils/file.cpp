@@ -267,7 +267,7 @@ TEST_F(FileResultTest, LargeFilesFitInMemoryOnce) {
     EXPECT_EQ(text->size(), size);
     for (const auto capacity : {bytes->capacity(), text->capacity()}) {
         // A log can get longer while it is read.
-        EXPECT_GT(capacity, size);
+        EXPECT_GT(capacity, size + 4096);
         EXPECT_LT(capacity, size + (size / 4));
     }
 }
