@@ -28,6 +28,8 @@ ProcessAnalyzer analyzer;
 -   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
+Several threads may call the const functions of one analyzer at the same time, but none while `setProcPath` runs. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
+
 ### Core Process Information
 
 Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
@@ -59,7 +61,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 ### Process Performance Metrics
 
--   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
+-   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. If the first scan finds none of them, it returns an empty list without the wait. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. Use `ProcessUsageMode::cpu` to skip I/O reads or `ProcessUsageMode::diskIo` to skip the system CPU count.
 -   `utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const` samples one process's CPU usage.
 -   `utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const` samples CPU usage for all listed PIDs over one interval.
 -   `utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const` samples one process's read and write rates.

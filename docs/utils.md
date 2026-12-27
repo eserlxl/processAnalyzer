@@ -91,6 +91,8 @@ Utility error codes with a standard equivalent compare equal to the correspondin
 
 All other codes keep their own `UtilsError` conditions. None of them implies `std::errc::operation_not_permitted`.
 
+Many functions pass on the code of the operating system, which is not equal to a `UtilsError` value. Compare with `std::errc` to match both, as in `result.error() == std::errc::directory_not_empty`. At present no function returns `notAFile`, `isADirectory`, `directoryNotEmpty`, `diskFull`, `noSpaceOnDevice`, `pathError`, `invalidPathFormat`, `pathNotRelative`, `pathNotAbsolute`, `basePathNotAncestor`, `invalidBase64Input`, `invalidUrlEncoding`, `invalidUuidFormat`, `commandNotFound`, `commandFailed`, `commandExecutionError`, `processSpawnFailure`, `permissionDeniedCwd` or `analyzerSystemError`.
+
 ### Analyzer-Specific Errors
 These errors are used within the `analyzer` component.
 - `UtilsError::analyzerPermissionDenied`: Analyzer: Permission denied during process analysis.
