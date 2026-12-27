@@ -128,6 +128,7 @@ If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
 exits with status 1 only when no section could be read. When swap is disabled,
 the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0.
+Rates in JSON can have a fraction.
 
 For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
 interrupted with Ctrl-C.

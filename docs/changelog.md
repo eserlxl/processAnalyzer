@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `signal`, `renice`, and `affinity` reject options other than help and refuse thread IDs other than the process ID. They also refuse a proc tree from another PID namespace.
 - `affinity` rejects CPU numbers above 1023 and prints the CPUs the kernel actually allowed.
 - `top` rejects listing options such as `--sort-by` and `--columns`.
+- `top` applies its filters before the sample and measures only the processes that match.
 - `top` and `system` reject `--watch` with `--output json`.
 - `show` and `pid` reject inspection flags with `--field`, `--columns`, or any explicit format except `vertical`.
 - `--field` conflicts with `--columns` and `--output`.
@@ -80,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `top` and `show --perf` time CPU and disk I/O samples between their own pairs of reads, discard samples from reused PIDs, and count falling counters as zero.
 - `show --perf` samples CPU and disk I/O in one wait and shows `N/A` when I/O is unavailable.
 - `system` lists overlay and FUSE mounts with capacity, separates mount fields at single spaces, decodes escaped paths, and lists each mount point once. A 32-bit build also lists disks over 16 TiB.
-- `system` measures rates over elapsed time, matches CPUs by number, skips missing devices, and treats counter resets as zero.
+- `system` measures rates over elapsed time, matches CPUs by number, skips missing devices, and treats counter resets as zero. Its rates in JSON can have a fraction.
 - `signal` uses a PID file descriptor and falls back to signaling by PID only if `pidfd_open` returns `ENOSYS` or `EPERM`.
 - Clang builds work with libstdc++ 14. The top-level build treats warnings as errors only in project code, skips a `clang-tidy` older than 19, and honors a supplied `CMAKE_CXX_CLANG_TIDY`.
 - Builds without tests skip GoogleTest. Test builds accept an installed GoogleTest package only if it declares a compatible version of 1.14 or newer.
@@ -126,7 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `getSystemDiskIoStats()` and `getNetworkInterfaceStats()` return `analyzerParsingError` on a malformed counter row.
 - The CLI library exposes `runCommand()`, `compileFilterRegex()`, and `escapeForTerminal()`. `ParsedArguments::uidFilter` now holds an optional unsigned 32-bit UID.
 - Utilities add `readTextFileAt()`, `hasEmbeddedNul()`, and `ScopedFd`.
-- `traverseDirectory()` handles dangling links and avoids cycles. `TraversalControl` now uses an 8-bit underlying type.
+- `traverseDirectory()` handles dangling links and avoids cycles. Without `followSymlinks`, it passes a link to a directory as a file, so a walk with `includeFiles = false` leaves it out. `TraversalControl` now uses an 8-bit underlying type.
 - `moveFile()` refuses to move anything onto itself or onto another name of the same file, and a symbolic link onto its target. It can replace a symbolic link with its target file. A failed copy across filesystems preserves the destination. A detected change to the source file during the copy returns `std::errc::device_or_resource_busy`.
 - `copyFile()`, `moveFile()`, and `createSymlink()` reject an empty destination, a trailing slash, or a final `.` or `..`, including when renaming directories.
 - `remove()` refuses `/` and paths ending in `.` or `..`. A trailing slash is valid only for directories and symbolic links. Removing a link with a trailing slash leaves its target intact.
@@ -135,7 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `makeRelative()` treats paths with a leading `./` the same as paths without it, even when the paths do not exist.
 - `createTemporaryFile()` and `createTemporaryDirectory()` create private entries and reject slashes and NUL bytes in name parts.
 - `executeCommand()` captures output without temporary files.
-- `formatTimestamp()` rounds fractional seconds before 1970 down to the preceding whole second.
+- `formatTimestamp()` accepts negative Unix seconds and rounds fractional seconds before 1970 down to the preceding whole second. `parseTimestamp()` accepts a month, day or hour of one digit.
 - Utility errors in `Result<T>` compare equal to their `std::errc` equivalents when one exists. `analyzerSystemError`, `commandExecutionError`, `commandFailed`, and `processSpawnFailure` keep their own error conditions.
 
 ## [0.1.0] - 2026-02-08
