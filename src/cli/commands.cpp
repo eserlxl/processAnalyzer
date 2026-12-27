@@ -530,15 +530,15 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 }
 
 int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    // Aggregate the whole process population into one-glance triage numbers
+    // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
-    auto snapResult = analyzer.snapshot();
-    if (!snapResult) {
-        std::cerr << "Error reading process snapshot: " << snapResult.error().message() << "\n";
+    const auto processes = analyzer.queryProcesses(makeProcessFilter(args));
+    if (!processes) {
+        std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
         return 1;
     }
-    printProcessSummary(summarizeProcesses(*snapResult), args.outputFormat == "json");
+    printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
     return 0;
 }
 

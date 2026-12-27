@@ -465,6 +465,17 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
     }
 }
 
+TEST_F(CommandLineFilterTest, SummaryCountsTheSelectedProcesses) {
+    mockProc->buildProcess(parentPid).withName("parent").withStatusField("Threads", "2").create();
+    mockProc->buildProcess(workerPid).withName("worker").withStatusField("Threads", "4").create();
+
+    const auto args = parseCommand({"processAnalyzer", "summary", "--name", "work", "-o", "json"});
+    ASSERT_TRUE(args);
+    const auto output = commandOutput(mockRootPath, *args);
+    EXPECT_TRUE(output.starts_with("{\"process_count\": 1, ")) << output;
+    EXPECT_TRUE(output.contains("\"total_threads\": 4,")) << output;
+}
+
 TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
     MockProc::ProcStatData stat;
     stat.pid = parentPid;

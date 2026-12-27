@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Commands now reject previously ignored options, name them on standard error, and exit with status 1.
-- `summary` rejects filters. Its only option besides help is `--output json`.
 - `pid`, `signal`, `renice`, and `affinity` reject `--pid` and `-p`. Supply a positive PID as the first operand.
 - `signal`, `renice`, and `affinity` reject options other than help and refuse thread IDs other than the process ID. They also refuse a proc tree from another PID namespace.
 - `affinity` rejects CPU numbers above 1023 and prints the CPUs the kernel actually allowed.
@@ -63,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `list`, `name`, `user`, and `top` apply `--pid` together with the other filters. A thread ID other than the process ID matches no process and is refused by `show` and `pid`. `top --mem --pid <pid>` reads only the requested process record.
+- `list`, `name`, `user`, `top`, and `summary` apply `--pid` together with the other filters. A thread ID other than the process ID matches no process and is refused by `show` and `pid`. `top --mem --pid <pid>` reads only the requested process record.
 - `name` and `--name` ignore ASCII case.
 - Regular expression filters honor anchors in lookaheads. Patterns without back-references or lookaheads avoid excessive backtracking on long inputs.
 - `--state t` selects tracing stops.
@@ -96,7 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `top` ranks filtered processes by CPU, disk I/O, or resident memory and accepts a row limit with `--count`.
 - `system` reports rates for context switches, interrupts, and process and thread creation. Its disk table shows the space available to ordinary users next to the free space and stays aligned with long mount points.
 - `system` and `top` support continuous text reports with `--watch` or a single JSON report with `--output json`.
-- `summary` counts readable processes and threads and sums resident and virtual memory. The RSS sum can count shared pages several times.
+- `summary` counts readable processes and threads and sums resident and virtual memory. The RSS sum can count shared pages several times. It accepts the same filters as `top`.
 - `signal` accepts additional names including `URG`, `XCPU`, `XFSZ`, `VTALRM`, `PROF`, `IO`, `POLL`, `PWR`, and `SYS`.
 
 ### C++ library

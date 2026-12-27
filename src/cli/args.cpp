@@ -18,13 +18,13 @@
 
 namespace {
     constexpr std::string_view listingCommands = " list name user ";
-    constexpr std::string_view filterCommands = " list name user top ";
+    constexpr std::string_view filterCommands = " list name user top summary ";
     constexpr std::string_view inspectionCommands = " show pid ";
     constexpr std::string_view processOutputCommands = " list name user show pid ";
 
     constexpr auto optionScopes = std::to_array<std::pair<std::string_view, std::string_view>>({
-        {"--pid", " list name user show top "}, {"-p", " list name user show top "},
-        {"--name", " list user top "}, {"--user", " list name top "}, {"-u", " list name top "},
+        {"--pid", " list name user show top summary "}, {"-p", " list name user show top summary "},
+        {"--name", " list user top summary "}, {"--user", " list name top summary "}, {"-u", " list name top summary "},
         {"--state", filterCommands}, {"-s", filterCommands}, {"--ppid", filterCommands},
         {"--uid", filterCommands}, {"--min-rss", filterCommands}, {"--max-rss", filterCommands},
         {"--min-threads", filterCommands}, {"--max-threads", filterCommands},
@@ -420,7 +420,7 @@ void printUsage() {
               << "  -h, --help               Show this help message\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
               << "                           Cannot be combined with --output json.\n"
-              << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user and top\n"
+              << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
               << "\nListing options for list, name and user:\n"
               << "  --sort-by <field>        Sort processes by a specific field (pid, ppid, uid, user, name, state,\n"
               << "                           rss, vm, threads, start-time, cmdline, exec-path, cwd,\n"
@@ -451,9 +451,9 @@ void printUsage() {
               << "  --cgroup                 Show cgroup membership\n"
               << "  --affinity               Show CPU affinity mask\n"
               << "  --perf [ms]              Show sampled CPU and disk I/O usage (default 200 ms)\n"
-              << "\nProcess filters for list, name, user and top:\n"
-              << "  --name <name>            Match part of a process name, ignoring ASCII case (list, user, top)\n"
-              << "  -u, --user <username>    Filter processes by username (list, name, top)\n"
+              << "\nProcess filters for list, name, user, top and summary:\n"
+              << "  --name <name>            Match part of a process name, ignoring ASCII case (not for name)\n"
+              << "  -u, --user <username>    Filter processes by username (not for user)\n"
               << "  -s, --state <char>       Filter processes by state (e.g., 'R', 'S', 'Z')\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"

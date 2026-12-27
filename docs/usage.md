@@ -178,12 +178,16 @@ quickly spotting the heaviest consumers during performance diagnosis.
 `summary` counts only readable processes, skipping those whose `/proc/<pid>/stat`
 it cannot read. It reports the total count, counts by state, zombies, threads,
 and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
-several times, once per process that has them resident. The only command-specific
-option is `--output json`.
+several times, once per process that has them resident. The filters in
+[Filtering Options](#filtering-options) select what it counts, with the exception
+of the connection filters. The only other option is `--output json`.
 
 ```bash
 # Summary of readable processes
 ./processAnalyzer summary
+
+# Processes, threads, and memory of one user
+./processAnalyzer summary --user www-data
 
 # Machine-readable JSON (a single object) for automation
 ./processAnalyzer summary --output json
@@ -253,8 +257,8 @@ Use that form when a text filter value matches an option name, as in
 
 `list` accepts all these filters. The arguments to `name` and `user` already
 set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-u`.
-All three modes of `top` accept every filter except the six connection filters
-from `--network <port>` through `--net-state`.
+`summary` and all three modes of `top` accept every filter except the six
+connection filters from `--network <port>` through `--net-state`.
 
 Regular expression filters are case-sensitive.
 
@@ -423,10 +427,10 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
-| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, and every `top` mode to that PID. Other listing and ranking filters still apply. An absent process or a thread ID that differs from the process ID yields no matches in listings and rankings. |
+| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
 `pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
-`system` and `summary` also reject these options.
+`system` also rejects these options.
 The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help flags only.
 
 ---

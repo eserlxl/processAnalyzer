@@ -7,13 +7,13 @@
 - `show --pid <pid> --perf [ms]` samples CPU use and disk I/O in two scans with one wait between them (200 ms by default).
 - `top` ranks processes by live CPU usage, disk I/O (`--io`), or resident memory (`--mem`). Set the row limit with `--count N`.
 - `system` reports system information, uptime, load, CPU and memory use, filesystem space, disk I/O, network traffic, and system activity.
-- `summary` reports counts by state, zombies, thread totals, and memory sums for readable processes. The RSS sum can count shared pages several times.
+- `summary` reports counts by state, zombies, thread totals, and memory sums for all readable processes or those that match its filters. The RSS sum can count shared pages several times.
 - The [process management commands](usage.md#process-management-commands) send a signal (`signal`), set the main thread's nice value (`renice`), or set its CPU affinity (`affinity`).
 - `help` and `--help` list commands and options.
 
 ## Filters and sort keys
 
-`list`, `name`, `user`, and `top` accept these [process filters](usage.md#filtering-options).
+`list`, `name`, `user`, `top`, and `summary` accept these [process filters](usage.md#filtering-options).
 `name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
 
 | Match | Options |

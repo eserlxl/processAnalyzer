@@ -520,12 +520,9 @@ TEST_F(PidOptionTest, RejectsShortPidOptionForAffinity) {
     EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
 }
 
-TEST_F(PidOptionTest, RejectsPidOptionForSystemAndSummary) {
-    for (const char* command : {"system", "summary"}) {
-        SCOPED_TRACE(command);
-        auto argv = makeArgv({"processAnalyzer", command, "--pid", "1234"});
-        EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
-    }
+TEST_F(PidOptionTest, RejectsPidOptionForSystem) {
+    auto argv = makeArgv({"processAnalyzer", "system", "--pid", "1234"});
+    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
 }
 
 TEST_F(PidOptionTest, RejectsNonPositivePids) {
@@ -574,7 +571,8 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         std::string_view refusedOption;
     };
     const auto cases = std::to_array<Case>({
-        {.args = {"summary", "--user", "root"}, .refusedOption = "--user cannot be used with the 'summary' command."},
+        {.args = {"summary", "--sort-by", "pid"}, .refusedOption = "--sort-by cannot be used with the 'summary' command."},
+        {.args = {"summary", "--network", "8080"}, .refusedOption = "--network"},
         {.args = {"summary", "--output", "csv"}, .refusedOption = "--output csv"},
         {.args = {"system", "--field", "pid"}, .refusedOption = "--field"},
         {.args = {"system", "-o", "vertical"}, .refusedOption = "-o vertical"},
@@ -599,6 +597,8 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"top", "-p", "1", "--ppid", "2", "--cmdline=--watch", "--count", "5", "--mem", "-o", "json"}, .refusedOption = {}},
         {.args = {"system", "--output", "json"}, .refusedOption = {}},
         {.args = {"summary", "--output", "json"}, .refusedOption = {}},
+        {.args = {"summary", "-p", "1", "--name", "a", "-u", "root", "--state", "S", "--max-vm", "5"}, .refusedOption = {}},
+        {.args = {"summary", "--pid", "1", "--user", "root"}, .refusedOption = {}},
         {.args = {"signal", "--help"}, .refusedOption = {}},
         {.args = {"renice", "1", "5", "-h"}, .refusedOption = {}},
         {.args = {"affinity", "--help"}, .refusedOption = {}},
