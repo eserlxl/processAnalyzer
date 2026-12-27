@@ -121,8 +121,9 @@ namespace {
             if (!utils::parseInteger<int>(name)) continue;
             const auto target = directory.readLink(("fd/" + name).c_str());
             if (!target) {
-                // A descriptor may have closed since the directory was listed.
-                if (target.error() == std::errc::no_such_file_or_directory) continue;
+                // A descriptor may have closed since the directory was listed. A socket link is always short.
+                if (target.error() == std::errc::no_such_file_or_directory ||
+                    target.error() == std::errc::filename_too_long) continue;
                 ec = target.error();
                 break;
             }

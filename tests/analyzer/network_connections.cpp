@@ -7,17 +7,23 @@
 #include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
+#include <climits>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <netinet/in.h>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <sys/inotify.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -96,6 +102,49 @@ TEST_F(GetNetworkConnectionsTest, ReturnsEmptyWhenNoInodeMatches) {
     auto result = analyzer.getNetworkConnections(kNonMatchingPid);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result.value().empty());
+}
+
+using NetworkConnectionTest = TempDirTest;
+
+TEST_F(NetworkConnectionTest, FindsListenerWithAnOpenFileBeyondPathMax) {
+    constexpr int directoryFlags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    std::optional<utils::ScopedFd> dir(std::in_place, ::open(testDir.c_str(), directoryFlags));
+    ASSERT_GE(dir->get(), 0);
+    const std::string name(NAME_MAX, 'd');
+    for (size_t length = 0; length < PATH_MAX; length += name.size() + 1) {
+        ASSERT_EQ(::mkdirat(dir->get(), name.c_str(), 0700), 0);
+        dir.emplace(::openat(dir->get(), name.c_str(), directoryFlags));
+        ASSERT_GE(dir->get(), 0);
+    }
+    const utils::ScopedFd file(::openat(dir->get(), "file", O_CREAT | O_RDWR | O_CLOEXEC, 0600));
+    ASSERT_GE(file.get(), 0);
+
+    const utils::ScopedFd listener(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    ASSERT_GE(listener.get(), 0);
+    dir.reset();
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    auto* endpoint = reinterpret_cast<sockaddr*>(&address);
+    socklen_t size = sizeof(address);
+    ASSERT_EQ(::bind(listener.get(), endpoint, size), 0);
+    ASSERT_EQ(::listen(listener.get(), 1), 0);
+    ASSERT_EQ(::getsockname(listener.get(), endpoint, &size), 0);
+    const auto port = ntohs(address.sin_port);
+
+    const ProcessAnalyzer analyzer;
+    const auto connections = analyzer.getNetworkConnections(::getpid());
+    ASSERT_TRUE(connections.has_value()) << connections.error().message();
+    EXPECT_TRUE(std::ranges::any_of(*connections, [port](const NetworkConnection& conn) {
+        return conn.localAddress == "127.0.0.1" && conn.localPort == port && conn.state == "LISTEN";
+    }));
+
+    ProcessFilter filter;
+    filter.pidFilter = ::getpid();
+    filter.networkConnectionFilter.emplace().localPort = port;
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    EXPECT_TRUE(std::ranges::contains(*matches, ::getpid(), &ProcessInfo::pid));
 }
 
 // Standalone test for UDP protocol parsing — verifies net/udp is read and that
@@ -386,7 +435,7 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
     ASSERT_TRUE(result.has_value());
     std::vector<uint16_t> ports;
     for (const auto& connection : *result) ports.push_back(connection.localPort);
-    EXPECT_EQ(ports, (std::vector<uint16_t>{httpPort, httpPort + 1, httpPort + 2, httpsPort}));
+    ASSERT_EQ(ports, (std::vector<uint16_t>{httpPort, httpPort + 1, httpPort + 2, httpsPort}));
     // The first process listens on the same port with socket 1001.
     EXPECT_EQ(result->back().inode, 1002U);
 
@@ -427,6 +476,23 @@ TEST_F(SocketNamespaceTest, StreamReadsOldTablesAgain) {
         for (const auto& match : analyzer.streamQueryProcesses(filter)) pids.push_back(match.pid);
         EXPECT_EQ(pids, std::vector{thirdPid});
     }
+}
+
+TEST_F(SocketNamespaceTest, StreamRefreshesTablesAfterCallerPauses) {
+    mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
+    mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
+    mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
+
+    std::vector<int> pids;
+    for (const auto& match : analyzer.streamQueryProcesses(filter)) {
+        pids.push_back(match.pid);
+        if (match.pid != firstPid) continue;
+        mockProc.createSocketTable(secondPid, "tcp",
+            "header\n0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
+        constexpr std::chrono::milliseconds wait{150};
+        std::this_thread::sleep_for(wait);
+    }
+    EXPECT_EQ(pids, (std::vector{firstPid, secondPid}));
 }
 
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
