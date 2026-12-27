@@ -404,7 +404,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     EXPECT_EQ(out.str(), "200\n");
 
     args.name.reset();
-    args.networkPortFilter = 443;
+    args.networkPortFilter = 1;
     EXPECT_TRUE(note().contains("Only root can read them.")) << err.str();
     mockProc.createDirectoryAt("1/fd");
     EXPECT_EQ(note(), "");
