@@ -192,6 +192,25 @@ TEST(TimestampRangeTest, ParsesUnpaddedFields) {
     EXPECT_EQ(utils::parseTimestamp("7:30:00", "%H:%M:%S"), clockOnly);
 }
 
+TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
+    const auto monday = utils::parseTimestamp("2024-10-14", "%Y-%m-%d");
+    ASSERT_TRUE(monday.has_value());
+    EXPECT_EQ(utils::parseTimestamp("2024-W42-1", "%Y-W%W-%w"), monday);
+    EXPECT_EQ(utils::parseTimestamp("2024-10-14 W42", "%Y-%m-%d W%W"), monday);
+    EXPECT_EQ(utils::parseTimestamp("2024-1-8 w2", "%Y-%m-%d W%W"), utils::parseTimestamp("2024-01-08", "%Y-%m-%d"));
+    const auto afternoon = utils::parseTimestamp("13:05", "%H:%M");
+    ASSERT_TRUE(afternoon.has_value());
+    EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%I:%M %p"), afternoon);
+    EXPECT_EQ(utils::parseTimestamp("13:05 pm", "%H:%M %p"), afternoon);
+
+    const auto wrong = std::unexpected(utils::make_error_code(utils::UtilsError::invalidTimeFormat));
+    // Without a weekday, this would be the first of January.
+    EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%W"), wrong);
+    EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%U"), wrong);
+    EXPECT_EQ(utils::parseTimestamp("2024-10-14 W04", "%Y-%m-%d W%W"), wrong);
+    EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%H:%M %p"), wrong);
+}
+
 TEST(TimestampRangeTest, FormatWithoutDayMeansFirstOfMonth) {
     const auto firstOfMarch = utils::parseTimestamp("2024-03-01", "%Y-%m-%d");
     ASSERT_TRUE(firstOfMarch.has_value());

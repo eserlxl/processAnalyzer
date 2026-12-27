@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
+#include <cctype>
 #include <cerrno>
 #include <ctime>
 
@@ -111,6 +112,17 @@ Result<::std::string> formatTimestamp(long long unixTimestamp) {
     return formatUtcTimestamp(unixTimestamp, "%Y-%m-%d %H:%M:%S");
 }
 
+// The text without blanks, capital letters and zeros before a digit.
+static ::std::string withoutPadding(const ::std::string& text) {
+    ::std::string result;
+    for (const unsigned char c : text) {
+        if (::std::isspace(c) != 0) continue;
+        if (::std::isdigit(c) != 0 && result.ends_with('0')) result.pop_back();
+        result += static_cast<char>(::std::tolower(c));
+    }
+    return result;
+}
+
 Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::string& timestampStr, const ::std::string& formatStr) {
     if (timestampStr.empty() || formatStr.empty()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
@@ -155,6 +167,14 @@ Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::stri
         (parsed.tm_wday != -1 && parsed.tm_wday != normalized.tm_wday) ||
         (parsed.tm_yday != -1 && parsed.tm_yday != normalized.tm_yday)) {
         return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
+    }
+    // get_time ignores a week number without a weekday, and AM or PM after %H. The date must give the same text again.
+    if (formatStr.contains("%U") || formatStr.contains("%W") || (formatStr.contains("%p") && !formatStr.contains("%I"))) {
+        ::std::ostringstream text;
+        text << ::std::put_time(&normalized, completeFormat.c_str());
+        if (withoutPadding(text.str()) != withoutPadding(ss.str())) {
+            return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
+        }
     }
 
     using Clock = ::std::chrono::system_clock;
