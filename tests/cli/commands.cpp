@@ -1482,6 +1482,42 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
 }
 
+TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
+    static constexpr int newPid = 300;
+    // The first flush ends a frame and changes the system, the second one stops the command.
+    class FrameBuffer : public std::stringbuf {
+    public:
+        explicit FrameBuffer(MockProc& mock) : proc(mock) {}
+
+    protected:
+        int sync() override {
+            if (std::exchange(changed, true)) return -1;
+            proc.buildProcess(newPid).withName("newcomer").create();
+            proc.createFileAt("loadavg", "87.65 0 0 1/2 200\n");
+            return 0;
+        }
+
+    private:
+        MockProc& proc;
+        bool changed = false;
+    };
+    args.watchIntervalSeconds = 0;
+    const StdoutFdCapture captureFd; // On a terminal every frame starts with a flush of its own.
+    for (const auto& [command, byMemory, value] : {
+             std::tuple{"system", false, "87.65"}, {"top", false, "newcomer"}, {"top", true, "newcomer"},
+         }) {
+        SCOPED_TRACE(std::string(command) + (byMemory ? " --mem" : ""));
+        populateSystemTree();
+        fs::remove_all(fs::path(mockProc.getPath()) / std::to_string(newPid));
+        args.command = command;
+        args.topByMem = byMemory;
+        FrameBuffer frames(mockProc);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_TRUE(frames.str().contains(value)) << frames.str();
+    }
+}
+
 TEST_F(CliCommandsTest, NoScreenCodesInFiles) {
     populateSystemTree();
     args.watchIntervalSeconds = 0;
