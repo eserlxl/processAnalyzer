@@ -996,17 +996,14 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
 }
 
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
-    // Each process has its own time between two reads, so the sums differ by factors that no delay can undo.
-    constexpr unsigned long small = 1'000;
-    constexpr unsigned long middle = 1'000'000;
-    constexpr unsigned long large = 1'000'000'000;
+    constexpr unsigned long unit = 1'000'000;
     constexpr int bothPid = 300;
     const auto zero = MockProc::ProcIoStats{}.toString();
     for (const bool json : {false, true}) {
         SCOPED_TRACE(json ? "json" : "table");
-        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = middle}).create();
-        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = large}).create();
-        mockProc->buildProcess(bothPid).withName("both").withIoStats({.readBytes = small, .writeBytes = small}).create();
+        mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
+        mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = 4 * unit}).create();
+        mockProc->buildProcess(bothPid).withName("both").withIoStats({.readBytes = 3 * unit, .writeBytes = 3 * unit}).create();
         const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
                                : parseCommand({"processAnalyzer", "top", "--io"});
         ASSERT_TRUE(args);
@@ -1016,12 +1013,20 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         }
         const auto output = commandOutput(mockRootPath, *args);
 
-        const auto rows = json
-            ? R"(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": [1-9][0-9]*, "name": "writer"\}, )"
-              R"(\{"pid": 100, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": 0, "name": "reader"\}, )"
-              R"(\{"pid": 300, "read_bytes_per_sec": [1-9][0-9]*, "write_bytes_per_sec": [1-9][0-9]*, "name": "both"\})"
-            : R"(\n200 +0 +[1-9][0-9]* +writer\n100 +[1-9][0-9]* +0 +reader\n300 +[1-9][0-9]* +[1-9][0-9]* +both\n)";
-        EXPECT_TRUE(std::regex_search(output, std::regex(rows))) << output;
+        // Each process has its own time between two reads, so the printed rates decide which order is right.
+        const std::regex row(json
+            ? R"("read_bytes_per_sec": ([0-9]+), "write_bytes_per_sec": ([0-9]+), "name": "([a-z]+))"
+            : R"(\n[0-9]+ +([0-9]+) +([0-9]+) +([a-z]+))");
+        std::vector<unsigned long long> sums;
+        for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
+            const auto read = std::stoull((*match)[1]);
+            const auto written = std::stoull((*match)[2]);
+            EXPECT_EQ(read > 0, (*match)[3] != "writer") << output;
+            EXPECT_EQ(written > 0, (*match)[3] != "reader") << output;
+            sums.push_back(read + written);
+        }
+        EXPECT_EQ(sums.size(), 3U) << output;
+        EXPECT_TRUE(std::ranges::is_sorted(sums, std::greater{})) << output;
     }
 }
 
