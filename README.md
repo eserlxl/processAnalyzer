@@ -29,7 +29,7 @@ cmake --preset default && cmake --build --preset default
 ./build/processAnalyzer top
 ```
 
-This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
+This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
 
 ## Install
 
@@ -37,7 +37,7 @@ This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. The 
 sudo cmake --install build    # installs /usr/local/bin/processAnalyzer
 ```
 
-Without root, choose a folder of your own: `cmake --install build --prefix ~/.local`.
+Without root, choose a folder of your own: `cmake --install build --prefix ~/.local` puts the program into `~/.local/bin`, which has to be in your `PATH`.
 
 ## Everyday use
 
@@ -51,7 +51,7 @@ processAnalyzer system                                  # load, CPU, memory, dis
 processAnalyzer summary                                 # counts by state, threads, and memory sums
 ```
 
-For scripts, `list`, `top`, `system`, and `summary` accept `--output json`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, each of these commands accepts `--output json`, but not together with `--watch`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 
