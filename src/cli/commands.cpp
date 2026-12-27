@@ -743,6 +743,18 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
     }
 }
 
+// An empty listing does not prove that there is no such process.
+void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const std::filesystem::path& procPath) {
+    constexpr std::size_t kernelNameBytes = 15;
+    if (args.name && args.name->size() > kernelNameBytes) {
+        std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+    }
+    // Whoever may not look into process 1 may not look into the processes of other users either.
+    if (filter.networkConnectionFilter && ::access((procPath / "1" / "fd").c_str(), R_OK) != 0) {
+        std::cerr << "Note: the connections of other users' processes were skipped. Only root can read them.\n";
+    }
+}
+
 int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
@@ -750,8 +762,8 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
         return 1;
     }
-    auto processesToDisplay = std::move(*processesResult);
-    printProcesses(args, processesToDisplay);
+    printProcesses(args, *processesResult);
+    if (processesResult->empty()) explainNoMatch(args, filter, analyzer.getProcPath());
     return 0;
 }
 

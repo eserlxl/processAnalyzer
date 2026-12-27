@@ -268,7 +268,7 @@ pattern.
 | :--- | :--- | :--- |
 | `--pid <pid>` | Filter by process ID. | `--pid 1` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
-| `--name <name>` | Match a substring of the process name, ignoring ASCII case. | `--name nginx` |
+| `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
 | `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
@@ -294,9 +294,10 @@ pattern.
 
 Connection filters look for a socket that matches all the criteria in the
 process's own network namespace. They skip processes whose connections cannot
-be read. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
-sockets that are only bound, so neither can match a process. A UDP socket with
-a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
+be read, which without root are those of all other users. The kernel lists
+`TIME_WAIT` sockets without an owner and omits TCP sockets that are only bound,
+so neither can match a process. A UDP socket with a fixed peer is
+`ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 
 ### Sorting Options
 
@@ -358,7 +359,9 @@ line and no enclosing array.
 
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
-that no processes matched.
+that no processes matched. `list`, `name`, and `user` add a note on standard
+error if the name was longer than 15 bytes, or if a connection filter had to
+skip the processes of other users.
 
 Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
 as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`

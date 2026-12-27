@@ -385,6 +385,31 @@ TEST_F(CliCommandsTest, NameFiltersList) {
     EXPECT_EQ(out.str(), "200\n");
 }
 
+TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
+    args.singleField = "pid";
+    const auto note = [&] {
+        out.str("");
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        return err.str();
+    };
+    args.name = "fifteen-letters";
+    EXPECT_EQ(note(), "");
+    args.name = "sixteen-letters!";
+    EXPECT_TRUE(note().contains("15 bytes")) << err.str();
+    // The kernel gives its own threads longer names.
+    mockProc.buildProcess(workerPid).withName("kworker/u64:1-events_unbound").create();
+    args.name = "u64:1-events_unbound";
+    EXPECT_EQ(note(), "");
+    EXPECT_EQ(out.str(), "200\n");
+
+    args.name.reset();
+    args.networkPortFilter = 443;
+    EXPECT_TRUE(note().contains("Only root can read them.")) << err.str();
+    mockProc.createDirectoryAt("1/fd");
+    EXPECT_EQ(note(), "");
+}
+
 TEST_F(CliCommandsTest, NameFiltersIgnoreAsciiCase) {
     constexpr int nginxPid = 300;
     mockProc.buildProcess(nginxPid).withName("NGINX").withStatusField("VmRSS", "400 kB").create();
