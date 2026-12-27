@@ -12,6 +12,7 @@
 #include <vector>
 #include <algorithm>
 #include <cassert>
+#include <format>
 #include <type_traits>
 #include <utility>
 #include <string_view>
@@ -424,5 +425,27 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
         if (!visited.contains(proc.pid)) {
             printForestNode(childrenByPpid, proc, 0, visited, noTruncateCmdline);
         }
+    }
+}
+
+void printDiskTable(const std::vector<MountPointInfo>& mounts) {
+    constexpr std::size_t minDeviceWidth = 20;
+    constexpr std::size_t minMountWidth = 24;
+    std::size_t deviceWidth = minDeviceWidth;
+    std::size_t mountWidth = minMountWidth;
+    for (const auto& mount : mounts) {
+        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.device).size());
+        mountWidth = std::max(mountWidth, escapeForTerminal(mount.mountPoint).size());
+    }
+    const auto header = std::format("{:<{}} {:<{}} Total(GiB)  Free(GiB) Avail(GiB)", "Device", deviceWidth, "Mount Point", mountWidth);
+    std::cout << header << '\n' << std::string(header.size(), '-') << '\n';
+    const auto inGib = [](unsigned long long bytes) {
+        constexpr double bytesPerGib = 1024.0 * 1024 * 1024;
+        return static_cast<double>(bytes) / bytesPerGib;
+    };
+    for (const auto& mount : mounts) {
+        std::cout << std::format("{:<{}} {:<{}} {:10.1f} {:10.1f} {:10.1f}\n", escapeForTerminal(mount.device), deviceWidth,
+                                 escapeForTerminal(mount.mountPoint), mountWidth, inGib(mount.totalSpaceBytes),
+                                 inGib(mount.freeSpaceBytes), inGib(mount.availableSpaceBytes));
     }
 }

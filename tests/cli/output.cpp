@@ -376,6 +376,26 @@ TEST(OutputTest, VerticalDetailsPrintsCpuTime) {
     EXPECT_NE(out.find("1800"), std::string::npos);
 }
 
+TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
+    constexpr unsigned long long gib = 1024ULL * 1024 * 1024;
+    const MountPointInfo root{
+        .mountPoint = "/", .filesystemType = "ext4", .device = "/dev/mapper/root",
+        .totalSpaceBytes = 4 * gib, .freeSpaceBytes = 2 * gib, .availableSpaceBytes = 3 * gib / 2,
+    };
+    const MountPointInfo backup{
+        .mountPoint = "/run/media/alice/Yedek\n2026", .filesystemType = "vfat", .device = "/dev/disk/by-label/yedek",
+        .totalSpaceBytes = 1024 * gib, .freeSpaceBytes = gib, .availableSpaceBytes = 0,
+    };
+
+    testing::internal::CaptureStdout();
+    printDiskTable({root, backup});
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "Device                   Mount Point                  Total(GiB)  Free(GiB) Avail(GiB)\n"
+              "--------------------------------------------------------------------------------------\n"
+              "/dev/mapper/root         /                                   4.0        2.0        1.5\n"
+              "/dev/disk/by-label/yedek /run/media/alice/Yedek\\n2026     1024.0        1.0        0.0\n");
+}
+
 TEST(OutputTest, DefaultColumnsFullDetails) {
     const auto cols = getDefaultColumnsForTable(true);
     const std::vector<std::string> expected = {

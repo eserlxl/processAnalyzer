@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include "analyzer/process_model.h"
+#include "analyzer/system_model.h"
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7).
 // Preserve valid UTF-8 and replace each invalid byte with U+FFFD.
@@ -34,5 +35,7 @@ void printVerticalProcessDetails(const ProcessInfo& info);
 // Render the processes as an indented parent/child forest keyed on ppid; any
 // process whose ppid is not present in the set is treated as a root.
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline);
+// The disk table of `system`. As in df, available is what ordinary users can still write.
+void printDiskTable(const std::vector<MountPointInfo>& mounts);
 
 #endif // CLI_OUTPUT_H

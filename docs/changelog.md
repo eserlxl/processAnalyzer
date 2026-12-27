@@ -94,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--columns` and `--field` now accept `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
 - `show` and `pid` can display CPU affinity with `--affinity`.
 - `top` ranks filtered processes by CPU, disk I/O, or resident memory and accepts a row limit with `--count`.
-- `system` reports rates for context switches, interrupts, and process and thread creation.
+- `system` reports rates for context switches, interrupts, and process and thread creation. Its disk table shows the space available to ordinary users next to the free space and stays aligned with long mount points.
 - `system` and `top` support continuous text reports with `--watch` or a single JSON report with `--output json`.
 - `summary` counts readable processes and threads and sums resident and virtual memory. The RSS sum can count shared pages several times.
 - `signal` accepts additional names including `URG`, `XCPU`, `XFSZ`, `VTALRM`, `PROF`, `IO`, `POLL`, `PWR`, and `SYS`.

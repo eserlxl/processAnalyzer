@@ -415,26 +415,8 @@ int printSystemReport(const ProcessAnalyzer& analyzer, bool watchMode, bool firs
     }
     // Disk usage
     if (check(diskResult, "disk usage") && !diskResult->empty()) {
-        constexpr unsigned long long bytesPerGib = 1024ULL * 1024 * 1024;
         std::cout << "\n=== Disk Usage ===\n";
-        constexpr int devWidth = 20;
-        constexpr int mpWidth = 24;
-        constexpr int numWidth = 10;
-        std::cout << std::left << std::setw(devWidth) << "Device"
-                  << ' ' << std::setw(mpWidth) << "Mount Point"
-                  << ' ' << std::right << std::setw(numWidth) << "Total(GiB)"
-                  << ' ' << std::setw(numWidth) << "Free(GiB)" << "\n";
-        std::cout << std::string(devWidth + mpWidth + (numWidth * 2) + 3, '-') << "\n";
-        for (const auto& mp : *diskResult) {
-            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(mp.device)
-                      << ' ' << std::setw(mpWidth) << escapeForTerminal(mp.mountPoint)
-                      << ' ' << std::right << std::setw(numWidth)
-                      << std::fixed << std::setprecision(1)
-                      << static_cast<double>(mp.totalSpaceBytes) / static_cast<double>(bytesPerGib)
-                      << ' ' << std::setw(numWidth)
-                      << static_cast<double>(mp.freeSpaceBytes) / static_cast<double>(bytesPerGib)
-                      << "\n";
-        }
+        printDiskTable(*diskResult);
     }
     // Network interface stats
     if (check(netIfResult, "network interfaces") && !netIfResult->empty()) {
