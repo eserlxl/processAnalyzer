@@ -11,7 +11,6 @@
 #include <vector>
 #include <format> // For std::format_string and std::vformat
 #include <charconv> // For std::from_chars
-#include <cmath> // Include for std::isfinite
 
 namespace utils {
 

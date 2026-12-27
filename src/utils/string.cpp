@@ -5,8 +5,7 @@
 #include <algorithm>
 
 #include <charconv> // For std::from_chars
-#include <limits>   // For std::numeric_limits
-#include <cmath>    // For std::isinf, std::isfinite
+#include <cmath>    // For std::isfinite
 
 namespace {
 
@@ -105,22 +104,7 @@ std::string toUpper(std::string_view s) {
 }
 
 std::string replaceAll(std::string_view s, std::string_view target, std::string_view replacement) {
-    if (target.empty()) {
-        return std::string(s);
-    }
-
-    std::string result;
-    result.reserve(s.length()); // Pre-allocate with initial string length as a guess
-    size_t currentPos = 0;
-    size_t foundPos;
-
-    while ((foundPos = s.find(target, currentPos)) != std::string_view::npos) {
-        result.append(s.substr(currentPos, foundPos - currentPos));
-        result.append(replacement);
-        currentPos = foundPos + target.length();
-    }
-    result.append(s.substr(currentPos));
-    return result;
+    return replaceN(s, target, replacement, std::string_view::npos);
 }
 
 std::string replaceFirst(std::string_view s, std::string_view from, std::string_view to) {
@@ -288,25 +272,20 @@ Result<T> parseNumeric(std::string_view s, int base) {
         res = std::from_chars(first, last, value);
     }
 
-    if (res.ec == std::errc()) {
-        // For floating point, std::from_chars may successfully parse non-finite
-        // values like "inf" or "nan". We explicitly reject them.
-        if constexpr (std::is_floating_point_v<T>) {
-            if (!std::isfinite(value)) {
-                return std::unexpected(make_error_code(UtilsError::invalidArgument));
-            }
-        }
-        if (res.ptr == last) {
-            return value;
-        }
-        // Partial parse or junk at the end
+    // Without any number, the end is the first character.
+    if (res.ptr != last) {
         return std::unexpected(make_error_code(UtilsError::invalidArgument));
     }
     if (res.ec == std::errc::result_out_of_range) {
         return std::unexpected(make_error_code(UtilsError::outOfRange));
     }
-    // std::errc::invalid_argument (no digits found, etc.)
-    return std::unexpected(make_error_code(UtilsError::invalidArgument));
+    if constexpr (std::is_floating_point_v<T>) {
+        // std::from_chars also accepts non-finite values like "inf" and "nan".
+        if (!std::isfinite(value)) {
+            return std::unexpected(make_error_code(UtilsError::invalidArgument));
+        }
+    }
+    return value;
 }
 
 bool isInteger(std::string_view s) {

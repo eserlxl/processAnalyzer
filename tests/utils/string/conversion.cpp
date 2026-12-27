@@ -73,6 +73,16 @@ TEST(StringConversionTest, IsFloatingPointInvalid) {
     EXPECT_FALSE(utils::isFloatingPoint("   "));
 }
 
+TEST(StringConversionTest, TrailingTextIsInvalidRegardlessOfRange) {
+    for (const auto* text : {"9223372036854775808MB", "-9223372036854775809MB", "1e1000xyz", "1e-1000xyz"}) {
+        SCOPED_TRACE(text);
+        EXPECT_TRUE(hasError(utils::toInt(text), utils::UtilsError::invalidArgument));
+        EXPECT_TRUE(hasError(utils::toLong(text), utils::UtilsError::invalidArgument));
+        EXPECT_TRUE(hasError(utils::toFloat(text), utils::UtilsError::invalidArgument));
+        EXPECT_TRUE(hasError(utils::toDouble(text), utils::UtilsError::invalidArgument));
+    }
+}
+
 // --- toLong ---
 TEST(StringConversionTest, ToLongValid) {
     EXPECT_EQ(utils::toLong("123").value(), 123L);
