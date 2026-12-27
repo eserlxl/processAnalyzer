@@ -338,7 +338,10 @@ int printSystemJson(const SystemReport& report) {
             if (i != 0) { s << ", "; }
             s << "{\"device\": " << quote(d.deviceName) << ", \"reads_completed\": " << d.readsCompleted
               << ", \"writes_completed\": " << d.writesCompleted << ", \"sectors_read\": " << d.sectorsRead
-              << ", \"sectors_written\": " << d.sectorsWritten << "}";
+              << ", \"sectors_written\": " << d.sectorsWritten << ", \"reads_merged\": " << d.readsMerged
+              << ", \"writes_merged\": " << d.writesMerged << ", \"read_time_ms\": " << d.readTimeMs
+              << ", \"write_time_ms\": " << d.writeTimeMs << ", \"ios_in_progress\": " << d.ioInProgress
+              << ", \"io_time_ms\": " << d.ioProgressMs << ", \"weighted_io_time_ms\": " << d.ioWeightedTimeMs << "}";
         }
         s << "]";
         members.push_back(s.str());

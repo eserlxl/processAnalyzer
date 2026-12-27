@@ -114,7 +114,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
-- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each).
+- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`).
 - **Disk I/O Rates** — per-device reads and writes per second (200 ms sample).
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).

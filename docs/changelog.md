@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `system --output json` lists the errors and dropped packets of each network interface (`rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`).
+- `system --output json` lists the merged requests, times, and requests in progress of each disk (`reads_merged`, `writes_merged`, `read_time_ms`, `write_time_ms`, `ios_in_progress`, `io_time_ms`, `weighted_io_time_ms`).
 - `top --io` says when it cannot read the counters of some processes.
 
 ### Changed
