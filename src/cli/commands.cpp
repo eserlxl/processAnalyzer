@@ -713,6 +713,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (asJson) out << "]\n";
         if (watchMode) beginWatchFrame(firstFrame);
         std::cout << out.view();
+        if (args.topByIo && firstFrame && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
+            std::cerr << "Note: some processes come last because their disk I/O cannot be read. "
+                         "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
+        }
         return 0;
     };  // runTopOnce
 

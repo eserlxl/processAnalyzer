@@ -1051,7 +1051,8 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
         args.topByIo = byIo;
         if (!byMem) args.pid = oddNamePid; // all rates are equal
         out.str("");
-        expectSuccess();
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(err.str().empty(), !byIo) << err.str(); // a note explains the unreadable counters
         EXPECT_EQ(out.str(), std::string{"[{\"pid\": 300, "} + metric + ", \"name\": \"odd\\\"\uFFFD\"}]\n");
     }
 }

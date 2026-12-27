@@ -728,15 +728,23 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     args.command = "top";
     args.topByIo = true;
+    const std::string note = "Note: some processes come last because their disk I/O cannot be read.";
 
-    expectSuccess();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_TRUE(err.str().starts_with(note)) << err.str();
     EXPECT_TRUE(out.str().ends_with("0             0  worker\n100                N/A           N/A  parent\n")) << out.str();
 
     out.str("");
+    err.str("");
     args.outputFormat = "json";
-    expectSuccess();
+    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_TRUE(err.str().starts_with(note)) << err.str();
     EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}, "
                          "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, \"name\": \"parent\"}]\n");
+
+    err.str("");
+    mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    expectSuccess(); // no note
 }
 
 } // namespace
