@@ -112,7 +112,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
 - **Disk Usage** — for each mounted filesystem with nonzero capacity (including `overlay` and FUSE mounts, excluding `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems; see the [API Reference](api-reference.md) for the full list): device, mount point, and the total, free and available space in GiB. As in `df`, available is what ordinary users can still write. A filesystem whose mount point you may not enter is left out. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive or dead network mount can still block `statvfs()`, as `df` does.
-- **Network Interfaces** — for each network interface: RX/TX bytes and packets.
+- **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.
 - **Disk I/O Rates** — per-device reads and writes per second (200 ms sample).

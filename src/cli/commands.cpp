@@ -308,7 +308,9 @@ int printSystemJson(const SystemReport& report) {
             if (i != 0) { s << ", "; }
             s << "{\"interface\": " << quote(n.interfaceName) << ", \"rx_bytes\": " << n.rxBytes
               << ", \"tx_bytes\": " << n.txBytes << ", \"rx_packets\": " << n.rxPackets
-              << ", \"tx_packets\": " << n.txPackets << "}";
+              << ", \"tx_packets\": " << n.txPackets << ", \"rx_errors\": " << n.rxErrors
+              << ", \"tx_errors\": " << n.txErrors << ", \"rx_dropped\": " << n.rxDropped
+              << ", \"tx_dropped\": " << n.txDropped << "}";
         }
         s << "]";
         members.push_back(s.str());
