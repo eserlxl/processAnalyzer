@@ -15,10 +15,10 @@
 
 namespace {
 
-utils::Result<std::vector<ProcessInfo>> snapshotForParent(const ProcessAnalyzer& analyzer, int pid) {
+utils::Result<std::vector<ProcessInfo>> queryForParent(const ProcessAnalyzer& analyzer, int pid, const ProcessFilter& filter) {
     const auto& procPath = analyzer.getProcPath();
     const auto parent = Internal::checkDirectory(procPath / std::to_string(pid), utils::UtilsError::analyzerProcessNotFound);
-    if (parent) return analyzer.snapshot();
+    if (parent) return analyzer.queryProcesses(filter);
     if (parent.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(parent.error());
 
     // A missing parent has no children, but the proc directory itself may be missing.
@@ -75,20 +75,15 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
 }
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int pid) const {
-    auto snapshotResult = snapshotForParent(*this, pid);
-    if (!snapshotResult || snapshotResult->empty()) return snapshotResult;
-
-    std::vector<ProcessInfo> children;
-    for (auto& process : *snapshotResult) {
-        if (process.pid != pid && process.ppid == pid) {
-            children.push_back(std::move(process));
-        }
-    }
+    ProcessFilter filter;
+    filter.ppidFilter = pid;
+    auto children = queryForParent(*this, pid, filter);
+    if (children) std::erase_if(*children, [pid](const ProcessInfo& process) { return process.pid == pid; });
     return children;
 }
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
-    auto snapshotResult = snapshotForParent(*this, pid);
+    auto snapshotResult = queryForParent(*this, pid, {});
     if (!snapshotResult || snapshotResult->empty()) return snapshotResult;
 
     // The snapshot is in PID order, so the children of each parent are too.

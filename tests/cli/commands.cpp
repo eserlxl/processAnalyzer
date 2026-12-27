@@ -414,9 +414,13 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
     if (::geteuid() == 0) return; // Root can read a locked folder.
-    mockProc.createDirectoryAt("200/fd");
-    fs::permissions(analyzer.getProcPath() / "200/fd", fs::perms::none);
+    mockProc.buildProcess(workerPid + 1).withName("worker").create();
+    for (const auto* folder : {"200/fd", "201/fd"}) {
+        mockProc.createDirectoryAt(folder);
+        fs::permissions(analyzer.getProcPath() / folder, fs::perms::none);
+    }
     EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
+    EXPECT_EQ(std::ranges::count(err.str(), '\n'), 1) << err.str();
     args.executablePathFilter = "/bin/worker";
     EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
     args.executablePathFilter = "/no such program";
@@ -867,7 +871,9 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
     EXPECT_TRUE(out.str().ends_with("\n    300 grandchild  grandchild --leaf\n")) << out.str();
 }
 
-TEST_F(SectionErrorTest, DescendantsFitInMemoryForOneSetOfCommandLines) {
+TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
+    // Each check starts a new process, which has no memory left over from other tests.
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
     constexpr int children = 16;
     constexpr std::size_t mib = 1024UZ * 1024UZ;
     mockProc.createFileAt("cmdline", std::string(mib, 'x'));
@@ -875,21 +881,31 @@ TEST_F(SectionErrorTest, DescendantsFitInMemoryForOneSetOfCommandLines) {
         mockProc.createStat(pid, {.pid = pid, .comm = "child", .ppid = parentPid});
         mockProc.createSymlinkAt(std::to_string(pid) + "/cmdline", "../cmdline");
     }
-    args.command = "show";
-    args.pid = parentPid;
-    args.selectedColumns.clear();
-    args.showDescendants = true;
+    const auto expectFits = [&](rlim_t commandLines, const std::string& end) {
+        // Allow 8 MiB for everything else.
+        rlim_t pages = 0;
+        ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
+        const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + ((commandLines + 8) * mib);
+        const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
+        EXPECT_EXIT({
+            if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
+            ::_exit(runCommand(args, analyzer) == 0 && out.str().ends_with(end) ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    };
 
-    // Allow 16 MiB of command lines and 8 MiB for the rest of the report.
-    rlim_t pages = 0;
-    ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
-    constexpr rlim_t budget = 24 * mib;
-    const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + budget;
-    const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
-    EXPECT_EXIT({
-        if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
-        ::_exit(runCommand(args, analyzer) == 0 && out.str().ends_with("  216 child\n") ? 0 : 1);
-    }, testing::ExitedWithCode(0), "");
+    args.networkPortFilter = 1;
+    expectFits(0, "No processes found matching criteria.\n");
+
+    args = {};
+    args.command = "show";
+    args.pid = workerPid;
+    args.showChildren = true;
+    expectFits(0, "\nNo children found.\n");
+
+    args.showChildren = false;
+    args.pid = parentPid;
+    args.showDescendants = true;
+    expectFits(children, "  216 child\n");
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {

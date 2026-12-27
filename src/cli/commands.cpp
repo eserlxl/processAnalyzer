@@ -756,17 +756,16 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
     remaining.networkConnectionFilter.reset();
     remaining.executablePathContains.reset();
     remaining.executablePathRegex.reset();
-    const auto candidates = analyzer.queryProcesses(remaining);
-    const auto isLocked = [&](const ProcessInfo& process) {
+    for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         char firstLetter = 0;
-        if (::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES) return true;
+        const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
-        return Internal::passesStaticFilters(filter, process) && !utils::isReadable(folder / "fd").value_or(true);
-    };
-    if (candidates && std::ranges::any_of(*candidates, isLocked)) {
-        std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
-                     "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
+        if (linkLocked || (Internal::passesStaticFilters(filter, process) && !utils::isReadable(folder / "fd").value_or(true))) {
+            std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
+                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
+            return;
+        }
     }
 }
 

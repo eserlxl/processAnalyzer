@@ -42,7 +42,7 @@ Process and thread numbers are read as whole decimal fields regardless of the gl
 
 ### Process Hierarchy and Relationships
 -   `utils::Result<ProcessInfo> getParentProcess(int pid) const` looks up the parent, including PID `1`. A parent PID of `0` gives `analyzerProcessNotFound`.
--   `utils::Result<std::vector<ProcessInfo>> getChildProcesses(int pid) const` filters one snapshot for immediate children in ascending PID order.
+-   `utils::Result<std::vector<ProcessInfo>> getChildProcesses(int pid) const` reads each process once and returns the immediate children in ascending PID order.
 -   `utils::Result<std::vector<ProcessInfo>> getAllDescendantProcesses(int pid) const` indexes one snapshot by parent PID and visits descendants breadth first, with siblings in PID order. The result excludes the root and duplicate PIDs.
 
 With a readable proc directory, both child and descendant lookups return an empty list for an absent root process and `analyzerPermissionDenied` for denied access to it.
