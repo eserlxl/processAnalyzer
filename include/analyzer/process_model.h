@@ -66,7 +66,7 @@ struct ProcessUsage {
 
 struct ThreadInfo {
     pid_t tid = 0;                // Thread ID (which is also the PID of the kernel's representation of the thread)
-    std::string name;       // Thread name (from /proc/[pid]/task/[tid]/comm)
+    std::string name;       // Thread name (from /proc/[pid]/task/[tid]/stat)
     std::string state = "?";      // Thread state (from /proc/[pid]/task/[tid]/stat)
     long long cpuUserTimeTicks = 0;    // User mode CPU time in clock ticks for this thread
     long long cpuKernelTimeTicks = 0;  // Kernel mode CPU time in clock ticks for this thread
