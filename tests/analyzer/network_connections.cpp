@@ -9,7 +9,7 @@
 
 #include <array>
 #include <bit>
-#include <cerrno>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -415,6 +415,8 @@ TEST_F(SocketNamespaceTest, StreamFindsSocketsOpenedAfterTheLastMatch) {
     mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
     mockProc.createSocketTable(secondPid, "tcp",
         "header\n0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n");
+    constexpr std::chrono::milliseconds untilTablesAreOld{150};
+    std::this_thread::sleep_for(untilTablesAreOld);
     ++match;
     ASSERT_TRUE(match != stream.end());
     EXPECT_EQ((*match).pid, secondPid);
@@ -448,29 +450,33 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
         watches.insert(watch);
     }
 
-    const auto expectOneOpenPerTable = [&] {
+    const auto openedTables = [&] {
         std::multiset<int> opens;
-        while (true) {
-            inotify_event event{};
-            const auto size = ::read(notifications.get(), &event, sizeof(event));
-            if (size < 0 && errno == EAGAIN) break;
-            ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+        inotify_event event{};
+        while (::read(notifications.get(), &event, sizeof(event)) == static_cast<ssize_t>(sizeof(event))) {
             if ((event.mask & IN_OPEN) != 0U) opens.insert(event.wd);
         }
-        EXPECT_EQ(opens, watches);
+        return opens;
     };
 
     const auto matches = analyzer.queryProcesses(filter);
     ASSERT_TRUE(matches.has_value());
     EXPECT_EQ(matches->size(), 4U);
-    expectOneOpenPerTable();
+    EXPECT_EQ(openedTables(), watches);
+
+    // A stream reads old tables again, so a busy machine gets more than one try.
+    const auto streamOpensOnce = [&] {
+        EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 4);
+        return openedTables() == watches;
+    };
+    EXPECT_TRUE(streamOpensOnce() || streamOpensOnce() || streamOpensOnce());
 
     // Nor are our own tables searched twice for a socket that they do not list.
     mockProc.createFdDir(firstPid, {{socketFd + 2, "socket:[1006]"}});
     const auto connections = analyzer.getNetworkConnections(firstPid);
     ASSERT_TRUE(connections.has_value());
     EXPECT_EQ(connections->size(), 1U);
-    expectOneOpenPerTable();
+    EXPECT_EQ(openedTables(), watches);
 
     // A failed UDP lookup must not force the next process to read TCP again.
     constexpr int partialPid = 40;
@@ -482,7 +488,7 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     const auto readable = analyzer.queryProcesses(filter);
     ASSERT_TRUE(readable.has_value());
     EXPECT_EQ(readable->size(), 4U);
-    expectOneOpenPerTable();
+    EXPECT_EQ(openedTables(), watches);
 }
 
 TEST_F(SocketNamespaceTest, UnreadableTableFailsLookupAndSkipsProcess) {

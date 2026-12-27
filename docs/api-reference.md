@@ -129,7 +129,7 @@ In both sort orders, unknown owners come last for `uid` and `user`, and unknown 
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
-With `networkConnectionFilter`, both methods share socket tables within a query for processes with the same `/proc/<pid>/ns/net` link target. `streamQueryProcesses()` reads them again after each match, because your code can take any time in between. If the link is unreadable, only that process's sockets are kept for the lookup. Both methods skip processes whose connections cannot be read and accept a match only if the PID's start time still agrees with the process record.
+With `networkConnectionFilter`, both methods share socket tables within a query for processes with the same `/proc/<pid>/ns/net` link target. After a match, `streamQueryProcesses()` reads tables older than 100 ms again, because your code can take any time in between. If the link is unreadable, only that process's sockets are kept for the lookup. Both methods skip processes whose connections cannot be read and accept a match only if the PID's start time still agrees with the process record.
 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 
