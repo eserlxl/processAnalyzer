@@ -77,9 +77,10 @@ Result<Container> readFromPath(int directoryFd, const ::std::filesystem::path& p
     }
 
     // Without its size, a large file would be copied again each time the buffer grows.
+    // One more chunk leaves room for a log that gets longer in the meantime.
     struct stat status{};
     if (content.empty() && count == chunk.size() && ::fstat(fd.get(), &status) == 0 && S_ISREG(status.st_mode)) {
-      content.reserve(static_cast<size_t>(status.st_size));
+      content.reserve(static_cast<size_t>(status.st_size) + chunk.size());
     }
 
     if constexpr (::std::is_same_v<Container, ::std::string>) {

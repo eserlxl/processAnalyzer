@@ -264,9 +264,12 @@ TEST_F(FileResultTest, LargeFilesFitInMemoryOnce) {
     const auto text = utils::readTextFile(testDir / "large");
     ASSERT_TRUE(bytes.has_value() && text.has_value());
     EXPECT_EQ(bytes->size(), size);
-    EXPECT_EQ(bytes->capacity(), size);
     EXPECT_EQ(text->size(), size);
-    EXPECT_EQ(text->capacity(), size);
+    for (const auto capacity : {bytes->capacity(), text->capacity()}) {
+        // A log can get longer while it is read.
+        EXPECT_GT(capacity, size);
+        EXPECT_LT(capacity, size + (size / 4));
+    }
 }
 
 TEST_F(FileResultTest, ScopedFdCloseLeavesReusedDescriptorOpen) {
