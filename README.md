@@ -111,7 +111,7 @@ The [Code Examples](docs/code-examples.md) are complete programs, and the [API R
 cmake --preset default && cmake --build --preset default && ctest --preset default
 ```
 
-This has to pass before every commit. The build treats compiler warnings as errors and runs `clang-tidy` when it is installed. Contributions are welcome: start with the [Contributing Guidelines](docs/contributing.md).
+This has to pass before every commit. The build treats compiler warnings as errors and runs `clang-tidy` 19 or newer when it is installed. Contributions are welcome: start with the [Contributing Guidelines](docs/contributing.md).
 
 ## License
 

@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `name` rejects `--name`, and `user` rejects `--user` and `-u`.
 - `--cmdline` and `--cmdline-regex` leave out the running `processAnalyzer` itself.
 - `list`, `name`, and `user` require a port from 1 to 65535 with `--network`. Range errors for `--network`, `--watch`, and `--perf` name the option and the accepted values.
-- Connection filters reject unknown values for `--net-protocol` and `--net-state`.
+- Connection filters reject unknown values for `--net-protocol` and `--net-state`, and `--state` rejects letters that stand for no process state.
 - `list`, `name`, `user`, `top`, and `summary` report an error and exit with status 1 if they cannot read the proc directory.
 - Empty listings produce `[]` in JSON, just the header in CSV, and no output with NDJSON or `--field`.
 - Empty listings add a note on standard error if the name was longer than the 15 bytes Linux keeps, or if a filter for executable paths or connections had to skip processes that only root can inspect.
@@ -108,7 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ProcessAnalyzer` reads system information, memory, load, CPU, disk, network, and activity counters, mounted filesystems, and rates over a given time.
 - `streamPids()`, `streamProcesses()`, and `streamQueryProcesses()` return processes through `std::generator`.
 - Utility functions return `Result<T>` (`std::expected`) instead of `std::optional` or out-parameters. Only `parseInteger()` returns `std::optional`.
-- `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`.
+- `readTextFile()`, `readBinaryFile()`, `writeTextFile()`, `appendToFile()` and `listDirectory()` return the cause of a failure, such as `permissionDenied`, `notADirectory` or a system code, where they returned `ioError`. `readBinaryFile()` reads a pipe to its end instead of failing.
 - `SystemActivityStats::interruptsByNumber` replaces `interruptsPerCpu`. The vector is indexed by interrupt number.
 - `DiskIoDeviceStats` adds `ioInProgress` and reads `ioProgressMs` and `ioWeightedTimeMs` from the correct fields.
 - `utils/path.h` no longer declares `createSymlink()`, `readSymlink()`, or `isSymlink()`. Include `utils/filesystem_operations.h` for the first two and `utils/filesystem_attributes.h` for `isSymlink()`.
@@ -121,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `queryProcesses()`, `snapshot()`, and process usage scans stop and return the system error when a process read runs out of file descriptors or memory.
 - `getParentProcess()` recognizes PID 1 as a parent. `getAllDescendantProcesses()` returns descendants once each, level by level.
 - `getNetworkConnections()` reports socket table and descriptor read errors. Connection filters skip unreadable processes.
-- `getProcessOpenFileDetails()` classifies deleted regular files as `file` and sockets opened with `O_PATH` as `socket`. It skips descriptors that are gone when checked and omits its own directory handle when listing the calling process. It does not wait for a network mount whose server is gone.
+- `getProcessOpenFileDetails()` classifies deleted regular files as `file`, named pipes as `pipe`, and sockets opened with `O_PATH` as `socket`. It skips descriptors that are gone when checked and omits its own directory handle when listing the calling process. It does not wait for a network mount whose server is gone.
 - `getProcessEnvironment()` returns a vector of `KEY=VALUE` strings, empty for zombies.
 - `getProcessDetails()`, `sendSignal()`, `setProcessPriority()`, and `setProcessCpuAffinity()` return `analyzerProcessNotFound` for thread IDs other than the process ID. Control operations that fail with `EINVAL` return `invalidArgument`.
 - `getSystemMemoryInfo()` returns `analyzerParsingError` if `MemTotal` is missing or zero.
@@ -129,15 +129,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CLI library exposes `runCommand()`, `compileFilterRegex()`, and `escapeForTerminal()`. `ParsedArguments::uidFilter` now holds an optional unsigned 32-bit UID.
 - Utilities add `readTextFileAt()`, `hasEmbeddedNul()`, and `ScopedFd`.
 - `traverseDirectory()` handles dangling links and avoids cycles. Without `followSymlinks`, it passes a link to a directory as a file, so a walk with `includeFiles = false` leaves it out. `TraversalControl` now uses an 8-bit underlying type.
-- `moveFile()` refuses to move anything onto itself or onto another name of the same file, and a symbolic link onto its target. It can replace a symbolic link with its target file. A failed copy across filesystems preserves the destination. A detected change to the source file during the copy returns `std::errc::device_or_resource_busy`.
+- `moveFile()` refuses to move anything onto itself or onto another name of the same file, and a symbolic link onto its target. It can replace a symbolic link with its target file. Across filesystems it moves a symbolic link itself and replaces the destination. Before, it copied the content of the target into it. A failed copy across filesystems preserves the destination. A detected change to the source file during the copy returns `std::errc::device_or_resource_busy`.
 - `copyFile()`, `moveFile()`, and `createSymlink()` reject an empty destination, a trailing slash, or a final `.` or `..`, including when renaming directories.
-- `remove()` refuses `/` and paths ending in `.` or `..`. A trailing slash is valid only for directories and symbolic links. Removing a link with a trailing slash leaves its target intact.
+- `remove()` removes a symbolic link itself, even if its target is missing or a directory with content. It refuses `/` and paths ending in `.` or `..`. A trailing slash is valid only for directories and symbolic links, and the target of such a link stays intact.
 - Path utilities that return `Result<T>` reject embedded NUL bytes with `invalidArgument`.
 - `isFile()`, `isDirectory()`, and `isSymlink()` return `false` for a path below a regular file.
+- `isReadable()`, `isWritable()`, and `isExecutable()` tell what the calling user may do. Before, they told whether anyone had the permission.
 - `makeRelative()` treats paths with a leading `./` the same as paths without it, even when the paths do not exist.
 - `createTemporaryFile()` and `createTemporaryDirectory()` create private entries and reject slashes and NUL bytes in name parts.
 - `executeCommand()` captures output without temporary files.
-- `formatTimestamp()` accepts negative Unix seconds and rounds fractional seconds before 1970 down to the preceding whole second. `parseTimestamp()` accepts a month, day or hour of one digit.
+- `formatTimestamp()` accepts negative Unix seconds and rounds fractional seconds before 1970 down to the preceding whole second. `parseTimestamp()` accepts a month, day or hour of one digit. A format without a day means the first of the month, so the result for a time alone is one day later than before. It returns `outOfRange` for dates that `std::chrono::system_clock` cannot hold.
 - Utility errors in `Result<T>` compare equal to their `std::errc` equivalents when one exists. `analyzerSystemError`, `commandExecutionError`, `commandFailed`, and `processSpawnFailure` keep their own error conditions.
 
 ## [0.1.0] - 2026-02-08

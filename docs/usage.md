@@ -111,7 +111,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample) and per-logical-CPU breakdown.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM; swap total and free (if swap is present).
-- **Disk Usage** — for each mounted filesystem with nonzero capacity (including `overlay` and FUSE mounts, excluding `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems; see the [API Reference](api-reference.md) for the full list): device, mount point, and the total, free and available space in GiB. As in `df`, available is what ordinary users can still write. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive or dead network mount can still block `statvfs()`, as `df` does.
+- **Disk Usage** — for each mounted filesystem with nonzero capacity (including `overlay` and FUSE mounts, excluding `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems; see the [API Reference](api-reference.md) for the full list): device, mount point, and the total, free and available space in GiB. As in `df`, available is what ordinary users can still write. A filesystem whose mount point you may not enter is left out. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive or dead network mount can still block `statvfs()`, as `df` does.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample).
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written.
@@ -267,7 +267,8 @@ Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
 leave out the running `processAnalyzer`, whose own command line contains the
 pattern, but not a `sudo` or shell that started it. To look for two words in any
 order, use `--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can
-take seconds for long command lines.
+take seconds for long command lines. A `.` matches no line break. If the command
+line can contain a script of several lines, write `[\s\S]` instead.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
@@ -344,7 +345,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `cpu-user-time` | User-space CPU ticks |
 | `cpu-kernel-time` | Kernel-space CPU ticks |
 | `io-read` | Bytes fetched from storage |
-| `io-write` | Bytes sent to storage |
+| `io-write` | Bytes written for storage |
 | `priority` | Kernel priority, not the nice value |
 
 ### Output Control
@@ -416,7 +417,7 @@ Use these names with `--columns` or `--field`.
 | `cpu-user-time` | User CPU time (clock ticks) |
 | `cpu-kernel-time` | Kernel CPU time (clock ticks) |
 | `io-read` | Total bytes fetched from storage, which excludes cached reads |
-| `io-write` | Total bytes sent to storage |
+| `io-write` | Total bytes written for storage, which the kernel counts before the disk has them |
 | `priority` | Kernel priority (lower values mean higher priority) |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
@@ -437,12 +438,12 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--children` | Show direct child processes. |
-| `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. |
+| `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
-| `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are not included. |
+| `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are usually not included. |
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
