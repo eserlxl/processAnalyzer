@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
-#include <cctype>
 #include <cerrno>
 #include <ctime>
 
@@ -112,15 +111,20 @@ Result<::std::string> formatTimestamp(long long unixTimestamp) {
     return formatUtcTimestamp(unixTimestamp, "%Y-%m-%d %H:%M:%S");
 }
 
-// The text without blanks, capital letters and zeros before a digit.
-static ::std::string withoutPadding(const ::std::string& text) {
-    ::std::string result;
-    for (const unsigned char c : text) {
-        if (::std::isspace(c) != 0) continue;
-        if (::std::isdigit(c) != 0 && result.ends_with('0')) result.pop_back();
-        result += static_cast<char>(::std::tolower(c));
+// Reads the text again with the week number, AM or PM of the date in place of %U, %W and %p.
+static bool hasWeekAndDayHalf(const ::std::string& text, ::std::string format, const ::std::tm& date, bool padded) {
+    for (auto pos = format.find('%'); pos != ::std::string::npos; pos = format.find('%', pos + 2)) {
+        const auto field = format.substr(pos, 2);
+        if (field != "%U" && field != "%W" && field != "%p") continue;
+        ::std::ostringstream expected;
+        expected << ::std::put_time(&date, field.c_str());
+        // In a format, a blank also matches no text, so a number without its zero keeps the length.
+        format.replace(pos, 2, !padded && expected.view().front() == '0' ? " " + expected.str().substr(1) : expected.str());
     }
-    return result;
+    ::std::istringstream stream(text);
+    ::std::tm ignored{};
+    stream >> ::std::get_time(&ignored, format.c_str());
+    return !stream.fail();
 }
 
 Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::string& timestampStr, const ::std::string& formatStr) {
@@ -168,13 +172,11 @@ Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::stri
         (parsed.tm_yday != -1 && parsed.tm_yday != normalized.tm_yday)) {
         return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
     }
-    // get_time ignores a week number without a weekday, and AM or PM after %H. The date must give the same text again.
-    if (formatStr.contains("%U") || formatStr.contains("%W") || (formatStr.contains("%p") && !formatStr.contains("%I"))) {
-        ::std::ostringstream text;
-        text << ::std::put_time(&normalized, completeFormat.c_str());
-        if (withoutPadding(text.str()) != withoutPadding(ss.str())) {
-            return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
-        }
+    // get_time ignores a week number without a weekday, and AM or PM after %H.
+    if ((formatStr.contains("%U") || formatStr.contains("%W") || (formatStr.contains("%p") && !formatStr.contains("%I"))) &&
+        !hasWeekAndDayHalf(ss.str(), completeFormat, normalized, true) &&
+        !hasWeekAndDayHalf(ss.str(), completeFormat, normalized, false)) {
+        return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
     }
 
     using Clock = ::std::chrono::system_clock;

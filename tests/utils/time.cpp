@@ -197,7 +197,11 @@ TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
     ASSERT_TRUE(monday.has_value());
     EXPECT_EQ(utils::parseTimestamp("2024-W42-1", "%Y-W%W-%w"), monday);
     EXPECT_EQ(utils::parseTimestamp("2024-10-14 W42", "%Y-%m-%d W%W"), monday);
-    EXPECT_EQ(utils::parseTimestamp("2024-1-8 w2", "%Y-%m-%d W%W"), utils::parseTimestamp("2024-01-08", "%Y-%m-%d"));
+    EXPECT_EQ(utils::parseTimestamp("2024-W41-1", "%Y-W%U-%w"), monday);
+    EXPECT_EQ(utils::parseTimestamp("Monday October 14 2024 W42", "%a %b %d %Y W%W"), monday);
+    for (const auto* week : {"w2", "W02"}) {
+        EXPECT_EQ(utils::parseTimestamp(std::string("2024-1-8 ") + week, "%Y-%m-%d W%W"), utils::parseTimestamp("2024-01-08", "%Y-%m-%d"));
+    }
     const auto afternoon = utils::parseTimestamp("13:05", "%H:%M");
     ASSERT_TRUE(afternoon.has_value());
     EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%I:%M %p"), afternoon);
@@ -208,6 +212,7 @@ TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
     EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%W"), wrong);
     EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%U"), wrong);
     EXPECT_EQ(utils::parseTimestamp("2024-10-14 W04", "%Y-%m-%d W%W"), wrong);
+    EXPECT_EQ(utils::parseTimestamp("2024-03-04 01 17:30", "%Y-%m-%d %W %H:%M"), wrong);
     EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%H:%M %p"), wrong);
 }
 
