@@ -659,7 +659,6 @@ TEST(MockProcFormatTest, SystemFilesExactBytes) {
     constexpr unsigned long long procsTotal = 678ULL;
     constexpr unsigned long memTotalKbVal = 1024UL;
     constexpr unsigned long memFreeKbVal = 512UL;
-    constexpr float mhzVal = 2400.250F;
     constexpr double uptimeVal = 12.34;
     constexpr double idleVal = 56.78;
 
@@ -716,23 +715,6 @@ TEST(MockProcFormatTest, SystemFilesExactBytes) {
         "SwapFree:       0 kB\n";
     EXPECT_EQ(readFileContent(root / "meminfo"), std::optional<std::string>(expectedMeminfo));
 
-    MockProc::CpuinfoData cpu;
-    cpu.processorId = 0;
-    cpu.vendorId = "TestVendor";
-    cpu.modelName = "TestModel";
-    cpu.cpuMhz = mhzVal;
-    cpu.siblings = 4;
-    cpu.cpuCores = 2;
-    mock.createCpuinfo({cpu});
-    const std::string expectedCpuinfo =
-        "processor\t: 0\n"
-        "vendor_id\t: TestVendor\n"
-        "model name\t: TestModel\n"
-        "cpu MHz\t\t: 2400.250\n"
-        "siblings\t: 4\n"
-        "cpu cores\t: 2\n\n";
-    EXPECT_EQ(readFileContent(root / "cpuinfo"), std::optional<std::string>(expectedCpuinfo));
-
     mock.createUptime(uptimeVal, idleVal);
     EXPECT_EQ(readFileContent(root / "uptime"), std::optional<std::string>("12.34 56.78\n"));
 
@@ -754,7 +736,6 @@ TEST(MockProcFormatTest, ThreadsLiveOnlyUnderTaskAndLeaveLeaderUntouched) {
         .withParent(leaderPpid)
         .withExe("/usr/bin/leader")
         .withCwd("/tmp")
-        .withRoot("/")
         .create();
 
     const fs::path leaderDir = root / std::to_string(leaderPid);

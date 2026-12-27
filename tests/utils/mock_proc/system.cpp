@@ -25,7 +25,6 @@ namespace {
 // Constants for test values
 [[maybe_unused]] constexpr unsigned long totalMemMb = 1024;
 [[maybe_unused]] constexpr unsigned long freeMemMb = 512;
-[[maybe_unused]] constexpr float cpuMhz = 2500.500F;
 
 [[maybe_unused]] constexpr unsigned long long user100 = 100;
 [[maybe_unused]] constexpr unsigned long long idle200 = 200;
@@ -86,50 +85,6 @@ TEST_F(MockProcTest, CreateMeminfo) {
     auto content = readFileContent(meminfoPath);
     if (content) {
         EXPECT_EQ(*content, data.toString());
-    } else {
-        FAIL() << "Expected to read file content.";
-    }
-}
-
-TEST_F(MockProcTest, CpuinfoDataToString) {
-    MockProc::CpuinfoData core0;
-    core0.processorId = 0;
-    core0.modelName = "Intel Core i7";
-    core0.cpuMhz = cpuMhz;
-    core0.cpuCores = 4;
-
-    std::string expected0 = 
-        "processor\t: 0\n"
-        "vendor_id\t: GenuineIntel\n"
-        "model name\t: Intel Core i7\n"
-        "cpu MHz\t\t: 2500.500\n"
-        "siblings\t: 12\n" // Default value from CpuinfoData struct
-        "cpu cores\t: 4\n\n";
-
-    ASSERT_EQ(core0.toString(), expected0);
-}
-
-TEST_F(MockProcTest, CreateCpuinfo) {
-    std::vector<MockProc::CpuinfoData> cores;
-    MockProc::CpuinfoData core0;
-    core0.processorId = 0;
-    core0.modelName = "Intel Core i7";
-    core0.cpuMhz = cpuMhz;
-    cores.push_back(core0);
-
-    MockProc::CpuinfoData core1;
-    core1.processorId = 1;
-    core1.modelName = "Intel Core i7";
-    core1.cpuMhz = cpuMhz;
-    cores.push_back(core1);
-
-    mockProc->createCpuinfo(cores);
-    fs::path cpuinfoPath = mockRootPath / "cpuinfo";
-    ASSERT_TRUE(fs::exists(cpuinfoPath));
-    auto content = readFileContent(cpuinfoPath);
-    if (content) {
-        std::string expectedContent = core0.toString() + core1.toString();
-        EXPECT_EQ(*content, expectedContent);
     } else {
         FAIL() << "Expected to read file content.";
     }
@@ -236,19 +191,6 @@ TEST_F(MockProcTest, CreateNetDev) {
 }
 
 // Empty input scenarios
-TEST_F(MockProcTest, CreateCpuinfoEmpty) {
-    std::vector<MockProc::CpuinfoData> emptyCores;
-    mockProc->createCpuinfo(emptyCores);
-    fs::path cpuinfoPath = mockRootPath / "cpuinfo";
-    ASSERT_TRUE(fs::exists(cpuinfoPath));
-    auto content = readFileContent(cpuinfoPath);
-    if (content) {
-        EXPECT_EQ(*content, ""); // Expect an empty file
-    } else {
-        FAIL() << "Expected to read file content.";
-    }
-}
-
 TEST_F(MockProcTest, CreateNetDevEmpty) {
     std::vector<MockProc::NetDevStats> emptyDevs;
     mockProc->createNetDev(emptyDevs);
@@ -381,35 +323,6 @@ TEST_F(MockProcTest, MeminfoDataDefaultValues) {
     }
 }
 
-TEST_F(MockProcTest, CpuinfoDataExplicitDefaults) {
-    MockProc::CpuinfoData core0;
-    core0.processorId = 0;
-    core0.modelName = "Test CPU"; 
-    // Other fields use their defaults: vendorId, cpuMhz, siblings, cpuCores
-
-    mockProc->createCpuinfo({core0});
-    fs::path cpuinfoPath = mockRootPath / "cpuinfo";
-    ASSERT_TRUE(fs::exists(cpuinfoPath));
-    auto content = readFileContent(cpuinfoPath);
-    if (content) {
-        // These defaults come from tests/utils/testing_framework.h
-        // std::string vendorId = "GenuineIntel";
-        // float cpuMhz = 2600.000;
-        // int siblings = 12;
-        // int cpuCores = 6;
-        std::string expected = 
-            "processor\t: 0\n"
-            "vendor_id\t: GenuineIntel\n"
-            "model name\t: Test CPU\n"
-            "cpu MHz\t\t: 2600.000\n"
-            "siblings\t: 12\n" 
-            "cpu cores\t: 6\n\n";
-        EXPECT_EQ(*content, expected);
-    } else {
-        FAIL() << "Expected to read file content.";
-    }
-}
-
 TEST_F(MockProcTest, SystemStatDataDefaultValues) {
     MockProc::SystemStatData data;
     data.user = userDefault; // Set only one field
@@ -463,15 +376,7 @@ TEST_F(MockProcTest, InterleavedMockCreations) {
     memData.memFreeKb = memFreeInterleaved;
     mockProc->createMeminfo(memData);
 
-    // 2. Create Cpuinfo
-    std::vector<MockProc::CpuinfoData> cores;
-    MockProc::CpuinfoData core0;
-    core0.processorId = 0;
-    core0.modelName = "Interleaved CPU";
-    cores.push_back(core0);
-    mockProc->createCpuinfo(cores);
-
-    // 3. Create Uptime
+    // 2. Create Uptime
     mockProc->createUptime(uptimeInterleaved, idleTimeInterleaved);
 
     // Verify all files exist and contain correct content
@@ -482,15 +387,6 @@ TEST_F(MockProcTest, InterleavedMockCreations) {
     ASSERT_TRUE(memContent.has_value());
     if (memContent.has_value()) {
         EXPECT_EQ(*memContent, memData.toString());
-    }
-
-    // Verify cpuinfo
-    fs::path cpuinfoPath = mockRootPath / "cpuinfo";
-    ASSERT_TRUE(fs::exists(cpuinfoPath));
-    auto cpuContent = readFileContent(cpuinfoPath);
-    ASSERT_TRUE(cpuContent.has_value());
-    if (cpuContent.has_value()) {
-        EXPECT_EQ(*cpuContent, core0.toString());
     }
 
     // Verify uptime

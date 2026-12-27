@@ -390,18 +390,6 @@ std::string MockProc::MeminfoData::toString() const {
     return ss.str();
 }
 
-std::string MockProc::CpuinfoData::toString() const {
-    std::stringstream ss;
-    ss << "processor\t: " << processorId << '\n';
-    ss << "vendor_id\t: " << vendorId << '\n';
-    ss << "model name\t: " << modelName << '\n';
-    ss << "cpu MHz\t\t: " << std::fixed << std::setprecision(3) << cpuMhz << '\n';
-    ss << "siblings\t: " << siblings << '\n';
-    ss << "cpu cores\t: " << cpuCores << '\n';
-    ss << '\n';
-    return ss.str();
-}
-
 std::string MockProc::SystemStatData::toString() const {
     std::stringstream ss;
     ss << user << " " << nice << " " << system << " " << idle << " "
@@ -451,14 +439,6 @@ void MockProc::createMaps(int pid, const std::vector<ProcMapEntry>& entries) {
 
 void MockProc::createMeminfo(const MeminfoData& data) {
     createFileAt("meminfo", data.toString());
-}
-
-void MockProc::createCpuinfo(const std::vector<CpuinfoData>& cores) {
-    std::string content;
-    for (const auto& core : cores) {
-        content += core.toString();
-    }
-    createFileAt("cpuinfo", content);
 }
 
 void MockProc::createSystemStat(const SystemStatData& data) {
@@ -575,7 +555,6 @@ void MockProc::addProcess(int pid, const AddProcessOptions& options) {
 
     if (!options.exePath.empty()) createSymlinkAt(std::to_string(pid) + "/exe", options.exePath);
     if (!options.cwdPath.empty()) createSymlinkAt(std::to_string(pid) + "/cwd", options.cwdPath);
-    if (!options.rootPath.empty()) createSymlinkAt(std::to_string(pid) + "/root", options.rootPath);
 
     if (options.environVars) createEnviron(pid, *options.environVars);
     if (!options.fds.empty()) createFdDir(pid, options.fds);
@@ -617,10 +596,6 @@ ProcessBuilder& ProcessBuilder::withExe(const fs::path& exePath) {
 }
 ProcessBuilder& ProcessBuilder::withCwd(const fs::path& cwdPath) {
     options_.cwdPath = cwdPath;
-    return *this;
-}
-ProcessBuilder& ProcessBuilder::withRoot(const fs::path& rootPath) {
-    options_.rootPath = rootPath;
     return *this;
 }
 ProcessBuilder& ProcessBuilder::withEnviron(const std::map<std::string, std::string>& envVars) {

@@ -128,16 +128,6 @@ public:
         [[nodiscard]] std::string toString() const;
     };
 
-    struct CpuinfoData {
-        int processorId = 0;
-        std::string vendorId = "GenuineIntel";
-        std::string modelName = "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz";
-        float cpuMhz = 2600.000;
-        int siblings = 12;
-        int cpuCores = 6;
-        [[nodiscard]] std::string toString() const;
-    };
-
     struct SystemStatData {
         unsigned long long user = 0, nice = 0, system = 0, idle = 0;
         unsigned long long iowait = 0, irq = 0, softirq = 0, steal = 0;
@@ -166,7 +156,6 @@ public:
         std::optional<std::vector<std::string>> cmdlineArgs;
         fs::path exePath;
         fs::path cwdPath;
-        fs::path rootPath;
         std::map<std::string, std::string> statusExtra;
         std::optional<std::map<std::string, std::string>> environVars;
         std::vector<std::pair<int, std::string>> fds;
@@ -181,7 +170,6 @@ public:
     void createIo(int pid, const ProcIoStats& stats);
     void createMaps(int pid, const std::vector<ProcMapEntry>& entries);
     void createMeminfo(const MeminfoData& data);
-    void createCpuinfo(const std::vector<CpuinfoData>& cores);
 
     void createSystemStat(const SystemStatData& data);
     void createSystemStat(const std::vector<SystemStatData>& perCpuData);
@@ -209,7 +197,6 @@ public:
     ProcessBuilder& withParent(int ppid);
     ProcessBuilder& withExe(const fs::path& exePath);
     ProcessBuilder& withCwd(const fs::path& cwdPath);
-    ProcessBuilder& withRoot(const fs::path& rootPath);
     ProcessBuilder& withEnviron(const std::map<std::string, std::string>& envVars);
     ProcessBuilder& withFd(int fd, const std::string& target);
     ProcessBuilder& withIoStats(const MockProc::ProcIoStats& stats);

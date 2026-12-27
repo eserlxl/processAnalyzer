@@ -333,7 +333,6 @@ TEST_F(MockProcTest, AddProcessWithSymlinks) {
     options.name = "sym_proc";
     options.exePath = "/usr/bin/sym_app";
     options.cwdPath = "/tmp/working";
-    options.rootPath = "/chroot/env";
 
     mockProc->addProcess(testPid, options);
 
@@ -343,8 +342,6 @@ TEST_F(MockProcTest, AddProcessWithSymlinks) {
     ASSERT_EQ(fs::read_symlink(pidPath / "exe"), options.exePath);
     ASSERT_TRUE(fs::is_symlink(pidPath / "cwd"));
     ASSERT_EQ(fs::read_symlink(pidPath / "cwd"), options.cwdPath);
-    ASSERT_TRUE(fs::is_symlink(pidPath / "root"));
-    ASSERT_EQ(fs::read_symlink(pidPath / "root"), options.rootPath);
 }
 
 TEST_F(MockProcTest, AddProcessWithEnviron) {
