@@ -308,7 +308,7 @@ TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
 TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
     constexpr unsigned int cpuCount = 2;
-    mockProc->createSystemStat(std::vector<MockProc::SystemStatData>(cpuCount + 1));
+    mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu3 0 0 0 0\n"); // CPUs 1 and 2 are offline.
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
     mockProc->createStat(samplePid, stat);
     ++stat.stime;

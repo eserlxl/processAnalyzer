@@ -283,10 +283,14 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     EXPECT_DOUBLE_EQ(result->cpuUsages[1].cpuPercentage, 10.0);
 }
 
-TEST_F(SystemRatesTest, GuestTimeIsPartOfUserTime) {
+TEST_F(SystemRatesTest, CpuUsageCountsEveryBusyTimeOnce) {
     constexpr std::array cases{
-        MockProc::SystemStatData{.user = 40, .idle = 60, .guest = 30},
+        MockProc::SystemStatData{.user = 40, .idle = 60, .guest = 30}, // Guest times are part of the first two.
         MockProc::SystemStatData{.nice = 40, .idle = 60, .guestNice = 30},
+        MockProc::SystemStatData{.system = 40, .idle = 60},
+        MockProc::SystemStatData{.idle = 60, .irq = 40},
+        MockProc::SystemStatData{.idle = 60, .softirq = 40},
+        MockProc::SystemStatData{.idle = 60, .steal = 40},
     };
     const auto snapshot = [](const MockProc::SystemStatData& stats) {
         const auto times = stats.toString() + '\n';
