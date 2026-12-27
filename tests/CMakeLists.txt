@@ -15,24 +15,31 @@ target_include_directories(ProcessAnalyzerTests PRIVATE
     ${PROJECT_SOURCE_DIR}/tests
 )
 target_link_libraries(ProcessAnalyzerTests PRIVATE
-    processAnalyzerLib processAnalyzerCliLib processAnalyzerWarnings GTest::gtest_main)
+    processAnalyzerLib processAnalyzerCliLib GTest::gtest_main)
+target_compile_options(ProcessAnalyzerTests PRIVATE ${WARNING_OPTIONS})
+# Some tests run the program itself.
+add_dependencies(ProcessAnalyzerTests processAnalyzer)
 
 set_target_properties(ProcessAnalyzerTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
 include(GoogleTest)
 gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)
 
-add_test(NAME Program.HelpSucceeds
-    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
-        -Darguments=--help -Dexpected_status=0 "-Dexpected_output=^Usage: processAnalyzer"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
-add_test(NAME Program.UnknownCommandFails
-    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
-        -Darguments=unknown-command -Dexpected_status=1
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
-add_test(NAME Program.FailedCommandFails
-    COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:processAnalyzer>"
-        "-Darguments=pid;2147483647" -Dexpected_status=1
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
-set_tests_properties(Program.HelpSucceeds Program.UnknownCommandFails Program.FailedCommandFails
-    PROPERTIES TIMEOUT 120)
+function(add_program_test name arguments status output)
+    add_test(NAME Program.${name}
+        COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"
+            "-Darguments=${arguments}" -Dexpected_status=${status} "-Dexpected_output=${output}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+    set_tests_properties(Program.${name} PROPERTIES TIMEOUT 120)
+endfunction()
+add_program_test(HelpSucceeds --help 0 "^Usage: processAnalyzer")
+add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
+add_program_test(UnknownCommandFails unknown-command 1 "^$")
+add_program_test(FailedCommandFails "pid;2147483647" 1 "^$")
+
+# Another project adds this one as a subdirectory and exports its libraries.
+add_test(NAME Program.EmbedsInAnotherProject
+    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/consumer" -B "${CMAKE_CURRENT_BINARY_DIR}/consumer"
+        -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
+set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES TIMEOUT 120)

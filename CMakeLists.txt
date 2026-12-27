@@ -7,19 +7,18 @@ project(processAnalyzer VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-add_library(processAnalyzerWarnings INTERFACE)
 if(MSVC)
-    target_compile_options(processAnalyzerWarnings INTERFACE /W4)
+    set(WARNING_OPTIONS /W4)
 else()
-    target_compile_options(processAnalyzerWarnings INTERFACE -Wall -Wextra -Wpedantic)
+    set(WARNING_OPTIONS -Wall -Wextra -Wpedantic)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
     if(MSVC)
-        target_compile_options(processAnalyzerWarnings INTERFACE /WX)
+        list(APPEND WARNING_OPTIONS /WX)
     else()
-        target_compile_options(processAnalyzerWarnings INTERFACE -Werror)
+        list(APPEND WARNING_OPTIONS -Werror)
     endif()
 
     if(NOT DEFINED CMAKE_CXX_CLANG_TIDY)
@@ -60,7 +59,7 @@ target_include_directories(processAnalyzerLib PUBLIC ${PROJECT_SOURCE_DIR}/inclu
 target_compile_features(processAnalyzerLib PUBLIC cxx_std_23)
 # Without it, statvfs() fails for disks over 16 TiB in a 32-bit program.
 target_compile_definitions(processAnalyzerLib PRIVATE _FILE_OFFSET_BITS=64)
-target_link_libraries(processAnalyzerLib PRIVATE processAnalyzerWarnings)
+target_compile_options(processAnalyzerLib PRIVATE ${WARNING_OPTIONS})
 
 # Create a library for CLI logic
 add_library(processAnalyzerCliLib STATIC
@@ -72,8 +71,8 @@ add_library(processAnalyzerCliLib STATIC
 target_include_directories(processAnalyzerCliLib PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # Before glibc 2.34, threads are in a library of their own.
 find_package(Threads REQUIRED)
-target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib
-    PRIVATE processAnalyzerWarnings ${CMAKE_THREAD_LIBS_INIT})
+target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib PRIVATE ${CMAKE_THREAD_LIBS_INIT})
+target_compile_options(processAnalyzerCliLib PRIVATE ${WARNING_OPTIONS})
 
 if(NOT PROJECT_IS_TOP_LEVEL)
     return()
@@ -126,7 +125,8 @@ endif()
 
 add_executable(processAnalyzer src/main.cpp)
 target_include_directories(processAnalyzer PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib processAnalyzerWarnings)
+target_link_libraries(processAnalyzer PRIVATE processAnalyzerCliLib processAnalyzerLib)
+target_compile_options(processAnalyzer PRIVATE ${WARNING_OPTIONS})
 
 include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -152,11 +152,9 @@ if(BUILD_TESTING)
             GIT_TAG        v1.14.0
         )
 
-        # Temporarily disable clang-tidy and CMake deprecation warnings for third-party deps
+        # Temporarily disable clang-tidy for third-party deps
         set(CMAKE_CXX_CLANG_TIDY_BACKUP "${CMAKE_CXX_CLANG_TIDY}")
         set(CMAKE_CXX_CLANG_TIDY "")
-        set(CMAKE_WARN_DEPRECATED_BACKUP ${CMAKE_WARN_DEPRECATED})
-        set(CMAKE_WARN_DEPRECATED OFF)
 
         # Prevent googletest from building gmock or adding its own install rules
         set(BUILD_GMOCK OFF)
@@ -167,7 +165,6 @@ if(BUILD_TESTING)
 
         # Restore configuration
         set(CMAKE_CXX_CLANG_TIDY "${CMAKE_CXX_CLANG_TIDY_BACKUP}")
-        set(CMAKE_WARN_DEPRECATED ${CMAKE_WARN_DEPRECATED_BACKUP})
     endif()
 
     # Add tests subdirectory
