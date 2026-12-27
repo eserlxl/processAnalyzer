@@ -51,7 +51,7 @@ processAnalyzer system                                  # load, CPU, memory, dis
 processAnalyzer summary                                 # counts by state, threads, and memory sums
 ```
 
-For scripts, each of these commands accepts `--output json`, but not together with `--watch`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, each of these commands accepts `--output json`, but not together with `--watch` or with the sections of `show` such as `--open-files`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 
