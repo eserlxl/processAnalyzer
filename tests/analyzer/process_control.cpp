@@ -162,6 +162,12 @@ TEST(ProcessControlGuardTest, SendsByNumberOnlyWithoutPidfd) {
             ::_exit(analyzer.sendSignal(child.pid(), 0) ? EXIT_SUCCESS : EXIT_FAILURE);
         }, testing::ExitedWithCode(EXIT_SUCCESS), "");
     }
+    // Any other error is reported, and nothing is sent.
+    EXPECT_EXIT({
+        if (!refuseSystemCalls({SYS_pidfd_open}, ENOMEM)) ::_exit(2);
+        const auto result = analyzer.sendSignal(child.pid(), 0);
+        ::_exit(!result && result.error() == std::errc::not_enough_memory ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {
