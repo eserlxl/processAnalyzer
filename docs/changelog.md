@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With CMake older than 3.24, compiler warnings no longer stop the build.
 - `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
 - The hidden build preset `nproc` is gone. Presets of your own can inherit `default`.
+- When the compiler or its standard library is too old, the build names the versions that work.
 
 ### Fixed
 

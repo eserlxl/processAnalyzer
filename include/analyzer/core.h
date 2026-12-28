@@ -13,6 +13,10 @@
 #include <map>
 #include <filesystem>
 #include <system_error>
+#include <version>
+#if !defined(__cpp_lib_generator) || !defined(__cpp_lib_expected)
+#error "processAnalyzer needs std::generator and std::expected (C++23): GCC 14 or newer, or Clang 19 or newer with libstdc++ 14."
+#endif
 #include <generator>
 #include <regex>
 
