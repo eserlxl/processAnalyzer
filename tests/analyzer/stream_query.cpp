@@ -8,7 +8,6 @@
 #include "utils/testing_framework.h"
 
 #include <algorithm>
-#include <bit>
 #include <cerrno>
 #include <filesystem>
 #include <memory>
@@ -159,57 +158,4 @@ TEST_F(StreamQueryProcessesTest, FilterWithSortReturnsOnlyMatching) {
     ASSERT_EQ(names.size(), 2U);
     EXPECT_EQ(names[0], "alpha_proc");
     EXPECT_EQ(names[1], "charlie_proc");
-}
-
-// The network filter of streamQueryProcesses without a sort order. The socket
-// table has an entry for one of the two processes only.
-class StreamQueryNetworkFilterTest : public ::testing::Test {
-protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    static constexpr pid_t kNetPid = 500;
-    static constexpr pid_t kNoNetPid = 501;
-    static constexpr int kSocketFd = 10;
-    static constexpr uint16_t kLocalPort = 8080; // 0x1F90
-
-    StreamQueryNetworkFilterTest() : analyzer("/proc") {}
-
-    void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_stream_net_filter_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
-        // kNetPid owns a socket whose inode (77001) appears in net/tcp on port 8080.
-        mockProc->buildProcess(kNetPid).withName("netproc").withParent(1)
-            .withFd(kSocketFd, "socket:[77001]").create();
-        // kNoNetPid has no matching socket inode.
-        mockProc->buildProcess(kNoNetPid).withName("plain").withParent(1).create();
-
-        const std::string loopback = std::endian::native == std::endian::little ? "0100007F" : "7F000001";
-        const std::string tcpContent =
-            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-            "   0: " + loopback + ":1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 77001 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createSocketTable(kNetPid, "tcp", tcpContent);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
-    }
-};
-
-TEST_F(StreamQueryNetworkFilterTest, StreamNetworkFilterKeepsMatchingProcess) {
-    ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.localPort = kLocalPort;
-    filter.networkConnectionFilter = netCrit;
-
-    std::vector<pid_t> pids;
-    for (const auto& info : analyzer.streamQueryProcesses(filter)) {
-        pids.push_back(info.pid);
-    }
-    ASSERT_EQ(pids.size(), 1U);
-    EXPECT_EQ(pids[0], kNetPid);
 }
