@@ -264,12 +264,17 @@ set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-
 `summary` and all three modes of `top` accept every filter except the six
 connection filters from `--network <port>` through `--net-state`.
 
-Regular expression filters are case-sensitive. `--cmdline` and `--cmdline-regex`
-leave out the running `processAnalyzer`, whose own command line contains the
-pattern, but not a `sudo` or shell that started it. To look for two strings in any
-order, use `--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can
-take seconds for long command lines. A `.` matches no line break. If the command
-line can contain a script of several lines, write `[\s\S]` instead.
+Regular expression filters are case-sensitive and use the ECMAScript syntax of
+C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
+backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
+`\b`, while `\<` and `\|` stand for the characters `<` and `|`.
+
+`--cmdline` and `--cmdline-regex` leave out the running `processAnalyzer`, whose
+own command line contains the pattern, but not a `sudo` or shell that started it.
+To look for two strings in any order, use
+`--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can take
+seconds for long command lines. A `.` matches no line break. If the command line
+can contain a script of several lines, write `[\s\S]` instead.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
@@ -281,7 +286,7 @@ line can contain a script of several lines, write `[\s\S]` instead.
 | `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
-| `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^(fire\|chrom)'` |
+| `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
 | `--min-rss <KB>` | Minimum resident set size in KB. | `--min-rss 51200` |

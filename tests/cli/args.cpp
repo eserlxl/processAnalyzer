@@ -669,6 +669,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--cmdline", "worker"},
         {"list", "--exec-path", "/usr/bin"},
         {"list", "--name-regex", "^(fire|chrom)"},
+        {"list", "--name-regex", "^python3?$"},
         {"list", "--cmdline-regex", R"(\.py$)"},
         {"list", "--exec-path-regex", R"(/bin/python3(\.\d+)?$)"},
         {"list", "--min-rss", "51200"},
