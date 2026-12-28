@@ -1689,10 +1689,12 @@ TEST_F(OptionValueTest, RejectsNegativePpidMemoryAndThreadLimits) {
 }
 
 TEST_F(OptionValueTest, AcceptsNegativePriorityFilters) {
-    const auto parsed = parse({"list", "--min-priority", "-2", "--max-priority", "-1"});
+    constexpr int deadlineTask = -101;
+    constexpr int interruptThread = -51;
+    const auto parsed = parse({"list", "--min-priority", "-101", "--max-priority", "-51"});
     ASSERT_TRUE(parsed);
-    EXPECT_EQ(parsed->minPriority, -2);
-    EXPECT_EQ(parsed->maxPriority, -1);
+    EXPECT_EQ(parsed->minPriority, deadlineTask);
+    EXPECT_EQ(parsed->maxPriority, interruptThread);
 }
 
 TEST_F(OptionValueTest, AcceptsUnsignedUidThroughKernelMaximum) {
