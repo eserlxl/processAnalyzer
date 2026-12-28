@@ -13,9 +13,11 @@
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <numeric>
@@ -28,6 +30,7 @@
 #include <system_error>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <tuple>
 #include <unistd.h>
@@ -322,7 +325,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--max-threads", .value = "1", .pid = parentPid},
         {.option = "--min-priority", .value = "20", .pid = parentPid},
         {.option = "--max-priority", .value = "4", .pid = workerPid},
-        {.option = "--name-regex", .value = "^work", .pid = workerPid},
+        {.option = "--name-regex", .value = "^worker$", .pid = workerPid},
         {.option = "--cmdline-regex", .value = "batch$", .pid = workerPid},
         {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
     });
@@ -1008,7 +1011,7 @@ TEST_F(CliCommandsTest, PortsAreShown) {
     mockProc.createFileAt("100/net/tcp", "header\n0: " + loopback4 + ":1F90 " + loopback4 + ":0050 01" + rest + "10001\n");
     mockProc.createFileAt("100/net/tcp6",
         "header\n0: " + loopback6 + ":1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
-        "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:FFFF FFFFFFFFFFFFFFFFFFFFFFFF00000000:FFFF 01" + rest + "10003\n");
+        "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1F90 FFFFFFFFFFFFFFFFFFFFFFFF00000000:FFFF 01" + rest + "10003\n");
     args.command = "show";
     args.pid = parentPid;
     args.selectedColumns.clear();
@@ -1018,11 +1021,11 @@ TEST_F(CliCommandsTest, PortsAreShown) {
     const auto output = out.str();
     EXPECT_EQ(output.substr(std::min(output.find("\nNetwork"), output.size())),
         "\nNetwork Connections:\n"
-        "  Proto    Local Address                                   Remote Address                          State\n"
-        "  ------------------------------------------------------------------------------------------------------------\n"
-        "  TCP      127.0.0.1:8080                                  127.0.0.1:80                            ESTABLISHED\n"
-        "  TCP6     [::1]:8080                                      *:*                                     LISTEN\n"
-        "  TCP6     [ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535 [ffff:ffff:ffff:ffff:ffff:ffff::]:65535 ESTABLISHED\n");
+        "  Proto    Local Address                                  Remote Address                          State\n"
+        "  -----------------------------------------------------------------------------------------------------------\n"
+        "  TCP      127.0.0.1:8080                                 127.0.0.1:80                            ESTABLISHED\n"
+        "  TCP6     [::1]:8080                                     *:*                                     LISTEN\n"
+        "  TCP6     [ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:8080 [ffff:ffff:ffff:ffff:ffff:ffff::]:65535 ESTABLISHED\n");
 }
 
 TEST_F(CliCommandsTest, DescendantsAsTree) {
@@ -1152,6 +1155,53 @@ TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
     args.signalNumber = 0;
     expectSuccess();
     EXPECT_EQ(out.str(), "Process " + std::to_string(child.pid()) + " exists and can be signaled.\n");
+}
+
+TEST_F(CliCommandsTest, SignalReachesTheProcess) {
+    const ChildProcess child;
+    analyzer.setProcPath("/proc");
+    args.command = "signal";
+    args.pid = child.pid();
+    args.signalNumber = SIGKILL; // The only one that a parent process cannot block.
+    expectSuccess();
+    ASSERT_EQ(out.str(), std::format("Sent signal {} to process {}.\n", SIGKILL, child.pid()));
+
+    int status = 0;
+    ASSERT_EQ(::waitpid(child.pid(), &status, 0), child.pid());
+    EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL) << status;
+}
+
+TEST_F(CliCommandsTest, ReniceSetsTheNiceValue) {
+    constexpr int niceValue = 19; // An ordinary user can only raise it.
+    const ChildProcess child;
+    analyzer.setProcPath("/proc");
+    args.command = "renice";
+    args.pid = child.pid();
+    args.niceValue = niceValue;
+    expectSuccess();
+    EXPECT_EQ(out.str(), std::format("Set nice value of the main thread of process {} to {}.\n", child.pid(), niceValue));
+    EXPECT_EQ(::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid())), niceValue);
+}
+
+TEST_F(CliCommandsTest, ControlCommandsReportARefusedProcess) {
+    // The library changes no process that it finds in another proc tree than that of this system.
+    const ChildProcess child;
+    args.pid = child.pid();
+    args.signalNumber = 0;
+    args.niceValue = 0;
+    args.affinityCpus = {0};
+    for (const auto& [command, action] : {
+             std::pair{"signal", "sending signal 0 to"},
+             std::pair{"renice", "setting nice value 0 on"},
+             std::pair{"affinity", "setting CPU affinity on"},
+         }) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_TRUE(err.str().starts_with(std::format("Error {} process {}: ", action, child.pid()))) << err.str();
+    }
 }
 
 TEST_F(CliCommandsTest, AffinityPrintsTheCpusOfTheKernel) {
