@@ -188,8 +188,9 @@ TEST_F(UnusableProcTest, SkipsLockedPidButReportsUnlistableProcDirectory) {
     if (::geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
 
     mockProc->buildProcess(2).create();
+    mockProc->buildProcess(3).create();
     fs::permissions(mockRootPath / "2", fs::perms::none);
-    EXPECT_TRUE(ProcessAnalyzer(mockRootPath).queryProcesses().value().empty());
+    EXPECT_EQ(pids(ProcessAnalyzer(mockRootPath).queryProcesses().value()), std::vector<pid_t>{3});
 
     // Execute-only access still lets the PID lookup find that PID 1 is absent.
     fs::permissions(mockRootPath, fs::perms::owner_exec);

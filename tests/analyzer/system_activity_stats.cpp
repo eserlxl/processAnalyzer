@@ -197,8 +197,8 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     const std::string sample2 =
         "cpu  730 0 20 2900 20 0 0 0 0 0\n"
         "cpu0 120 0 20 920 20 0 0 0 0 0\n"
-        "cpu10 510 0 0 990 0 0 0 0 0 0\n"
-        "cpu11 400 0 0 600 0 0 0 0 0 0\n";
+        "cpu2 400 0 0 600 0 0 0 0 0 0\n"
+        "cpu10 510 0 0 990 0 0 0 0 0 0\n";
 
     constexpr auto noWait = std::chrono::milliseconds::zero();
     double elapsed = 0.0;
@@ -301,8 +301,8 @@ TEST_F(SystemRatesTest, NetworkRatesZeroRestartedCountersAndOmitUnmatchedInterfa
     const std::string sample2 =
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
-        "  eth0:     100       1    0    0    0     0          0         0     200       2    0    0    0     0       0          0\n"
-        "  eth2:    9000      90    0    0    0     0          0         0    9000      90    0    0    0     0       0          0\n";
+        "  eth2:    9000      90    0    0    0     0          0         0    9000      90    0    0    0     0       0          0\n"
+        "  eth0:     100       1    0    0    0     0          0         0     200       2    0    0    0     0       0          0\n";
 
     auto result = runWithReplacedFile("net/dev", sample1, sample2, [&] {
         return analyzer.getNetworkInterfaceRates(sampleWait);
@@ -322,8 +322,8 @@ TEST_F(SystemRatesTest, DiskIoRatesZeroRestartedCountersAndOmitUnmatchedDevices)
         "   8  16 sdb 100 0 200 10 100 0 200 10 0 10 20 0 0 0 0 0 0\n"
         "   8   0 sda 10000 0 500000 100 8000 0 400000 100 0 100 200 0 0 0 0 0 0\n";
     const std::string sample2 =
-        "   8   0 sda 10 0 50 1 8 0 40 1 0 1 2 0 0 0 0 0 0\n"
-        "   8  32 sdc 500 0 1000 10 500 0 1000 10 0 10 20 0 0 0 0 0 0\n";
+        "   8  32 sdc 500 0 1000 10 500 0 1000 10 0 10 20 0 0 0 0 0 0\n"
+        "   8   0 sda 10 0 50 1 8 0 40 1 0 1 2 0 0 0 0 0 0\n";
 
     auto result = runWithReplacedFile("diskstats", sample1, sample2, [&] {
         return analyzer.getSystemDiskIoRates(sampleWait);

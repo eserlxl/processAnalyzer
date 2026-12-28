@@ -213,12 +213,12 @@ TEST(OpenDescriptorTest, ListsOnlyOpenDescriptorsWhenInspectingSelf) {
 
 TEST_F(GetProcessThreadsTest, LeavesOutAThreadThatEndsBeforeItIsRead) {
     const auto tasks = analyzer.getProcPath() / std::to_string(kPid) / "task";
-    ASSERT_TRUE(fs::remove(tasks / std::to_string(kWorkerTid) / "stat"));
+    ASSERT_TRUE(fs::remove(tasks / std::to_string(kPid) / "stat"));
 
     const auto threads = analyzer.getProcessThreads(kPid);
     ASSERT_TRUE(threads.has_value());
     ASSERT_EQ(threads->size(), 1U);
-    EXPECT_EQ(threads->front().tid, kPid);
+    EXPECT_EQ(threads->front().tid, kWorkerTid);
 }
 
 TEST_F(GetProcessThreadsTest, ALockedProcessHasNotEnded) {
@@ -313,11 +313,15 @@ TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
             while (fds.size() < openAtOnce) fds.emplace_back(::open("/dev/null", O_RDONLY | O_CLOEXEC));
         }
     });
+    constexpr int behindTheOthers = 100;
+    const utils::ScopedFd last(::fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, behindTheOthers));
+    ASSERT_GE(last.get(), 0);
     const ProcessAnalyzer analyzer;
     constexpr int calls = 2000;
     for (int i = 0; i < calls; ++i) {
         const auto result = analyzer.getProcessOpenFileDetails(::getpid());
         ASSERT_TRUE(result.has_value());
+        ASSERT_TRUE(std::ranges::contains(*result, last.get(), &OpenFileDescriptorInfo::fd)) << "call " << i;
         for (const auto& file : *result) {
             ASSERT_NE(file.path, "[unknown]") << "call " << i;
             // Closed between the read of its link and the look at the file, it had the type of nothing.

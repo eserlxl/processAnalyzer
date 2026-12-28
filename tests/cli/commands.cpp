@@ -824,6 +824,22 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
     EXPECT_EQ(out.str().find("No network connections found."), std::string::npos);
 }
 
+TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
+    const ChildProcess child; // It has the descriptors of this process and does not change them.
+    analyzer.setProcPath("/proc");
+    args.command = "show";
+    args.pid = child.pid();
+    args.selectedColumns.clear();
+    args.showOpenFiles = true;
+    expectSuccess();
+
+    const auto files = analyzer.getProcessOpenFileDetails(child.pid()).value();
+    EXPECT_GT(files.size(), 1U);
+    for (const auto& file : files) {
+        EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: ", file.fd))) << file.fd << out.str();
+    }
+}
+
 TEST_F(CliCommandsTest, EmptySectionsSaySo) {
     mockProc.createDirectoryAt(fs::path(std::to_string(workerPid)) / "fd");
     for (const char* file : {"environ", "maps", "limits", "cgroup"}) {
@@ -1307,6 +1323,8 @@ TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
     threadOpts.statData.utime = userTicks;
     threadOpts.statData.stime = kernelTicks;
     mockProc.addThread(targetPid, threadId, threadOpts);
+    threadOpts.name = "main";
+    mockProc.addThread(targetPid, targetPid, threadOpts);
     mockProc.createProcFile(targetPid, "limits",
         "Limit                     Soft Limit           Hard Limit           Units     \n"
         "Max open files            1024                 524288               files     \n"
@@ -1348,6 +1366,7 @@ TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
         "\nThreads:\n"
         "  TID      State User ticks   Kernel ticks Name\n"
         "  ---------------------------------------------------------\n"
+        "  400      D     120          35           main\n"
         "  401      D     120          35           thr\\x1b[31m\\t1\n"
         "\nEnvironment Variables:\n"
         "  KEY=val\\n\\x1b[35m\n"

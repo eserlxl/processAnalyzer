@@ -627,6 +627,15 @@ TEST(NetworkDescriptorAccessTest, MissingFdFolderReturnsProcessNotFound) {
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
 }
 
+TEST(NetworkDescriptorAccessTest, ReportsALinkThatCannotBeRead) {
+    // The folder of a process with more rights can be listed, but its links cannot be read.
+    constexpr int kUnreadablePid = 503;
+    MockProc mockProc("mock_proc_net_unreadable_link");
+    mockProc.createProcFile(kUnreadablePid, "fd/3", "");
+    EXPECT_EQ(ProcessAnalyzer(mockProc.getPath()).getNetworkConnections(kUnreadablePid),
+              std::unexpected(std::make_error_code(std::errc::invalid_argument)));
+}
+
 TEST(NetworkDescriptorAccessTest, EmptyReadableFdFolderReturnsEmpty) {
     constexpr int kEmptyFdPid = 502;
     MockProc mockProc("mock_proc_net_empty_fd");

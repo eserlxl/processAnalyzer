@@ -86,11 +86,13 @@ TEST_F(GetSystemDiskUsageTest, SkipsMountsWithoutCapacity) {
 }
 
 TEST_F(GetSystemDiskUsageTest, SkipsNonExistentMountPoints) {
-    mockProc.createFileAt("mounts", "/dev/sda99 " + mockProc.getPath() + "/missing ext4 rw 0 0\n");
+    const auto root = mockProc.getPath();
+    mockProc.createFileAt("mounts", "/dev/sda99 " + root + "/missing ext4 rw 0 0\n/dev/sda1 " + root + " ext4 rw 0 0\n");
 
-    auto result = analyzer.getSystemDiskUsage();
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result.value().empty());
+    const auto mounts = analyzer.getSystemDiskUsage();
+    ASSERT_TRUE(mounts.has_value());
+    ASSERT_EQ(mounts->size(), 1U);
+    EXPECT_EQ(mounts->front().mountPoint, root);
 }
 
 TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {

@@ -126,37 +126,30 @@ TEST(GetProcessCpuAffinityTest, RemovesDuplicatesAndSorts) {
 
 // ── setProcessCpuAffinity ────────────────────────────────────────────────────
 
-TEST(SetProcessCpuAffinityTest, SetsChildAffinityToAllowedCpu) {
-    ChildProcess child;
-    cpu_set_t allowedMask;
-    CPU_ZERO(&allowedMask);
-    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(allowedMask), &allowedMask), 0);
-
-    int targetCpu = -1;
-    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-        if (CPU_ISSET(static_cast<size_t>(cpu), &allowedMask) != 0) {
-            targetCpu = cpu;
-            break;
+TEST(SetProcessCpuAffinityTest, SetsExactlyTheGivenCpus) {
+    const ChildProcess child;
+    const auto cpusOfKernel = [&] {
+        cpu_set_t mask;
+        CPU_ZERO(&mask);
+        EXPECT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
+        std::vector<int> cpus;
+        for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+            if (CPU_ISSET(static_cast<size_t>(cpu), &mask) != 0) cpus.push_back(cpu);
         }
+        return cpus;
+    };
+    const auto allowed = cpusOfKernel();
+    ASSERT_FALSE(allowed.empty());
+
+    const ProcessAnalyzer analyzer;
+    for (const auto& cpus : {std::vector{allowed.front()}, allowed}) {
+        const auto result = analyzer.setProcessCpuAffinity(child.pid(), CpuSet{cpus});
+        if (result == std::unexpected(utils::make_error_code(utils::UtilsError::analyzerPermissionDenied))) {
+            GTEST_SKIP() << "sched_setaffinity not permitted in this environment";
+        }
+        ASSERT_TRUE(result.has_value()) << result.error().message();
+        EXPECT_EQ(cpusOfKernel(), cpus);
     }
-    ASSERT_GE(targetCpu, 0) << "No allowed CPU found in sched_getaffinity mask";
-
-    ProcessAnalyzer analyzer("/proc");
-    CpuSet affinity;
-    affinity.cpus.push_back(targetCpu);
-
-    auto result = analyzer.setProcessCpuAffinity(child.pid(), affinity);
-    if (!result.has_value() &&
-        result.error() == utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)) {
-        GTEST_SKIP() << "sched_setaffinity not permitted in this environment";
-    }
-    ASSERT_TRUE(result.has_value()) << result.error().message();
-
-    cpu_set_t actualMask;
-    CPU_ZERO(&actualMask);
-    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(actualMask), &actualMask), 0);
-    EXPECT_EQ(CPU_COUNT(&actualMask), 1);
-    EXPECT_NE(CPU_ISSET(static_cast<size_t>(targetCpu), &actualMask), 0);
 }
 
 // ── getProcessCpuUsage ────────────────────────────────────────────────────────
@@ -265,6 +258,8 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->createSystemStat(MockProc::SystemStatData{});
     mockProc->createIo(samplePid, {.readBytes = 1});
+    constexpr int laterPid = samplePid + 1;
+    mockProc->buildProcess(laterPid).create();
     const auto dir = mockRootPath / std::to_string(samplePid);
     const auto sample = [&](auto read) {
         MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
@@ -281,8 +276,12 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
     const auto io = sample([&] { return analyzer.getProcessDiskIoUsage(samplePid, sampleWait); });
     ASSERT_FALSE(io);
     EXPECT_EQ(io.error(), missing);
-    EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); }).value().empty());
-    EXPECT_TRUE(sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value().empty());
+    const auto allCpu = sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); }).value();
+    ASSERT_EQ(allCpu.size(), 1U);
+    EXPECT_EQ(allCpu.front().pid, laterPid);
+    const auto allIo = sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value();
+    ASSERT_EQ(allIo.size(), 1U);
+    EXPECT_EQ(allIo.front().pid, laterPid);
 }
 
 TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {

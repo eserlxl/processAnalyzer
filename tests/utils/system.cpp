@@ -272,9 +272,9 @@ TEST_F(ExecuteCommandTest, KeepsOutputWhenHandlerReapsShell) {
             ::_exit(EXIT_FAILURE);
         }
 
-        const auto result = utils::executeCommand("echo out; echo err >&2; exec 3<&0; read line <&3 &");
+        const auto result = utils::executeCommand("echo out; echo err >&2; exec 3<&0; { read line <&3; echo late; } &");
         ::waitpid(-1, nullptr, 0); // Collect the reader if the handler hasn't already.
-        ::_exit(result && result->exitCode == -1 && result->stdoutStr == "out\n" && result->stderrStr == "err\n"
+        ::_exit(result && result->exitCode == -1 && result->stdoutStr == "out\nlate\n" && result->stderrStr == "err\n"
                     ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }

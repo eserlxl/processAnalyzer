@@ -832,7 +832,8 @@ TEST_F(HierarchyScanTest, DescendantsFollowBreadthFirstOrder) {
     mockProc->buildProcess(grandFromHigh).withName("grand-high").withParent(childHigh).create();
     mockProc->buildProcess(grandFromLowA).withName("grand-low-a").withParent(childLow).create();
     mockProc->buildProcess(grandFromLowB).withName("grand-low-b").withParent(childLow).create();
-    mockProc->buildProcess(greatGrand).withName("great-grand").withParent(grandFromLowA).create();
+    // The first grandchild has no children, and the walk goes on behind it.
+    mockProc->buildProcess(greatGrand).withName("great-grand").withParent(grandFromLowB).create();
     mockProc->buildProcess(unrelatedPid).withName("unrelated").withParent(0).create();
 
     auto result = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
