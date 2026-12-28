@@ -313,8 +313,9 @@ TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
             while (fds.size() < openAtOnce) fds.emplace_back(::open("/dev/null", O_RDONLY | O_CLOEXEC));
         }
     });
-    constexpr int behindTheOthers = 100;
-    const utils::ScopedFd last(::fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, behindTheOthers));
+    constexpr int behindTheOthers = 32;
+    const utils::ScopedFd first(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    const utils::ScopedFd last(::fcntl(first.get(), F_DUPFD_CLOEXEC, behindTheOthers));
     ASSERT_GE(last.get(), 0);
     const ProcessAnalyzer analyzer;
     constexpr int calls = 2000;

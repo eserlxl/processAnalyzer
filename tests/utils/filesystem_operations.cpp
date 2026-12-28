@@ -600,7 +600,7 @@ TEST_F(CrossFilesystemMoveTest, MovesRegularFileWithContentPermissionsAndMtime) 
     ASSERT_EQ(::chmod(source.c_str(), customFileMode | S_ISUID), 0);
 
     const std::array<timespec, 2> sourceTimes = {
-        timespec{.tv_sec = fixedMtimeSec, .tv_nsec = 0},
+        timespec{.tv_sec = fixedMtimeSec + 1, .tv_nsec = 0},
         timespec{.tv_sec = fixedMtimeSec, .tv_nsec = 0},
     };
     ASSERT_EQ(::utimensat(AT_FDCWD, source.c_str(), sourceTimes.data(), 0), 0);
@@ -736,41 +736,54 @@ TEST_F(CrossFilesystemMoveTest, FailedCopyPreservesSourceAndExistingDestination)
     EXPECT_EQ(countDirectoryEntries(destDir), 1U);
 }
 
-TEST_F(CrossFilesystemMoveTest, SourceReplacedDuringCopyPreservesBothFiles) {
+TEST_F(CrossFilesystemMoveTest, SourceChangedDuringCopyPreservesBothFiles) {
     // The parent must see the child's changes in the same fixture directories.
     GTEST_FLAG_SET(death_test_style, "fast");
-
-    const utils::ScopedFd dir(::open(otherFsDir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    ASSERT_GE(dir.get(), 0);
-    if (::fcntl(dir.get(), F_NOTIFY, 0) != 0) {
-        GTEST_SKIP() << "Directory notifications are unavailable.";
-    }
 
     const fs::path source = testDir / "source";
     const fs::path replacement = testDir / "replacement";
     const fs::path dest = otherFsDir / "dest";
-    ASSERT_TRUE(utils::writeTextFile(source, "old"));
-    ASSERT_TRUE(utils::writeTextFile(replacement, "new"));
-    fs::last_write_time(replacement, fs::last_write_time(source));
     ASSERT_TRUE(utils::writeTextFile(dest, "keep"));
 
-    // A one-shot notification interrupts the child on the first write in the
-    // destination folder, so the replacement needs no delay or large file.
-    ASSERT_EXIT({
-        fs::current_path(testDir);
-        struct sigaction action {};
-        action.sa_handler = [](int) { ::rename("replacement", "source"); };
-        ::sigemptyset(&action.sa_mask);
-        if (::sigaction(SIGIO, &action, nullptr) != 0 || ::fcntl(dir.get(), F_NOTIFY, DN_MODIFY) != 0) {
-            ::_exit(EXIT_FAILURE);
+    // Another file of the same length and time, then other text in the same file.
+    constexpr std::array<void (*)(int), 2> changes{
+        [](int) { ::rename("replacement", "source"); },
+        [](int) {
+            const int fd = ::open("source", O_WRONLY | O_CLOEXEC);
+            if (::write(fd, "new", 3) != 3 || ::close(fd) != 0) ::_exit(EXIT_FAILURE);
+        },
+    };
+    for (const auto change : changes) {
+        // An open folder sends its signals only to the first process that asks for them.
+        const utils::ScopedFd dir(::open(otherFsDir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        ASSERT_GE(dir.get(), 0);
+        if (::fcntl(dir.get(), F_NOTIFY, 0) != 0) {
+            GTEST_SKIP() << "Directory notifications are unavailable.";
         }
-        const auto result = utils::moveFile("source", dest);
-        ::_exit(!result && result.error() == std::errc::device_or_resource_busy ? EXIT_SUCCESS : EXIT_FAILURE);
-    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 
-    EXPECT_EQ(utils::readTextFile(source), "new");
-    EXPECT_EQ(utils::readTextFile(dest), "keep");
-    EXPECT_EQ(countDirectoryEntries(otherFsDir), 1U);
+        ASSERT_TRUE(utils::writeTextFile(source, "old"));
+        ASSERT_TRUE(utils::writeTextFile(replacement, "new"));
+        fs::last_write_time(source, fs::last_write_time(source) - std::chrono::hours{1});
+        fs::last_write_time(replacement, fs::last_write_time(source));
+
+        // A one-shot notification interrupts the child on the first write in the
+        // destination folder, so the change needs no delay or large file.
+        ASSERT_EXIT({
+            fs::current_path(testDir);
+            struct sigaction action {};
+            action.sa_handler = change;
+            ::sigemptyset(&action.sa_mask);
+            if (::sigaction(SIGIO, &action, nullptr) != 0 || ::fcntl(dir.get(), F_NOTIFY, DN_MODIFY) != 0) {
+                ::_exit(EXIT_FAILURE);
+            }
+            const auto result = utils::moveFile("source", dest);
+            ::_exit(!result && result.error() == std::errc::device_or_resource_busy ? EXIT_SUCCESS : EXIT_FAILURE);
+        }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+
+        EXPECT_EQ(utils::readTextFile(source), "new");
+        EXPECT_EQ(utils::readTextFile(dest), "keep");
+        EXPECT_EQ(countDirectoryEntries(otherFsDir), 1U);
+    }
 }
 
 TEST_F(CrossFilesystemMoveTest, FailingDestinationDirectoryPreservesBothAndCleansStaged) {
