@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `system --output json` lists the errors and dropped packets of each network interface (`rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`).
 - `system --output json` lists the merged requests, times, and requests in progress of each disk (`reads_merged`, `writes_merged`, `read_time_ms`, `write_time_ms`, `ios_in_progress`, `io_time_ms`, `weighted_io_time_ms`).
 - `system --output json` gives the CPU times since boot in clock ticks (`cpu_ticks`).
-- `system` shows how much of the CPU time was spent waiting for disks and how much the host of a virtual machine used for others. `SystemCpuUsage` has `ioWaitPercentage` and `stealPercentage`.
+- `system` shows how much of the CPU time was spent waiting for disks and how much the host of a virtual machine used for others. `SystemCpuUsage` has `ioWaitPercentage` and `stealPercentage`, so a structured binding of it needs three names.
 - `top --io` says when it cannot read the counters of some processes.
-- A search with `--net-protocol tcp` or `udp` that finds nothing names the IPv6 sockets it left out.
+- An empty search with `--net-protocol tcp` or `udp` says on standard error that it leaves out IPv6 sockets.
 
 ### Changed
 
@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An installed export of the libraries no longer names the source folder. Name the installed headers with `INCLUDES DESTINATION`, as the build guide shows.
 - With CMake older than 3.24, compiler warnings no longer stop the build.
 - `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
+- The hidden build preset `nproc` is gone. Presets of your own can inherit `default`.
 
 ### Fixed
 
@@ -34,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A long lookahead in one alternative of a pattern no longer slows down the search for the others. Alternatives inside parentheses still share one search.
 - `parseTimestamp()` checks a week number behind `%p` in languages without names for AM and PM.
 - A query for one PID no longer reads the beginning of the list of all processes.
-- Projects that embed the libraries can install an export of them and can have a header `utils/types.h` of their own.
+- Projects that embed the libraries can install an export of them. They can have a header `utils/types.h` of their own if they include `analyzer/core.h` before our other headers.
 - `printProcessSummary()` no longer aligns to the left what the program prints after it.
 - A new compiler warning no longer makes the program impossible to build: configure with `cmake --preset default --compile-no-warning-as-error` (CMake 3.24 or newer).
 
