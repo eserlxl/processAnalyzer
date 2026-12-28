@@ -429,7 +429,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.user = "alice";
     EXPECT_EQ(note(), "");
     args.user = "no such account";
-    for (const auto* command : {"summary", "list"}) {
+    for (const auto* command : {"summary", "top", "list"}) {
         args.command = command;
         EXPECT_TRUE(note().contains("no account named 'no such account'")) << command << err.str();
     }

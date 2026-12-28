@@ -501,6 +501,11 @@ protected:
         EXPECT_EQ(::dup2(terminal.get(), STDOUT_FILENO), STDOUT_FILENO);
         return runCommand(args, analyzer);
     }
+
+    int runInFile() {
+        const StdoutFdCapture captureFd;
+        return runCommand(args, analyzer);
+    }
 };
 
 TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
@@ -560,10 +565,6 @@ TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
     mockProc.createProcFile(parentPid, "io", counters);
     args.command = "top";
     args.topByIo = true;
-    const auto runInFile = [&] {
-        const StdoutFdCapture captureFd;
-        return runCommand(args, analyzer);
-    };
     for (const auto& [onTerminal, notes] : {std::pair{true, 2}, {false, 1}}) {
         mockProc.createProcFile(workerPid, "io", counters);
         err.str("");
@@ -575,6 +576,26 @@ TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
         EXPECT_TRUE(err.str().starts_with("Note: ")) << err.str();
         EXPECT_EQ(std::ranges::count(err.str(), '\n'), notes + 1) << err.str(); // The last line names the full output.
     }
+}
+
+TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
+    args.command = "top";
+    args.topByMem = true;
+    args.user = "no such account";
+    const std::string clear = "\033[2J\033[H";
+    const std::string ranking = "=== Top processes by resident memory ===\nPID           RSS (KB)  NAME\n";
+    const std::string note = "Note: no account named 'no such account' was found.\n";
+    const auto screen = [&](const char* betweenFrames, bool onTerminal) {
+        StopOnSecondMarkerBuf text(betweenFrames);
+        const ScopedCoutBuf redirect(&text);
+        std::cerr.rdbuf(&text);
+        EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), 1);
+        std::cerr.rdbuf(err.rdbuf()); // also clears the error
+        return text.str();
+    };
+    // The third frame ends the command.
+    EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + note + clear + ranking + note + "\033[2J");
+    EXPECT_EQ(screen("\n\n", false), ranking + note + "\n" + ranking + "\n");
 }
 
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {

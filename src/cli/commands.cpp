@@ -130,9 +130,8 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
         // An account can have a number as its name, so a number is a user ID only without such an account.
         const passwd* account = ::getpwnam(args.user->c_str());
         const auto uid = account != nullptr ? account->pw_uid : utils::parseInteger<uint32_t>(*args.user);
-        if (!uid) std::cerr << "Note: no account named '" << *args.user << "' was found.\n";
         if (uid && filter.uidFilter.value_or(*uid) == *uid) {
-            filter.uidFilter = *uid;
+            filter.uidFilter = uid;
         } else {
             filter.userFilter = *args.user; // finds nothing: the account is unknown, or --uid names another one
         }
@@ -154,6 +153,13 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
         filter.networkConnectionFilter = netCrit;
     }
     return filter;
+}
+
+// To be called behind the output, because `top --watch` clears the terminal just before it.
+void noteUnknownUser(const ProcessFilter& filter) {
+    if (filter.userFilter && !filter.uidFilter) {
+        std::cerr << "Note: no account named '" << *filter.userFilter << "' was found.\n";
+    }
 }
 
 constexpr int labelWidth = 20;
@@ -586,12 +592,14 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
-    const auto processes = analyzer.queryProcesses(makeProcessFilter(args, analyzer));
+    const ProcessFilter filter = makeProcessFilter(args, analyzer);
+    const auto processes = analyzer.queryProcesses(filter);
     if (!processes) {
         std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
         return 1;
     }
     printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
+    noteUnknownUser(filter);
     return 0;
 }
 
@@ -754,7 +762,11 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return 0;
     };  // runTopOnce
 
-    return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, runTopOnce);
+    return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
+        const int rc = runTopOnce(firstFrame);
+        if (firstFrame || ::isatty(STDOUT_FILENO) != 0) noteUnknownUser(filter);
+        return rc;
+    });
 }
 
 void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>& processesToDisplay) {
@@ -793,6 +805,7 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 
 // An empty listing does not prove that there is no such process.
 void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
+    noteUnknownUser(filter);
     constexpr std::size_t kernelNameBytes = 15;
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
