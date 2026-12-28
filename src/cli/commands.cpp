@@ -11,6 +11,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <pwd.h>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -118,7 +119,6 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     if (args.nameRegexPattern) filter.nameRegex = compileFilterRegex(*args.nameRegexPattern);
     if (args.executablePathFilter) filter.executablePathContains = *args.executablePathFilter;
     if (args.executablePathRegexPattern) filter.executablePathRegex = compileFilterRegex(*args.executablePathRegexPattern);
-    if (args.user) filter.userFilter = *args.user;
     if (args.ppidFilter) filter.ppidFilter = args.ppidFilter;
     filter.stateFilter = args.stateFilter;
     filter.minResidentMemoryKB = args.minRssKb;
@@ -126,6 +126,17 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.minThreads = args.minThreads;
     filter.maxThreads = args.maxThreads;
     filter.uidFilter = args.uidFilter;
+    if (args.user) {
+        // As for ps and pgrep, a number is a user ID unless an account has that name.
+        const bool isAccount = ::getpwnam(args.user->c_str()) != nullptr;
+        const auto uid = utils::parseInteger<uint32_t>(*args.user);
+        if (!isAccount && uid && !filter.uidFilter) {
+            filter.uidFilter = uid;
+        } else {
+            filter.userFilter = *args.user;
+        }
+        if (!isAccount && !uid) std::cerr << "Note: no account named '" << *args.user << "' was found.\n";
+    }
     if (args.cmdlineFilter) filter.cmdlineContains = *args.cmdlineFilter;
     filter.minVirtualMemoryKB = args.minVmKb;
     filter.maxVirtualMemoryKB = args.maxVmKb;

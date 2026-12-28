@@ -281,7 +281,7 @@ can contain a script of several lines, write `[\s\S]` instead.
 | `--pid <pid>` | Filter by process ID. | `--pid 1` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
 | `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
-| `--user <user>`, `-u <user>` | Filter by username. | `--user root` |
+| `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
 | `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |

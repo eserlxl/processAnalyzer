@@ -482,7 +482,7 @@ void printUsage() {
               << "  --perf [ms]              Show sampled CPU and disk I/O usage (default 200 ms)\n"
               << "\nProcess filters for list, name, user, top and summary:\n"
               << "  --name <name>            Match part of a process name, ignoring ASCII case (not for name)\n"
-              << "  -u, --user <username>    Filter processes by username (not for user)\n"
+              << "  -u, --user <username>    Filter processes by username or user ID (not for user)\n"
               << "  -s, --state <char>       Filter processes by state (e.g., 'R', 'S', 'Z')\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"

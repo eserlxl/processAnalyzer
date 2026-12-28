@@ -413,6 +413,15 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         EXPECT_EQ(runCommand(args, analyzer), 0);
         return err.str();
     };
+    args.user = "root";
+    EXPECT_EQ(note(), "");
+    args.user = "no such account";
+    for (const auto* command : {"summary", "list"}) {
+        args.command = command;
+        EXPECT_TRUE(note().contains("no account named 'no such account'")) << command << err.str();
+    }
+    args.user.reset();
+
     args.name = "fifteen-letters";
     EXPECT_EQ(note(), "");
     args.name = "sixteen-letters!";
@@ -622,12 +631,18 @@ TEST_F(CliCommandsTest, UserListsProcesses) {
     mockProc.createStatus(parentPid, {{"Uid", "100 100 100 100"}});
     mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}});
     args.command = "user";
-    args.user = "100"; // the test program knows no name for this owner
     args.singleField = "pid";
-
+    // The test program knows no name for this owner. The second spelling matches only as a user ID.
+    for (const auto* user : {"100", "0100"}) {
+        args.user = user;
+        out.str("");
+        expectSuccess();
+        EXPECT_EQ(out.str(), "100\n200\n") << user;
+    }
+    args.uidFilter = 0;
+    out.str("");
     expectSuccess();
-
-    EXPECT_EQ(out.str(), "100\n200\n");
+    EXPECT_EQ(out.str(), "");
 }
 
 TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
