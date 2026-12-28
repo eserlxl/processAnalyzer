@@ -468,12 +468,8 @@ TEST(GetProcessThreadsCpuTicks, ReadsUtimeAndStimeNotPriorityAndNice) {
     EXPECT_EQ(it->cpuKernelTimeTicks, static_cast<long long>(kStime));
 }
 
-// Regression: a thread stat whose comm has no closing ')' must not seek to a
-// wrapped offset. endParen is std::string::npos, so the old seekg(endParen + 1)
-// wrapped to seekg(0), rewinding the stream and reading the leading pid digit as
-// the thread state. The thread is still enumerated, but with name "Unknown" and
-// the default "?" state rather than a bogus single digit (consistent with the
-// sibling parseStatFile, which rejects the same malformed input).
+// A thread whose stat has no parentheses is still listed, with the name "Unknown"
+// and the default state "?". A process with such a stat is rejected.
 TEST(GetProcessThreadsMalformedStat, ParensLessStatYieldsUnknownNameAndDefaultState) {
     constexpr int kTestPid = 6100;
     constexpr int kBadTid = 6101;
@@ -498,5 +494,5 @@ TEST(GetProcessThreadsMalformedStat, ParensLessStatYieldsUnknownNameAndDefaultSt
     auto it = std::ranges::find_if(threads, [](const ThreadInfo& t) { return t.tid == kBadTid; });
     ASSERT_NE(it, threads.end());
     EXPECT_EQ(it->name, "Unknown");
-    EXPECT_EQ(it->state, "?");  // default sentinel, not a rewound pid digit
+    EXPECT_EQ(it->state, "?");
 }

@@ -128,7 +128,7 @@ TEST_F(StreamTest, StreamProcessesOnNonDirectoryYieldsNothingWithoutThrowing) {
 
 // streamPids() documents that it yields PIDs in ascending order regardless of
 // directory enumeration order. Collect the stream WITHOUT re-sorting so the
-// assertion fails if streamPids()'s internal std::ranges::sort is removed.
+// assertion fails if listNumericDirectories() no longer sorts.
 TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
     // SetUp() already built kPidA(10) and kPidB(20); add more in non-ascending
     // creation order so directory enumeration is unlikely to be ascending by luck.

@@ -58,7 +58,7 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     // compareLess implements the strict ordering for the selected field. For
     // descending order we swap the operands rather than negating the result:
     // negating would make comp(a,b) and comp(b,a) both true for equal keys,
-    // violating the strict-weak-ordering precondition of std::ranges::sort.
+    // violating the strict-weak-ordering precondition of std::ranges::stable_sort.
     auto compareLess = [&](const ProcessInfo& a, const ProcessInfo& b) {
         switch (sortBy) {
             case ProcessSortField::pid:             return a.pid < b.pid;
