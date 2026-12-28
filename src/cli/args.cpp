@@ -504,7 +504,7 @@ void printUsage() {
               << "  --remote-port <port>     Filter by remote port (1-65535)\n"
               << "  --remote-addr <pattern>  Filter by remote address (substring)\n"
               << "  --remote-addr-regex <pattern> Filter by remote address (regular expression)\n"
-              << "  --net-protocol <proto>   Filter by protocol (TCP, UDP, TCP6, UDP6)\n"
+              << "  --net-protocol <proto>   Filter by protocol (IPv4: TCP, UDP; IPv6: TCP6, UDP6)\n"
               << "  --net-state <state>      Filter by connection state (e.g. LISTEN, ESTABLISHED)\n"
               << std::endl;
 }

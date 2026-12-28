@@ -301,7 +301,7 @@ can contain a script of several lines, write `[\s\S]` instead.
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
-| `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). | `--net-protocol tcp` |
+| `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). TCP does not include TCP6, the protocol of a server that listens on `[::]` for IPv6 and IPv4 clients. | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. | `--net-state listen` |
 
 Filters for executable paths and connections skip processes that may not be
@@ -380,9 +380,10 @@ line and no enclosing array.
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched. `list`, `name`, and `user` add a note on standard
-error if the name was longer than 15 bytes, or if a filter for executable paths
-or connections had to skip processes that only root can inspect. `show` and
-`pid` report a missing process on standard error and exit with status 1.
+error if the name was longer than 15 bytes, if `--net-protocol` left out IPv6
+sockets, or if a filter for executable paths or connections had to skip
+processes that only root can inspect. `show` and `pid` report a missing process
+on standard error and exit with status 1.
 
 Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
 as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`

@@ -439,6 +439,13 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.networkPortFilter = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
+    args.networkProtocol = "TCP6";
+    EXPECT_EQ(note(), "");
+    for (const auto* protocol : {"TCP", "UDP"}) {
+        args.networkProtocol = protocol;
+        EXPECT_TRUE(note().contains(std::string("has a ") + protocol + "6 socket")) << err.str();
+    }
+    args.networkProtocol.reset();
     if (::geteuid() == 0) return; // Root can read a locked folder.
     mockProc.buildProcess(workerPid + 1).withName("worker").create();
     for (const auto* folder : {"200/fd", "201/fd"}) {

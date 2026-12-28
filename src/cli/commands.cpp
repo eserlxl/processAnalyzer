@@ -797,6 +797,11 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
     if (args.name && args.name->size() > kernelNameBytes) {
         std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
+    if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
+        const auto& protocol = *args.networkProtocol;
+        std::cerr << "Note: " << protocol << " stands for IPv4 sockets. A server that listens on [::] has a " << protocol
+                  << "6 socket, also for its IPv4 clients.\n";
+    }
     if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
     ProcessFilter remaining = filter;
     remaining.networkConnectionFilter.reset();
