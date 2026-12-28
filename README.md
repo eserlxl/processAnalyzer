@@ -1,6 +1,6 @@
 # processAnalyzer
 
-[![Version](https://img.shields.io/badge/Version-1.0.0--alpha.1-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.0--alpha.2-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![CMake](https://img.shields.io/badge/CMake-3.21%2B-blue.svg)](https://cmake.org/)
 [![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey.svg)](https://www.linux.org/)
