@@ -129,6 +129,18 @@ TEST_F(QueryProcessesTest, FilterByPid) {
     EXPECT_EQ(streamedPids, std::vector<pid_t>{kPidAlphaB});
 }
 
+TEST_F(QueryProcessesTest, PidFilterLeavesNoDescriptorOpen) {
+    const auto openDescriptors = [] {
+        return std::ranges::distance(std::filesystem::directory_iterator("/proc/self/fd"));
+    };
+    ProcessFilter filter;
+    filter.pidFilter = kPidAlphaB;
+    ASSERT_TRUE(analyzer.queryProcesses(filter).has_value()); // The first user lookup can leave a connection open.
+    const auto before = openDescriptors();
+    ASSERT_TRUE(analyzer.queryProcesses(filter).has_value());
+    EXPECT_EQ(openDescriptors(), before);
+}
+
 TEST_F(QueryProcessesTest, FilterByFirstPid) {
     mockProc->buildProcess(kRootPpid).create();
     ProcessFilter filter;
