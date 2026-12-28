@@ -265,6 +265,9 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
+#if __has_feature(address_sanitizer)
+    GTEST_SKIP() << "The address sanitizer needs descriptors of its own";
+#endif
     mockProc->createSystemStat(MockProc::SystemStatData{});
     const MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker"};
     mockProc->createStat(workerPid, stat);

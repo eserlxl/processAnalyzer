@@ -994,6 +994,9 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
 }
 
 TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
+#if __has_feature(address_sanitizer)
+    GTEST_SKIP() << "The address sanitizer needs more memory than this test allows";
+#endif
     // Each check starts a new process, which has no memory left over from other tests.
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     constexpr int children = 16;
