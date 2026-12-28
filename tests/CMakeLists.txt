@@ -46,18 +46,22 @@ add_test(NAME Program.EmbedsInAnotherProject
     COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test
         "${CMAKE_CURRENT_SOURCE_DIR}/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
         --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
-        --build-target consumer --build-noclean --build-options ${THIS_COMPILER}
+        --build-target consumer --build-noclean --build-options ${THIS_COMPILER} -DCMAKE_BUILD_TYPE=
         --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
 # It compiles the core library again with four jobs, which takes minutes on a small machine.
 set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")
 
-if(NOT CMAKE_CONFIGURATION_TYPES)
-    add_test(NAME Program.IsOptimizedByDefault
-        COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${CMAKE_CURRENT_BINARY_DIR}/default"
+function(add_build_type_test name given expected)
+    add_test(NAME Program.${name}
+        COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${CMAKE_CURRENT_BINARY_DIR}/${name}"
             -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" ${THIS_COMPILER}
-            -DCMAKE_BUILD_TYPE= -DBUILD_TESTING=OFF -DCMAKE_CXX_CLANG_TIDY= -L)
-    set_tests_properties(Program.IsOptimizedByDefault PROPERTIES
-        PASS_REGULAR_EXPRESSION "CMAKE_BUILD_TYPE:STRING=Release" TIMEOUT 120)
+            "-DCMAKE_BUILD_TYPE=${given}" -DBUILD_TESTING=OFF -DCMAKE_CXX_CLANG_TIDY= -L)
+    set_tests_properties(Program.${name} PROPERTIES
+        PASS_REGULAR_EXPRESSION "CMAKE_BUILD_TYPE:STRING=${expected}" TIMEOUT 120)
+endfunction()
+if(NOT CMAKE_CONFIGURATION_TYPES)
+    add_build_type_test(IsOptimizedByDefault "" Release)
+    add_build_type_test(KeepsBuildType Debug Debug)
 endif()
 
 add_test(NAME Program.InstallsOnlyExecutable

@@ -33,8 +33,11 @@ if(NOT "cxx_std_23" IN_LIST features)
     message(FATAL_ERROR "processAnalyzerLib does not ask its users for C++23.")
 endif()
 
-# A parent project decides itself which warnings stop its build.
+# A parent project decides itself which warnings stop its build and how to optimize.
 get_target_property(strict processAnalyzerLib COMPILE_WARNING_AS_ERROR)
 if(strict)
     message(FATAL_ERROR "The parent project got our warnings as errors.")
+endif()
+if(CMAKE_BUILD_TYPE)
+    message(FATAL_ERROR "The parent project got our build type.")
 endif()
