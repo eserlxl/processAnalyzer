@@ -19,45 +19,24 @@ enum class UtilsError { // NOLINT(performance-enum-size) -- std::error_code carr
     analyzerPermissionDenied,
     analyzerParsingError,
     analyzerProcessNotFound,
-    analyzerSystemError,
-    basePathNotAncestor,
-    commandExecutionError,
-    commandFailed,
-    commandNotFound,
-    directoryNotEmpty,
-    diskFull,
-    envVarNotFound,
-    fileAlreadyExists,
     fileNotFound,
     fileTooLarge,
     invalidArgument,
-    invalidBase64Input,
-    invalidPathFormat,
     invalidTimeFormat,
-    invalidUrlEncoding,
-    invalidUuidFormat,
     ioError,
-    isADirectory,
-    noSpaceOnDevice,
-    notAFile,
     notADirectory,
     outOfRange,
-    pathError,
-    pathNotAbsolute,
-    pathNotRelative,
     permissionDenied,
-    permissionDeniedCwd,
-    processSpawnFailure,
-    tempDirectoryError,
     timeParseError,
-    traversalStopped,
-    unsupportedOperation,
     unknownError,
 };
 
 // Define the custom error category class and its methods directly in the header.
 // This ensures UtilsErrorCategory is a complete type everywhere it's used.
 class UtilsErrorCategory : public ::std::error_category {
+    UtilsErrorCategory() = default;
+    friend const UtilsErrorCategory& utilsErrorCategory();
+
 public:
     [[nodiscard]] const char* name() const noexcept override {
         return "UtilsError";
@@ -70,39 +49,15 @@ public:
             case static_cast<int>(UtilsError::permissionDenied): return "Permission denied";
             case static_cast<int>(UtilsError::ioError): return "I/O error";
             case static_cast<int>(UtilsError::invalidArgument): return "Invalid argument";
-            case static_cast<int>(UtilsError::unsupportedOperation): return "Unsupported operation";
-            case static_cast<int>(UtilsError::pathError): return "Path error";
-            case static_cast<int>(UtilsError::commandExecutionError): return "Command execution error";
-            case static_cast<int>(UtilsError::fileAlreadyExists): return "File already exists";
-            case static_cast<int>(UtilsError::directoryNotEmpty): return "Directory not empty";
             case static_cast<int>(UtilsError::notADirectory): return "Not a directory";
-            case static_cast<int>(UtilsError::notAFile): return "Not a file";
-            case static_cast<int>(UtilsError::isADirectory): return "Is a directory";
-            case static_cast<int>(UtilsError::diskFull): return "Disk full";
-            case static_cast<int>(UtilsError::noSpaceOnDevice): return "No space left on device";
             case static_cast<int>(UtilsError::fileTooLarge): return "File is too large to process";
-            case static_cast<int>(UtilsError::pathNotRelative): return "Path is not relative";
-            case static_cast<int>(UtilsError::pathNotAbsolute): return "Path is not absolute";
-            case static_cast<int>(UtilsError::basePathNotAncestor): return "Base path is not an ancestor";
-            case static_cast<int>(UtilsError::invalidPathFormat): return "Invalid path format";
-            case static_cast<int>(UtilsError::invalidBase64Input): return "Invalid Base64 input";
-            case static_cast<int>(UtilsError::invalidUrlEncoding): return "Invalid URL encoding";
-            case static_cast<int>(UtilsError::invalidUuidFormat): return "Invalid UUID format";
-            case static_cast<int>(UtilsError::envVarNotFound): return "Environment variable not found";
-            case static_cast<int>(UtilsError::commandNotFound): return "Command not found";
-            case static_cast<int>(UtilsError::commandFailed): return "Command failed";
-            case static_cast<int>(UtilsError::processSpawnFailure): return "Process spawn failure";
-            case static_cast<int>(UtilsError::permissionDeniedCwd): return "Permission denied for changing CWD";
             case static_cast<int>(UtilsError::invalidTimeFormat): return "Invalid time format";
             case static_cast<int>(UtilsError::timeParseError): return "Time parsing error";
-            case static_cast<int>(UtilsError::traversalStopped): return "Directory traversal stopped by callback";
-            case static_cast<int>(UtilsError::tempDirectoryError): return "Temporary directory error";
             case static_cast<int>(UtilsError::outOfRange): return "Value out of range";
             case static_cast<int>(UtilsError::unknownError): return "Unknown error";
             // Analyzer specific errors
             case static_cast<int>(UtilsError::analyzerProcessNotFound): return "Analyzer: Process not found";
             case static_cast<int>(UtilsError::analyzerParsingError): return "Analyzer: Parsing error";
-            case static_cast<int>(UtilsError::analyzerSystemError): return "Analyzer: System error";
             case static_cast<int>(UtilsError::analyzerPermissionDenied): return "Analyzer: Permission denied";
             default: return "Unknown UtilsError";
         }
@@ -113,49 +68,25 @@ public:
             case UtilsError::none:
                 return {};
             case UtilsError::fileNotFound:
-            case UtilsError::commandNotFound:
                 return ::std::errc::no_such_file_or_directory;
             case UtilsError::permissionDenied:
-            case UtilsError::permissionDeniedCwd:
             case UtilsError::analyzerPermissionDenied:
                 return ::std::errc::permission_denied;
             case UtilsError::ioError:
                 return ::std::errc::io_error;
             case UtilsError::invalidArgument:
-            case UtilsError::pathError: // pathError grouped with invalid_argument
-            case UtilsError::invalidPathFormat:
-            case UtilsError::invalidBase64Input:
-            case UtilsError::invalidUrlEncoding:
-            case UtilsError::invalidUuidFormat:
             case UtilsError::invalidTimeFormat:
             case UtilsError::timeParseError:
-            case UtilsError::pathNotRelative:
-            case UtilsError::pathNotAbsolute:
-            case UtilsError::basePathNotAncestor:
             case UtilsError::analyzerParsingError:
                 return ::std::errc::invalid_argument;
             case UtilsError::fileTooLarge:
                 return ::std::errc::file_too_large;
             case UtilsError::outOfRange:
                 return ::std::errc::result_out_of_range;
-            case UtilsError::fileAlreadyExists:
-                return ::std::errc::file_exists;
-            case UtilsError::directoryNotEmpty:
-                return ::std::errc::directory_not_empty;
             case UtilsError::notADirectory:
                 return ::std::errc::not_a_directory;
-            case UtilsError::isADirectory:
-                return ::std::errc::is_a_directory;
-            case UtilsError::diskFull:
-            case UtilsError::noSpaceOnDevice:
-                return ::std::errc::no_space_on_device;
             case UtilsError::analyzerProcessNotFound:
                 return ::std::errc::no_such_process;
-            case UtilsError::traversalStopped:
-                return ::std::errc::operation_canceled;
-            case UtilsError::unsupportedOperation:
-            case UtilsError::tempDirectoryError:
-                return ::std::errc::operation_not_supported;
             default:
                 return ::std::error_category::default_error_condition(code);
         }

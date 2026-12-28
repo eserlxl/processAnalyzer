@@ -224,7 +224,7 @@ namespace {
     }
 
     bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs) {
-        if (cliArgs.empty() || utils::startsWith(cliArgs.front(), "-")) {
+        if (cliArgs.empty() || std::string_view(cliArgs.front()).starts_with("-")) {
             args.command = "list";
             return true;
         }

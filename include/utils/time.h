@@ -11,22 +11,6 @@
 namespace utils {
 
     // Time Utilities
-    /// @brief Gets the current system time.
-    ///
-    /// Retrieves the current time from the system clock. This time is generally not monotonic
-    /// and can be affected by system time adjustments.
-    ///
-    /// @return A Result object containing the current system clock time_point on success,
-    ///         or an error if the time cannot be retrieved.
-    Result<std::chrono::system_clock::time_point> getCurrentSystemTime();
-    /// @brief Gets the current steady time.
-    ///
-    /// Retrieves the current time from the steady clock. This clock is monotonic and suitable
-    /// for measuring durations, unaffected by system time changes.
-    ///
-    /// @return A Result object containing the current steady clock time_point on success,
-    ///         or an error if the time cannot be retrieved.
-    Result<std::chrono::steady_clock::time_point> getCurrentSteadyTime();
     /// @brief Formats a time_point as UTC text according to a specified format.
     ///
     /// This function takes a `std::chrono::system_clock::time_point` and a format string

@@ -41,18 +41,6 @@ std::string trim(std::string_view s) {
     return std::string(s.substr(first, (last - first + 1)));
 }
 
-bool startsWith(std::string_view s, std::string_view prefix) {
-    return s.starts_with(prefix);
-}
-
-bool endsWith(std::string_view s, std::string_view suffix) {
-    return s.ends_with(suffix);
-}
-
-bool contains(std::string_view s, std::string_view substring) {
-    return s.contains(substring);
-}
-
 bool startsWithIgnoreCase(std::string_view str, std::string_view prefix) {
     if (prefix.length() > str.length()) {
         return false;
@@ -190,41 +178,6 @@ std::vector<std::string> split(std::string_view s, char delimiter, bool skipEmpt
             tokens.emplace_back(token);
         }
         start = end + 1;
-        end = s.find(delimiter, start);
-    }
-    // Add the last token
-    std::string_view token = s.substr(start);
-    if (!skipEmpty || !token.empty()) {
-        tokens.emplace_back(token);
-    }
-    return tokens;
-}
-
-std::vector<std::string> split(std::string_view s, std::string_view delimiter, bool skipEmpty) {
-    std::vector<std::string> tokens;
-    if (s.empty()) {
-        if (!skipEmpty) { // If s is empty and we don't skip empty, add an empty string.
-            tokens.emplace_back("");
-        }
-        return tokens;
-    }
-    if (delimiter.empty()) { // Splitting by empty delimiter now splits into characters.
-        tokens.reserve(s.size());
-        for(char c : s) {
-            tokens.emplace_back(1, c);
-        }
-        return tokens;
-    }
-
-    size_t start = 0;
-    size_t end = s.find(delimiter);
-
-    while (end != std::string_view::npos) {
-        std::string_view token = s.substr(start, end - start);
-        if (!skipEmpty || !token.empty()) {
-            tokens.emplace_back(token);
-        }
-        start = end + delimiter.size();
         end = s.find(delimiter, start);
     }
     // Add the last token

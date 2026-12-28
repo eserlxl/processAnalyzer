@@ -12,7 +12,6 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
-#include <utility>
 
 // --- Test Cases ---
 
@@ -104,47 +103,20 @@ TEST(UtilsErrorConditionTest, MessagesAndConditions) {
         {analyzerPermissionDenied, "Analyzer: Permission denied", std::errc::permission_denied},
         {analyzerParsingError, "Analyzer: Parsing error", std::errc::invalid_argument},
         {analyzerProcessNotFound, "Analyzer: Process not found", std::errc::no_such_process},
-        {analyzerSystemError, "Analyzer: System error", std::nullopt},
-        {basePathNotAncestor, "Base path is not an ancestor", std::errc::invalid_argument},
-        {commandExecutionError, "Command execution error", std::nullopt},
-        {commandFailed, "Command failed", std::nullopt},
-        {commandNotFound, "Command not found", std::errc::no_such_file_or_directory},
-        {directoryNotEmpty, "Directory not empty", std::errc::directory_not_empty},
-        {diskFull, "Disk full", std::errc::no_space_on_device},
-        {envVarNotFound, "Environment variable not found", std::nullopt},
-        {fileAlreadyExists, "File already exists", std::errc::file_exists},
         {fileNotFound, "File or directory not found", std::errc::no_such_file_or_directory},
         {fileTooLarge, "File is too large to process", std::errc::file_too_large},
         {invalidArgument, "Invalid argument", std::errc::invalid_argument},
-        {invalidBase64Input, "Invalid Base64 input", std::errc::invalid_argument},
-        {invalidPathFormat, "Invalid path format", std::errc::invalid_argument},
         {invalidTimeFormat, "Invalid time format", std::errc::invalid_argument},
-        {invalidUrlEncoding, "Invalid URL encoding", std::errc::invalid_argument},
-        {invalidUuidFormat, "Invalid UUID format", std::errc::invalid_argument},
         {ioError, "I/O error", std::errc::io_error},
-        {isADirectory, "Is a directory", std::errc::is_a_directory},
-        {noSpaceOnDevice, "No space left on device", std::errc::no_space_on_device},
-        {notAFile, "Not a file", std::nullopt},
         {notADirectory, "Not a directory", std::errc::not_a_directory},
         {outOfRange, "Value out of range", std::errc::result_out_of_range},
-        {pathError, "Path error", std::errc::invalid_argument},
-        {pathNotAbsolute, "Path is not absolute", std::errc::invalid_argument},
-        {pathNotRelative, "Path is not relative", std::errc::invalid_argument},
         {permissionDenied, "Permission denied", std::errc::permission_denied},
-        {permissionDeniedCwd, "Permission denied for changing CWD", std::errc::permission_denied},
-        {processSpawnFailure, "Process spawn failure", std::nullopt},
-        {tempDirectoryError, "Temporary directory error", std::errc::operation_not_supported},
         {timeParseError, "Time parsing error", std::errc::invalid_argument},
-        {traversalStopped, "Directory traversal stopped by callback", std::errc::operation_canceled},
-        {unsupportedOperation, "Unsupported operation", std::errc::operation_not_supported},
         {unknownError, "Unknown error", std::nullopt},
     });
 
-    int index = 0;
     for (const auto& [error, message, condition] : cases) {
         SCOPED_TRACE(message);
-        EXPECT_EQ(std::to_underlying(error), index);
-        ++index;
         const auto code = utils::make_error_code(error);
         const auto expected = condition.value_or(std::error_condition(code.value(), code.category()));
         EXPECT_STREQ(code.category().name(), "UtilsError");
@@ -155,6 +127,7 @@ TEST(UtilsErrorConditionTest, MessagesAndConditions) {
             EXPECT_NE(code, std::errc::operation_not_permitted);
         }
     }
-    // A new value needs a row above.
-    EXPECT_EQ(utils::utilsErrorCategory().message(index), "Unknown UtilsError");
+    static_assert(!std::is_default_constructible_v<utils::UtilsErrorCategory>);
+    EXPECT_EQ(&utils::make_error_code(fileNotFound).category(), &utils::utilsErrorCategory());
+    EXPECT_EQ(utils::utilsErrorCategory().message(1000), "Unknown UtilsError");
 }

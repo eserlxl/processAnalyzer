@@ -35,7 +35,7 @@ protected:
 };
 
 TEST_F(UtilsTest, CoreHeaderProvidesPathAndTimeFunctions) {
-    EXPECT_EQ(utils::getFileName("logs/run.txt"), "run.txt");
+    EXPECT_FALSE(utils::hasEmbeddedNul("logs/run.txt"));
     EXPECT_EQ(utils::formatElapsedTime(1), "1s");
 }
 

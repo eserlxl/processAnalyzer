@@ -62,31 +62,6 @@ Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path)
     return absolutePath;
 }
 
-std::string getFileName(const std::filesystem::path& path) {
-    return path.filename().string();
-}
-
-std::string getFileNameWithoutExtension(const std::filesystem::path& path) {
-    return path.stem().string();
-}
-
-std::string getFileExtension(const std::filesystem::path& path) {
-    return path.extension().string();
-}
-
-std::filesystem::path getParentPath(const std::filesystem::path& path) {
-    return path.parent_path();
-}
-
-std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths) {
-    std::filesystem::path result;
-    for (const auto& p : paths) {
-        // If `p` is an absolute path, operator/= replaces the existing `result`.
-        result /= p;
-    }
-    return result;
-}
-
 bool hasEmbeddedNul(const std::filesystem::path& path) {
     return path.native().contains(static_cast<std::filesystem::path::value_type>('\0'));
 }

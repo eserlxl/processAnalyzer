@@ -25,7 +25,7 @@ TEST_F(PathSpellingTest, MakeRelativeHandlesMissingPathsWithOrWithoutLeadingDot)
 }
 
 TEST(PathUtilsTest, MakeRelativeTakesAnEmptyPathForTheCurrentDirectory) {
-    EXPECT_EQ(utils::makeRelative("report.csv", utils::getParentPath("index.html")), "report.csv");
+    EXPECT_EQ(utils::makeRelative("report.csv", fs::path("index.html").parent_path()), "report.csv");
     EXPECT_EQ(utils::makeRelative("a/b", ""), "a/b");
     EXPECT_EQ(utils::makeRelative("", "a"), "..");
     EXPECT_EQ(utils::makeRelative("", ""), ".");
@@ -164,75 +164,6 @@ TEST_F(PathCoreTest, GetAbsolutePath) {
     auto result3 = utils::getAbsolutePath(absPath);
     ASSERT_TRUE(result3.has_value());
     EXPECT_EQ(result3.value(), absPath);
-}
-
-TEST_F(PathCoreTest, PathComponents) {
-    fs::path p1 = "/foo/bar/baz.txt";
-    EXPECT_EQ(utils::getFileName(p1), "baz.txt");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p1), "baz");
-    EXPECT_EQ(utils::getFileExtension(p1), ".txt");
-    EXPECT_EQ(utils::getParentPath(p1), "/foo/bar");
-
-    fs::path p2 = "/foo/bar/archive.tar.gz";
-    EXPECT_EQ(utils::getFileName(p2), "archive.tar.gz");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p2), "archive.tar");
-    EXPECT_EQ(utils::getFileExtension(p2), ".gz");
-    EXPECT_EQ(utils::getParentPath(p2), "/foo/bar");
-
-    fs::path p3 = "/foo/bar/baz";
-    EXPECT_EQ(utils::getFileName(p3), "baz");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p3), "baz");
-    EXPECT_EQ(utils::getFileExtension(p3), "");
-    EXPECT_EQ(utils::getParentPath(p3), "/foo/bar");
-    
-    fs::path p4 = "test.c";
-    EXPECT_EQ(utils::getFileName(p4), "test.c");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p4), "test");
-    EXPECT_EQ(utils::getFileExtension(p4), ".c");
-    EXPECT_EQ(utils::getParentPath(p4), "");
-
-    fs::path p5 = "/";
-    EXPECT_EQ(utils::getFileName(p5), "");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p5), "");
-    EXPECT_EQ(utils::getFileExtension(p5), "");
-    EXPECT_EQ(utils::getParentPath(p5), "/");
-
-    fs::path p6 = ".";
-    EXPECT_EQ(utils::getFileName(p6), ".");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p6), ".");
-    EXPECT_EQ(utils::getFileExtension(p6), "");
-    EXPECT_EQ(utils::getParentPath(p6), "");
-    
-    fs::path p7 = "..";
-    EXPECT_EQ(utils::getFileName(p7), "..");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p7), "..");
-    EXPECT_EQ(utils::getFileExtension(p7), "");
-    EXPECT_EQ(utils::getParentPath(p7), "");
-
-    fs::path p8 = "";
-    EXPECT_EQ(utils::getFileName(p8), "");
-    EXPECT_EQ(utils::getFileNameWithoutExtension(p8), "");
-    EXPECT_EQ(utils::getFileExtension(p8), "");
-    EXPECT_EQ(utils::getParentPath(p8), "");
-}
-
-TEST_F(PathCoreTest, JoinPaths) {
-    EXPECT_EQ(utils::joinPaths({}), "");
-
-    EXPECT_EQ(utils::joinPaths({"a"}), "a");
-
-    fs::path expected1 = fs::path("a") / "b" / "c";
-    EXPECT_EQ(utils::joinPaths({"a", "b", "c"}), expected1);
-
-    fs::path pAbs = fs::absolute(testDir);
-    fs::path expected2 = pAbs / "bin";
-    EXPECT_EQ(utils::joinPaths({"a", "b", pAbs, "bin"}), expected2);
-
-    fs::path expected3 = pAbs / "share" / "doc";
-    EXPECT_EQ(utils::joinPaths({pAbs, "share", "doc"}), expected3);
-
-    fs::path expected4 = fs::path("a") / "c";
-    EXPECT_EQ(utils::joinPaths({"a", "", "c"}), expected4);
 }
 
 TEST_F(PathCoreTest, HasEmbeddedNul) {

@@ -24,8 +24,9 @@ constexpr size_t readChunkSize = 8192;
 ::std::error_code errorFromErrno(int err) {
   switch (err) {
     case ENOENT:
-    case ENOTDIR:
       return make_error_code(UtilsError::fileNotFound);
+    case ENOTDIR:
+      return make_error_code(UtilsError::notADirectory);
     case EACCES:
     case EPERM:
       return make_error_code(UtilsError::permissionDenied);

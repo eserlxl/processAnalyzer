@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed `utils/filesystem_operations.h`, `utils/filesystem_attributes.h` and `utils/system.h`, including their types and the declarations from `utils/core.h`.
 - Use `std::filesystem` for paths, permissions and same-filesystem renames. Check access with `faccessat` and use `mkostemps` or `mkdtemp` for named temporary entries.
 - Use `std::getenv`, `setenv` and `unsetenv` for environment access. For separate shell output streams, use a process library. The standard library has no equivalent for this or for staged cross-filesystem moves.
+- Replace the path component helpers and `joinPaths` with `std::filesystem::path` members and `/=`. Use string-view members for `startsWith`, `endsWith` and `contains`, and `std::format` for `utils::format`.
+- Use `std::chrono::system_clock::now()` and `std::chrono::steady_clock::now()` directly. Both return time points.
+- Use a character delimiter for `split` or `std::views::split` for a sequence.
+- Error names that no function reports any more. Compare with the remaining names or with `std::errc`, not with numbers.
+
+### Changed
+
+- File operations distinguish `notADirectory` from `fileNotFound`. Use `utilsErrorCategory()` for the shared error category.
 
 ## [1.0.0-alpha.2] - 2026-12-29
 

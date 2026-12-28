@@ -16,11 +16,6 @@ Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path);
 Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base);
 Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2);
 Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path);
-std::string getFileName(const std::filesystem::path& path);
-std::string getFileNameWithoutExtension(const std::filesystem::path& path);
-std::string getFileExtension(const std::filesystem::path& path);
-std::filesystem::path getParentPath(const std::filesystem::path& path);
-std::filesystem::path joinPaths(const std::vector<std::filesystem::path>& paths);
 bool hasEmbeddedNul(const std::filesystem::path& path);
 
 } // namespace utils

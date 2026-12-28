@@ -48,20 +48,6 @@ Result<::std::string> formatElapsedTime(long long seconds) {
     return result;
 }
 
-
-
-/// @brief Gets the current time from the system clock.
-/// @return A time_point from system_clock, or an error code.
-Result<::std::chrono::system_clock::time_point> getCurrentSystemTime() {
-    return ::std::chrono::system_clock::now();
-}
-
-/// @brief Gets the current time from the steady clock.
-/// @return A time_point from steady_clock, or an error code.
-Result<::std::chrono::steady_clock::time_point> getCurrentSteadyTime() {
-    return ::std::chrono::steady_clock::now();
-}
-
 static Result<::std::string> formatUtcTimestamp(long long unixTimestamp, const ::std::string& formatStr) {
     if (formatStr.empty()) {
         return ::std::unexpected(make_error_code(UtilsError::invalidArgument));

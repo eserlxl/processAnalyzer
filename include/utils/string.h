@@ -68,30 +68,6 @@ template <typename TInt>
 [[nodiscard]] std::string trim(std::string_view s);
 
 /**
- * @brief Checks if a string view starts with a specified prefix.
- * @param s The string view to check.
- * @param prefix The prefix to look for.
- * @return True if the string starts with the prefix, false otherwise.
- */
-[[nodiscard]] bool startsWith(std::string_view s, std::string_view prefix);
-
-/**
- * @brief Checks if a string view ends with a specified suffix.
- * @param s The string view to check.
- * @param suffix The suffix to look for.
- * @return True if the string ends with the suffix, false otherwise.
- */
-[[nodiscard]] bool endsWith(std::string_view s, std::string_view suffix);
-
-/**
- * @brief Checks if a string view contains a specified substring.
- * @param s The string view to search within.
- * @param substring The substring to look for.
- * @return True if the string contains the substring, false otherwise.
- */
-[[nodiscard]] bool contains(std::string_view s, std::string_view substring);
-
-/**
  * @brief Checks if a string view starts with a specified prefix, ignoring case.
  *
  * This function performs a locale-independent, case-insensitive comparison,
@@ -181,21 +157,6 @@ template <typename TInt>
 [[nodiscard]] std::string join(const std::vector<std::string>& parts, std::string_view delimiter);
 
 /**
- * @brief Formats a string using a format string and arguments.
- *
- * This function leverages C++23's std::format_string for compile-time format string validation,
- * ensuring type safety and catching format errors at compile time.
- * @tparam Args Variadic template arguments for formatting.
- * @param fmt The format string. Must be a compile-time constant for validation.
- * @param args The arguments to format.
- * @return The formatted string.
- */
-template<typename... Args>
-[[nodiscard]] std::string format(std::format_string<Args...> fmt, Args&&... args) {
-    return std::format(fmt, std::forward<Args>(args)...);
-}
-
-/**
  * @brief Splits a string view into a vector of strings based on a character delimiter.
  * @param s The string view to split.
  * @param delimiter The character to split the string by.
@@ -203,15 +164,6 @@ template<typename... Args>
  * @return A vector of strings representing the split parts.
  */
 [[nodiscard]] std::vector<std::string> split(std::string_view s, char delimiter, bool skipEmpty = false);
-
-/**
- * @brief Splits a string view into a vector of strings based on a string view delimiter.
- * @param s The string view to split.
- * @param delimiter The string view to split the string by.
- * @param skipEmpty If true, empty parts resulting from consecutive delimiters are skipped.
- * @return A vector of strings representing the split parts.
- */
-[[nodiscard]] std::vector<std::string> split(std::string_view s, std::string_view delimiter, bool skipEmpty = false);
 
 // Numeric Parsing/Validation
 

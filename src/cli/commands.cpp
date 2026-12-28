@@ -803,13 +803,6 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
     }
 }
 
-// Only an access denial warrants the note. A process may already be gone.
-bool deniedRead(const std::filesystem::path& path) {
-    if (path.native().contains('\0') || ::faccessat(AT_FDCWD, path.c_str(), R_OK, AT_EACCESS) == 0) return false;
-    const int error = errno;
-    return error == EACCES || error == EPERM || error == EROFS || error == ETXTBSY;
-}
-
 // An empty listing does not prove that there is no such process.
 void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
     noteUnknownUser(filter);
@@ -837,8 +830,8 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         char firstLetter = 0;
         const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
-        if (linkLocked || (filter.networkConnectionFilter && deniedRead(folder / "fd") &&
-                           Internal::passesStaticFilters(filter, process))) {
+        const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
+        if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
             std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
                          "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
             return;

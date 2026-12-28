@@ -168,18 +168,23 @@ TEST_F(FileResultTest, EmbeddedNulPathIsRejected) {
     EXPECT_EQ(verifyRes.value(), originalContent);
 }
 
-TEST_F(FileResultTest, ReadThroughRegularFileReturnsFileNotFound) {
+TEST_F(FileResultTest, ReadThroughRegularFileReturnsNotADirectory) {
     const fs::path regularFile = testDir / "regular.txt";
     ASSERT_TRUE(utils::writeTextFile(regularFile, "data").has_value());
 
     const fs::path invalidChild = regularFile / "child";
     auto textRes = utils::readTextFile(invalidChild);
     ASSERT_FALSE(textRes.has_value());
-    EXPECT_EQ(textRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+    EXPECT_EQ(textRes.error(), utils::UtilsError::notADirectory);
 
     auto binRes = utils::readBinaryFile(invalidChild);
     ASSERT_FALSE(binRes.has_value());
-    EXPECT_EQ(binRes.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+    EXPECT_EQ(binRes.error(), std::errc::not_a_directory);
+    utils::ScopedFd fd(::open(regularFile.c_str(), O_RDONLY | O_CLOEXEC));
+    ASSERT_GE(fd.get(), 0);
+    auto at = utils::readTextFileAt(fd.get(), "child");
+    ASSERT_FALSE(at);
+    EXPECT_EQ(at.error(), std::errc::not_a_directory);
 }
 
 TEST_F(FileResultTest, ReadWriteMultiChunkPreservesExactBytes) {
