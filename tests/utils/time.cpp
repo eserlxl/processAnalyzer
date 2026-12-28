@@ -5,9 +5,11 @@
 #include <ctime>
 #include <gtest/gtest.h>
 #include <chrono>
+#include <latch>
 #include <string>
 #include <locale>
 #include <string_view>
+#include <thread>
 // #include <stdexcept> // Required for std::runtime_error if using custom Result
 
 // Define constants for clarity and maintainability using camelCase for global scope, ensuring long long arithmetic
@@ -325,6 +327,22 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
     auto formattedStrEmptyFormat = utils::formatTimestamp(specificTp, "");
     EXPECT_FALSE(formattedStrEmptyFormat.has_value());
     EXPECT_EQ(formattedStrEmptyFormat.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+}
+
+// The header promises this. The buffer of gmtime() belongs to all threads.
+TEST(TimeUtilsTest, ThreadsDoNotMixUpTheirDates) {
+    std::latch start{2};
+    const auto roundTrips = [&](const std::string& date) {
+        constexpr int rounds = 2000;
+        start.arrive_and_wait();
+        for (int i = 0; i < rounds; ++i) {
+            const auto time = utils::parseTimestamp(date, "%Y-%m-%d");
+            ASSERT_TRUE(time.has_value());
+            ASSERT_EQ(utils::formatTimestamp(*time, "%Y-%m-%d").value_or(""), date);
+        }
+    };
+    const std::jthread other(roundTrips, "2001-02-03");
+    roundTrips("2024-12-31");
 }
 
 TEST(TimeUtilsTest, ParseTimestamp) {

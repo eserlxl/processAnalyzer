@@ -16,7 +16,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <latch>
 #include <limits>
 #include <locale>
 #include <memory>
@@ -137,6 +139,44 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_EQ(info.threadCount, kThreads);
     EXPECT_EQ(info.cmdline, "myproc --flag");
     EXPECT_EQ(info.executablePath, "/usr/bin/myproc");
+}
+
+// The guide promises this. A shared buffer mixes up the records; only a build with -fsanitize=thread sees other shared data.
+TEST_F(ProcessDetailsTest, SeveralThreadsCanShareOneAnalyzer) {
+    std::latch start{2};
+    const auto readAgain = [&](int pid) {
+        constexpr int rounds = 200;
+        const auto text = std::to_string(pid);
+        ProcessFilter filter;
+        filter.networkConnectionFilter.emplace().localPort = static_cast<uint16_t>(pid);
+        mockUserName = text; // each thread has its own
+        start.arrive_and_wait();
+        for (int i = 0; i < rounds; ++i) {
+            const auto records = analyzer.queryProcesses(filter);
+            ASSERT_TRUE(records.has_value());
+            ASSERT_EQ(records->size(), 1U);
+            const auto& record = records->front();
+            ASSERT_EQ(record.pid, pid);
+            ASSERT_EQ(record.name, text);
+            ASSERT_EQ(record.username, text);
+            ASSERT_EQ(record.cmdline, text);
+            ASSERT_EQ(record.executablePath, "/" + text);
+        }
+    };
+    constexpr auto pids = std::to_array({10, 20});
+    for (const int pid : pids) {
+        const auto text = std::to_string(pid);
+        mockProc->buildProcess(pid).withName(text).withCmdline({text}).withExe("/" + text)
+            .withStatusField("Uid", std::to_string(mockUid) + "\t1\t2\t3")
+            .withFd(3, "socket:[" + text + "]").create();
+        mockProc->createSocketTable(pid, "tcp", std::format(
+            "header\n0: 0100007F:{:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 {}\n", pid, pid));
+        mockProc->createSocketTable(pid, "udp", "");
+        mockProc->createSymlinkAt(text + "/ns/net", "net:[" + text + "]");
+    }
+    const std::jthread other(readAgain, pids.back());
+    readAgain(pids.front());
+    mockUserName.clear();
 }
 
 TEST_F(ProcessDetailsTest, GetProcessDetailsAbsentPidReturnsError) {
