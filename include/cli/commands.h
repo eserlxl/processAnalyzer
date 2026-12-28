@@ -20,6 +20,7 @@ struct SystemReport {
     utils::Result<std::vector<NetworkInterfaceStats>> network;
     utils::Result<std::vector<DiskIoDeviceStats>> diskIo;
     utils::Result<SystemActivityStats> activity;
+    utils::Result<SystemCpuStats> cpuStats; // Only the JSON report shows it.
     utils::Result<SystemCpuUsage> cpuUsage;
     utils::Result<PerCpuUsage> perCpuUsage;
     utils::Result<std::vector<NetworkInterfaceRates>> networkRates;

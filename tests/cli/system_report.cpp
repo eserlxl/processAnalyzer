@@ -6,7 +6,9 @@
 
 #include <chrono>
 #include <expected>
+#include <format>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace {
@@ -30,7 +32,7 @@ SystemReport unreadableReport() {
     const auto denied = std::unexpected(std::make_error_code(std::errc::permission_denied));
     return {
         .info = denied, .loadAverage = denied, .memory = denied, .disks = denied,
-        .network = denied, .diskIo = denied, .activity = denied, .cpuUsage = denied,
+        .network = denied, .diskIo = denied, .activity = denied, .cpuStats = denied, .cpuUsage = denied,
         .perCpuUsage = denied, .networkRates = denied, .diskIoRates = denied, .activityRates = denied,
     };
 }
@@ -71,6 +73,10 @@ TEST(SystemReportTest, ShowsEveryValue) {
         },
         .activity = SystemActivityStats{
             .interruptsTotal = 901, .interruptsByNumber = {902}, .contextSwitches = 903, .processesForked = 904,
+        },
+        .cpuStats = SystemCpuStats{
+            .user = 1001, .nice = 1002, .system = 1003, .idle = 1004, .iowait = 1005,
+            .irq = 1006, .softirq = 1007, .steal = 1008, .guest = 1009, .guestNice = 1010,
         },
         .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5, .ioWaitPercentage = 12.5, .stealPercentage = 2.5},
         .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
@@ -164,6 +170,8 @@ Forks/s:            907.2
         R"(  "load_average": {"one": 0.25, "five": 1.5, "fifteen": 17.75},)" "\n"
         R"(  "cpu_usage_percent": 37.5, "cpu_iowait_percent": 12.5, "cpu_steal_percent": 2.5,)" "\n"
         R"(  "per_cpu": [{"cpu_id": 0, "usage_percent": 62.5}, {"cpu_id": 5, "usage_percent": 12.5}],)" "\n"
+        R"(  "cpu_ticks": {"user": 1001, "nice": 1002, "system": 1003, "idle": 1004, "iowait": 1005, )"
+        R"("irq": 1006, "softirq": 1007, "steal": 1008, "guest": 1009, "guest_nice": 1010},)" "\n"
         R"(  "memory_kb": {"total": 16777216, "free": 2097152, "available": 8388608, "buffers": 524288, "cached": 4194304, )"
         R"("swap_total": 3145728, "swap_free": 1048576},)" "\n"
         R"(  "disk_usage": [{"device": "/dev/sda1", "mount_point": "/", "filesystem_type": "ext4", )"
@@ -199,11 +207,13 @@ TEST(SystemReportTest, NamesUnreadableParts) {
         const auto printed = print(report, asJson);
         EXPECT_EQ(printed.exitCode, 1);
         EXPECT_EQ(printed.out, "");
-        EXPECT_EQ(printed.err,
+        const std::string_view countersError = asJson ? "Error reading CPU time counters: Permission denied\n" : "";
+        EXPECT_EQ(printed.err, std::format(
             "Error reading system information: Permission denied\n"
             "Error reading load average: Permission denied\n"
             "Error reading CPU usage: Permission denied\n"
             "Error reading per-CPU usage: Permission denied\n"
+            "{}"
             "Error reading memory: Permission denied\n"
             "Error reading disk usage: Permission denied\n"
             "Error reading network interfaces: Permission denied\n"
@@ -211,7 +221,7 @@ TEST(SystemReportTest, NamesUnreadableParts) {
             "Error reading disk I/O stats: Permission denied\n"
             "Error reading disk I/O rates: Permission denied\n"
             "Error reading system activity: Permission denied\n"
-            "Error reading system activity rates: Permission denied\n");
+            "Error reading system activity rates: Permission denied\n", countersError));
     }
 }
 

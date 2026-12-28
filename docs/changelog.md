@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `system --output json` lists the errors and dropped packets of each network interface (`rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`).
 - `system --output json` lists the merged requests, times, and requests in progress of each disk (`reads_merged`, `writes_merged`, `read_time_ms`, `write_time_ms`, `ios_in_progress`, `io_time_ms`, `weighted_io_time_ms`).
+- `system --output json` gives the CPU times since boot in clock ticks (`cpu_ticks`).
 - `system` shows how much of the CPU time was spent waiting for disks and how much the host of a virtual machine used for others. `SystemCpuUsage` has `ioWaitPercentage` and `stealPercentage`.
 - `top --io` says when it cannot read the counters of some processes.
 

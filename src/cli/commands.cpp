@@ -233,6 +233,7 @@ SystemReport readSystemReport(const ProcessAnalyzer& analyzer) {
         .network = analyzer.getNetworkInterfaceStats(),
         .diskIo = analyzer.getSystemDiskIoStats(),
         .activity = analyzer.getSystemActivityStats(),
+        .cpuStats = analyzer.getSystemCpuStats(),
         .cpuUsage = cpuUsage.get(),
         .perCpuUsage = perCpuUsage.get(),
         .networkRates = networkRates.get(),
@@ -276,6 +277,14 @@ int printSystemJson(const SystemReport& report) {
             s << "{\"cpu_id\": " << c.cpuId << ", \"usage_percent\": " << c.cpuPercentage << "}";
         }
         s << "]";
+        members.push_back(s.str());
+    }
+    if (const auto& r = report.cpuStats; check(r, "CPU time counters")) {
+        std::ostringstream s;
+        s << R"("cpu_ticks": {"user": )" << r->user << ", \"nice\": " << r->nice
+          << ", \"system\": " << r->system << ", \"idle\": " << r->idle << ", \"iowait\": " << r->iowait
+          << ", \"irq\": " << r->irq << ", \"softirq\": " << r->softirq << ", \"steal\": " << r->steal
+          << ", \"guest\": " << r->guest << ", \"guest_nice\": " << r->guestNice << "}";
         members.push_back(s.str());
     }
     if (const auto& r = report.memory; check(r, "memory")) {
