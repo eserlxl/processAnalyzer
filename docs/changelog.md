@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `--ppid`, `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm`, `--min-threads`, and `--max-threads` reject negative values.
-- `user` and `--user` accept a user ID as well, like `ps` and `pgrep`, and a note on standard error says when there is no account with the given name.
+- `user` and `--user` search by the user ID of the account, like `ps` and `pgrep`, and accept such an ID as well. A note on standard error says when there is no account with the given name.
 - `toInt()`, `toLong()`, `toFloat()`, and `toDouble()` return `invalidArgument` instead of `outOfRange` when other text follows a number that is too large.
 - `executeCommand()` returns the output with exit code -1 when another part of the program has already collected the exit status. It returned an error before.
 - `top` reports an error and exits with status 1 when it runs out of file descriptors or memory after the sample. It left out processes before.

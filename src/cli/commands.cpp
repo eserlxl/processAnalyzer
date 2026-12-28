@@ -127,15 +127,15 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.maxThreads = args.maxThreads;
     filter.uidFilter = args.uidFilter;
     if (args.user) {
-        // As for ps and pgrep, a number is a user ID unless an account has that name.
-        const bool isAccount = ::getpwnam(args.user->c_str()) != nullptr;
-        const auto uid = utils::parseInteger<uint32_t>(*args.user);
-        if (!isAccount && uid && !filter.uidFilter) {
-            filter.uidFilter = uid;
+        // An account can have a number as its name, so a number is a user ID only without such an account.
+        const passwd* account = ::getpwnam(args.user->c_str());
+        const auto uid = account != nullptr ? account->pw_uid : utils::parseInteger<uint32_t>(*args.user);
+        if (!uid) std::cerr << "Note: no account named '" << *args.user << "' was found.\n";
+        if (uid && filter.uidFilter.value_or(*uid) == *uid) {
+            filter.uidFilter = *uid;
         } else {
-            filter.userFilter = *args.user;
+            filter.userFilter = *args.user; // finds nothing: the account is unknown, or --uid names another one
         }
-        if (!isAccount && !uid) std::cerr << "Note: no account named '" << *args.user << "' was found.\n";
     }
     if (args.cmdlineFilter) filter.cmdlineContains = *args.cmdlineFilter;
     filter.minVirtualMemoryKB = args.minVmKb;

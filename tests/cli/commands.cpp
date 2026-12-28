@@ -19,6 +19,8 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <optional>
+#include <pwd.h>
 #include <sched.h>
 #include <sstream>
 #include <string>
@@ -31,6 +33,17 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
+
+// The accounts of all tests. For the other direction see getpwuid_r() in tests/analyzer/process_details.cpp.
+extern "C" struct passwd* getpwnam(const char* name) {
+    static struct passwd account{};
+    // Two accounts share a user ID, and one has a number as its name.
+    constexpr auto accounts = std::to_array<std::pair<std::string_view, uid_t>>({{"alice", 100}, {"backup", 100}, {"300", 100}});
+    const auto* const found = std::ranges::find(accounts, name, &std::pair<std::string_view, uid_t>::first);
+    if (found == accounts.end()) return nullptr;
+    account.pw_uid = found->second;
+    return &account;
+}
 
 namespace {
 
@@ -413,7 +426,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         EXPECT_EQ(runCommand(args, analyzer), 0);
         return err.str();
     };
-    args.user = "root";
+    args.user = "alice";
     EXPECT_EQ(note(), "");
     args.user = "no such account";
     for (const auto* command : {"summary", "list"}) {
@@ -634,22 +647,26 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
 }
 
 TEST_F(CliCommandsTest, UserListsProcesses) {
-    mockProc.buildProcess(1).withName("init").withStatusField("Uid", "0 0 0 0").create();
+    constexpr uint32_t otherUid = 300;
+    mockProc.buildProcess(1).withName("init").withStatusField("Uid", "300 300 300 300").create();
     mockProc.createStatus(parentPid, {{"Uid", "100 100 100 100"}});
     mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}});
     args.command = "user";
     args.singleField = "pid";
-    // The test program knows no name for this owner. The second spelling matches only as a user ID.
-    for (const auto* user : {"100", "0100"}) {
+    const auto pids = [&](const char* user, std::optional<uint32_t> uid) {
         args.user = user;
+        args.uidFilter = uid;
         out.str("");
         expectSuccess();
-        EXPECT_EQ(out.str(), "100\n200\n") << user;
+        return out.str();
+    };
+    for (const auto* user : {"alice", "backup", "300", "100", "0100"}) {
+        EXPECT_EQ(pids(user, std::nullopt), "100\n200\n") << user;
+        EXPECT_EQ(pids(user, 100), "100\n200\n") << user;
     }
-    args.uidFilter = 0;
-    out.str("");
-    expectSuccess();
-    EXPECT_EQ(out.str(), "");
+    for (const auto* user : {"alice", "100"}) {
+        EXPECT_EQ(pids(user, otherUid), "") << user;
+    }
 }
 
 TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
