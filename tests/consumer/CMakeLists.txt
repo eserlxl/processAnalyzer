@@ -32,3 +32,9 @@ get_target_property(features processAnalyzerLib INTERFACE_COMPILE_FEATURES)
 if(NOT "cxx_std_23" IN_LIST features)
     message(FATAL_ERROR "processAnalyzerLib does not ask its users for C++23.")
 endif()
+
+# A parent project decides itself which warnings stop its build.
+get_target_property(strict processAnalyzerLib COMPILE_WARNING_AS_ERROR)
+if(strict)
+    message(FATAL_ERROR "The parent project got our warnings as errors.")
+endif()
