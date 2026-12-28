@@ -109,9 +109,9 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal, and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls. `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls. `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
-- **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type. As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. An unresponsive network mount can still block `statvfs()`, as with `df`.
+- **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type. As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample). JSON adds the packets per second.
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`).
@@ -141,6 +141,10 @@ single JSON snapshot. Choose either `--watch` or `--output json`.
 ```bash
 ./processAnalyzer system --watch 1
 ```
+
+The report has about 60 lines on a small machine, and more with every CPU, disk
+and network interface. On a smaller terminal, its first sections scroll out of
+view. `watch ./processAnalyzer system` shows its beginning instead.
 
 ---
 
@@ -272,9 +276,10 @@ backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
 `--cmdline` and `--cmdline-regex` leave out the running `processAnalyzer`, whose
 own command line contains the pattern, but not a `sudo` or shell that started it.
 To look for two strings in any order, use
-`--cmdline-regex '^(?=.*java)(?=.*worker)'`. Without the `^`, this can take
-seconds for long command lines. A `.` matches no line break. If the command line
-can contain a script of several lines, write `[\s\S]` instead.
+`--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
+`'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
+lines. A `.` matches no line break. If the command line can contain a script of
+several lines, write `[\s\S]` instead.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |

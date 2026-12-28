@@ -6,7 +6,7 @@ CTest also runs `processAnalyzer` to check that `--help` prints usage and exits 
 
 ## Running the Test Suite
 
-These commands use the default build. For Clang or Make, use the [test commands for your build directory](build.md#running-tests).
+These commands use the default build. For Clang or Make, use the [test commands for your build directory](build.md#running-tests). The tests need a writable `/tmp`, and `TMPDIR` must not contain blanks.
 
 1.  **Run all tests with CTest**:
     From the repository root, run the full suite with four tests at a time.
