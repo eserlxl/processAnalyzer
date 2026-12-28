@@ -339,8 +339,8 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // CPUs 1 to 9 are offline.
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
     mockProc->createStat(samplePid, stat);
-    ++stat.utime;
-    ++stat.stime;
+    stat.utime += 1;
+    stat.stime += 2;
     mockProc->createProcFile(samplePid, "stat.next", stat.toString());
     constexpr unsigned long bytes = 10000;
     constexpr unsigned long long firstBytes = 0xFFFF'F000; // The second count needs more than 32 bits.
@@ -377,8 +377,8 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     EXPECT_EQ(usage.startTimeTicks, stat.starttime);
     const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
     const double percentPerTick = 100.0 / (static_cast<double>(ticks) * cpuCount);
-    EXPECT_GE(usage.cpuPercentage, 2 * percentPerTick / maxCpuTime.count());
-    EXPECT_LE(usage.cpuPercentage, 2 * percentPerTick / std::chrono::duration<double>(firstDelay).count());
+    EXPECT_GE(usage.cpuPercentage, 3 * percentPerTick / maxCpuTime.count());
+    EXPECT_LE(usage.cpuPercentage, 3 * percentPerTick / std::chrono::duration<double>(firstDelay).count());
     ASSERT_TRUE(usage.ioAvailable);
     EXPECT_GE(usage.readBytesPerSec, static_cast<long long>(bytes / maxIoTime.count()));
     EXPECT_LE(usage.readBytesPerSec, bytes / (2 * maxCpuTime.count()));

@@ -1162,7 +1162,7 @@ TEST_F(CliCommandsTest, SignalReachesTheProcess) {
     analyzer.setProcPath("/proc");
     args.command = "signal";
     args.pid = child.pid();
-    args.signalNumber = SIGKILL; // The only one that a parent process cannot block.
+    args.signalNumber = SIGKILL; // A parent process cannot block this one.
     expectSuccess();
     ASSERT_EQ(out.str(), std::format("Sent signal {} to process {}.\n", SIGKILL, child.pid()));
 
@@ -1173,6 +1173,10 @@ TEST_F(CliCommandsTest, SignalReachesTheProcess) {
 
 TEST_F(CliCommandsTest, ReniceSetsTheNiceValue) {
     constexpr int niceValue = 19; // An ordinary user can only raise it.
+    const ChildProcess other;
+    if (::setpriority(PRIO_PROCESS, static_cast<id_t>(other.pid()), niceValue) != 0) {
+        GTEST_SKIP() << "setpriority() is not permitted here.";
+    }
     const ChildProcess child;
     analyzer.setProcPath("/proc");
     args.command = "renice";
