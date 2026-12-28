@@ -17,7 +17,7 @@ To build and run `processAnalyzer`, ensure your system meets the following requi
 You can install the necessary tools on Debian-based systems (like Ubuntu 24.04+) with the following command:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y build-essential g++-14 cmake ninja-build git
+sudo apt-get update && sudo apt-get install -y build-essential g++-14 cmake ninja-build git libgtest-dev
 ```
 
 ## Building from Source
@@ -54,7 +54,7 @@ Follow these steps to clone the repository and compile the project:
 
     For Make, select the generator in a separate directory. The executable is `build/make/processAnalyzer`.
     ```bash
-    cmake -S . -B build/make -G "Unix Makefiles" && cmake --build build/make
+    cmake -S . -B build/make -G "Unix Makefiles" && cmake --build build/make -j 4
     ```
 
     All these builds use `Release` mode. For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`).
@@ -67,7 +67,7 @@ To verify the build, run the unit tests. Tests are built automatically unless `-
     ```bash
     ctest --preset default --output-on-failure
     ```
-    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang --output-on-failure` or `ctest --test-dir build/make --output-on-failure`.
+    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
 
 2.  **Run tests directly**, with GoogleTest flags to select them. For Clang or Make, replace `build/` with `build/clang/` or `build/make/`.
 
