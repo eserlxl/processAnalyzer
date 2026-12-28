@@ -279,7 +279,8 @@ To look for two strings in any order, use
 `--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
 `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
 lines. A `.` matches no line break. If the command line can contain a script of
-several lines, write `[\s\S]` instead.
+several lines, write `[\s\S]` instead. A letter outside ASCII counts as several
+characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
