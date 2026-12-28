@@ -37,17 +37,28 @@ add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(UnknownCommandFails unknown-command 1 "^$" "Error: Unknown command 'unknown-command'.\n")
 add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: Analyzer: Process not found\n")
 
+set(THIS_COMPILER
+    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
+    "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}")
+
 # Another project exports both libraries but uses only the core.
 add_test(NAME Program.EmbedsInAnotherProject
     COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test
         "${CMAKE_CURRENT_SOURCE_DIR}/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
         --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
-        --build-target consumer --build-noclean --build-options
-        "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
-        "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        --build-target consumer --build-noclean --build-options ${THIS_COMPILER}
         --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
 # It compiles the core library again with four jobs, which takes minutes on a small machine.
 set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")
+
+if(NOT CMAKE_CONFIGURATION_TYPES)
+    add_test(NAME Program.IsOptimizedByDefault
+        COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${CMAKE_CURRENT_BINARY_DIR}/default"
+            -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" ${THIS_COMPILER}
+            -DCMAKE_BUILD_TYPE= -DBUILD_TESTING=OFF -DCMAKE_CXX_CLANG_TIDY= -L)
+    set_tests_properties(Program.IsOptimizedByDefault PROPERTIES
+        PASS_REGULAR_EXPRESSION "CMAKE_BUILD_TYPE:STRING=Release" TIMEOUT 120)
+endif()
 
 add_test(NAME Program.InstallsOnlyExecutable
     COMMAND "${CMAKE_COMMAND}" "-Dbuild=${CMAKE_BINARY_DIR}" "-Dbindir=${CMAKE_INSTALL_BINDIR}"

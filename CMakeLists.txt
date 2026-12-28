@@ -16,6 +16,11 @@ endif()
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+    # Without a build type, the compiler optimizes nothing.
+    if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+        set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+    endif()
+
     if(NOT DEFINED CMAKE_CXX_CLANG_TIDY)
         find_program(CLANG_TIDY_EXE clang-tidy)
         if(CLANG_TIDY_EXE)

@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A query for one PID no longer reads the beginning of the list of all processes.
 - Projects that embed the libraries can install an export of them. They can have a header `utils/types.h` of their own if they include `analyzer/core.h` before our other headers.
 - `printProcessSummary()` no longer aligns to the left what the program prints after it.
+- A build without a preset is optimized: `CMAKE_BUILD_TYPE` is `Release` unless you choose another one, such as `None` for nothing but your own compiler flags. The command for Clang in the build guide made a slow program.
 - A new compiler warning no longer makes the program impossible to build: configure with `cmake --preset default --compile-no-warning-as-error` (CMake 3.24 or newer).
 
 ## [1.0.0-alpha.1] - 2026-12-27

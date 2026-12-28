@@ -54,10 +54,10 @@ Follow these steps to clone the repository and compile the project:
 
     For Make, select the generator in a separate directory. The executable is `build/make/processAnalyzer`.
     ```bash
-    cmake -S . -B build/make -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build/make
+    cmake -S . -B build/make -G "Unix Makefiles" && cmake --build build/make
     ```
 
-    For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`).
+    All these builds use `Release` mode. For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`).
 
 ## Running Tests
 
