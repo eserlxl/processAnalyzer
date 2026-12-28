@@ -33,7 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A query for one PID no longer reads the beginning of the list of all processes.
 - Projects that embed the libraries can install an export of them and can have a header `utils/types.h` of their own.
 - `printProcessSummary()` no longer aligns to the left what the program prints after it.
-- `executeCommand()` keeps output and errors apart in a program that has closed its own standard streams.
 - A new compiler warning no longer makes the program impossible to build: configure with `cmake --preset default --compile-no-warning-as-error` (CMake 3.24 or newer).
 
 ## [1.0.0-alpha.1] - 2026-12-27
