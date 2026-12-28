@@ -1,6 +1,6 @@
 # Utils Library Documentation
 
-The `utils` namespace provides file, path, string, system and time functions. The headers are in [`include/utils/`](../include/utils/).
+The `utils` namespace provides file, path, string and time functions. The headers are in [`include/utils/`](../include/utils/).
 
 ## Usage
 
@@ -101,7 +101,7 @@ These errors are used within the `analyzer` component.
 - `UtilsError::analyzerSystemError`: Analyzer: A system-level error occurred.
 
 
-## File System and Directory Operations
+## File operations
 
 All path functions that return `Result` reject a NUL byte in any path argument with `UtilsError::invalidArgument`.
 
@@ -121,97 +121,6 @@ Missing paths (`ENOENT`, `ENOTDIR`) return `UtilsError::fileNotFound`, permissio
 - `~ScopedFd()` closes the descriptor if still open.
 - `int ScopedFd::get() const noexcept` returns the descriptor or `-1` after closing it.
 - `int ScopedFd::close() noexcept` releases the descriptor and returns the result of closing it, or zero if already closed.
-
-### Filesystem Manipulation
-
-Include `utils/filesystem_operations.h` for these functions and directory traversal.
-
-`copyFile`, `moveFile` and `createSymlink` return `UtilsError::invalidArgument` without creating directories if the destination is empty, ends in a slash, or has `.` or `..` as its last component.
-
-- `Result<void> createDirectories(const std::filesystem::path& path)`: Creates all directories in the specified path.
-- `Result<void> createSymlink(const std::filesystem::path& targetPath, const std::filesystem::path& linkPath)` creates a symbolic link.
-- `Result<std::filesystem::path> readSymlink(const std::filesystem::path& linkPath)` reads a symbolic link's target.
-- `Result<void> remove(const std::filesystem::path& path, bool recursive = false)` removes a file, symbolic link, or directory. With `recursive` set to `true`, it also removes the contents of a directory.
-  - A final `.` or `..` returns `UtilsError::invalidArgument` without deleting anything, even with trailing slashes.
-  - A trailing slash requires a directory or a symbolic link. Other entries return `UtilsError::notADirectory`. Removing `link/` removes only the link, even if it dangles or points to a directory.
-- `Result<std::filesystem::path> createTemporaryFile(std::string_view prefix = "", std::string_view suffix = "")`: Creates a unique temporary file with mode `0600` (and `O_CLOEXEC`) inside the system temporary directory. Rejects a `prefix` or `suffix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
-- `Result<std::filesystem::path> createTemporaryDirectory(std::string_view prefix = "")`: Creates a unique temporary directory with mode `0700` inside the system temporary directory. Rejects a `prefix` containing `'/'` or an embedded NUL byte with `UtilsError::invalidArgument`, and returns an error if the temporary directory is unavailable.
-- `Result<std::vector<std::filesystem::path>> listDirectory(const std::filesystem::path& path)`: Lists all entries (files and directories) within a directory. A missing path returns `UtilsError::fileNotFound`, and anything that is not a directory returns `UtilsError::notADirectory`.
-- `Result<void> copyFile(const std::filesystem::path& source, const std::filesystem::path& destination)` copies a file from `source` to `destination`. Like `cp`, it writes into an existing destination, so a failed copy can leave it incomplete.
-- `Result<void> moveFile(const std::filesystem::path& source, const std::filesystem::path& destination)` moves or renames a file or symbolic link. It checks `source` without following links before creating destination directories, so a missing source returns `UtilsError::fileNotFound` and creates nothing. It returns `UtilsError::invalidArgument` if `destination` is `source` itself, another name of the same file, or the file that the symbolic link `source` leads to. A destination symbolic link can be replaced with its target.
-  - If `report` is a regular file, passing `report/` or `report/child` as `source` returns `UtilsError::notADirectory`.
-  - Across filesystems, `moveFile` copies a regular file or symbolic link to a hidden name in the destination directory and refuses to move directories. It preserves regular file permissions and modification time but drops the set-user-ID and set-group-ID bits.
-  - If `source` is a regular file and has a different device, inode, size, or modification time after the copy, `moveFile` returns `std::errc::device_or_resource_busy` and leaves both paths untouched.
-  - The staged copy replaces `destination` before `moveFile` removes `source`. If that removal fails, `moveFile` returns the error and both copies remain.
-
-### Path Information and Status
-
-Include `utils/filesystem_attributes.h` for status and permissions.
-
-- `Result<uintmax_t> getFileSize(const std::filesystem::path& filePath)`: Gets the size of a file in bytes.
-- `Result<bool> exists(const std::filesystem::path& path)`: Checks if a file or directory exists. Returns an error if status cannot be determined.
-- `Result<bool> isSymlink(const std::filesystem::path& path)` checks whether the path itself is a symbolic link.
-- `Result<bool> isFile(const std::filesystem::path& path)`: Checks if a path points to a regular file. Returns `false` if the path does not exist, or an error for other failures.
-- `Result<bool> isDirectory(const std::filesystem::path& path)`: Checks if a path points to a directory. Returns `false` if the path does not exist, or an error for other failures.
-- `Result<bool> isReadable(const std::filesystem::path& path)`: Checks if the calling user may read the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
-- `Result<bool> isWritable(const std::filesystem::path& path)`: Checks if the calling user may write to the file or folder. Returns an error when the path cannot be checked, for example because it does not exist.
-- `Result<bool> isExecutable(const std::filesystem::path& path)`: Checks if the calling user may run the file or enter the folder. Returns an error when the path cannot be checked, for example because it does not exist.
-
-Below a folder that the calling user may not enter, these three return `false`, also for a missing file.
-
-### Permissions
-
-- `Result<std::filesystem::perms> getPermissions(const std::filesystem::path& path)`: Gets the permissions of a file or directory.
-- `Result<void> setPermissions(const std::filesystem::path& path, std::filesystem::perms prms)`: Sets the permissions of a file or directory.
-- `Result<void> addPermissions(const std::filesystem::path& path, std::filesystem::perms prms)`: Adds specified permissions to a file or directory.
-- `Result<void> removePermissions(const std::filesystem::path& path, std::filesystem::perms prms)`: Removes specified permissions from a file or directory.
-- `Result<void> chown(const std::filesystem::path& path, const std::string& owner, const std::string& group)`: Changes the owner and group of a file or directory.
-  - **Linux**: Resolves the names `owner` and `group` and changes both; an empty name leaves that part as it is. Returns `UtilsError::invalidArgument` for an unknown name or an embedded NUL byte, or the error of the operating system.
-  - **Other Platforms**: On non-Linux systems, this function is **unsupported** and will return `UtilsError::unsupportedOperation`.
-
-### Directory Traversal
-
-- `enum class TraversalControl : std::uint8_t { Continue, skipDir, stop }` controls traversal from within the callback.
-  - `Continue`: Continue traversal normally.
-  - `skipDir`: If the current entry is a directory, do not traverse into it. Continue with its siblings.
-  - `stop`: Stop the entire traversal immediately.
-- `using TraversalCallback = std::function<TraversalControl(const std::filesystem::directory_entry& entry)>`: The callback function signature. It receives a `directory_entry` and returns a `TraversalControl` value.
-- `struct TraversalOptions`: A struct to configure traversal behavior:
-  - `bool recursive = true`: Traverse subdirectories.
-  - `bool followSymlinks = false`: Follow symbolic links to directories.
-  - `bool includeDirectories = true`: Invoke the callback for directory entries.
-  - `bool includeFiles = true`: Invoke the callback for file entries.
-  - `int maxDepth = -1`: Maximum recursion depth (`-1` for unlimited).
-- `Result<void> traverseDirectory(const std::filesystem::path& dirPath, TraversalCallback callback, const TraversalOptions& options = {})`: Traverses a directory, invoking the callback for each entry that matches the options.
-  - **Links:** without `followSymlinks` every link is passed to the callback as a file and never entered. With it, links to directories are entered, links that lead nowhere are passed as files, and a directory that is already on the current path is passed to the callback but not entered again.
-  - **Errors:** a missing root returns `UtilsError::fileNotFound`, a root that is not a directory `UtilsError::notADirectory`, and an empty callback or a `maxDepth` below `-1` `UtilsError::invalidArgument`. When the callback returns `TraversalControl::stop`, the result is `UtilsError::traversalStopped`. A directory that cannot be opened ends the walk with the operating system's error. Removing a subdirectory during the walk causes no error. The callback may still receive its entry.
-
-**Example: Find all `.cpp` files in a directory**
-```cpp
-#include "utils/filesystem_operations.h"
-#include <iostream>
-
-int main() {
-    utils::TraversalOptions options;
-    options.includeDirectories = false;
-
-    auto callback = [](const std::filesystem::directory_entry& entry) {
-        if (entry.path().extension() == ".cpp") {
-            std::cout << "Found C++ file: " << entry.path() << std::endl;
-        }
-        return utils::TraversalControl::Continue;
-    };
-
-    auto result = utils::traverseDirectory("src", callback, options);
-
-    if (!result) {
-        std::cerr << "Error during traversal: " << result.error().message() << std::endl;
-        return 1;
-    }
-
-    return 0;
-}
-```
 
 ## Path Manipulation
 
@@ -262,18 +171,6 @@ Numeric conversions and checks reject multiple leading signs. Integer bases must
 - `Result<float> toFloat(std::string_view s)`: Converts a string to a `float`.
 - `Result<bool> parseBool(std::string_view s)`: Parses a string into a boolean (`true`, `false`, `1`, `0`).
 
-## System Interaction
-
-Include `utils/system.h`.
-
-- `struct CommandOutput { std::string stdoutStr; std::string stderrStr; int exitCode; }`: Holds command standard output, standard error, and exit code.
-- `Result<CommandOutput> executeCommand(std::string_view command)`: Runs the text with `/bin/sh -c` and captures `stdout` and `stderr` separately. `exitCode` is the exit status of the command, or 128 plus the signal number when a signal ended it. If the status is no longer available (`waitpid` reports `ECHILD`), the function still returns both streams with `exitCode` set to `-1`. The function waits until every process that has inherited the two streams closes them, so redirect both for a program that the command leaves in the background, as in `server > log 2>&1 &`. Returns `UtilsError::invalidArgument` for an empty text or an embedded NUL byte, and the error of the operating system when the shell cannot be started. A program that the shell cannot find or run is not such an error: for a single command without redirections, `exitCode` is then 127 or 126, and `stderrStr` holds the message. The caller must escape text from outside, or it can run any command.
-- `Result<std::string> getEnv(std::string_view name)`: Retrieves the value of an environment variable. Returns `UtilsError::envVarNotFound` when the variable does not exist, and `UtilsError::invalidArgument` for invalid names.
-- `Result<void> setEnv(std::string_view name, std::string_view value)`: Sets an environment variable. Returns `UtilsError::invalidArgument` for invalid names/values.
-- `Result<void> unsetEnv(std::string_view name)`: Unsets an environment variable. Returns `UtilsError::invalidArgument` for invalid names.
-- `Result<std::filesystem::path> getCurrentWorkingDirectory()`: Gets the current working directory.
-- `Result<void> setCurrentWorkingDirectory(const std::filesystem::path& path)`: Sets the current working directory and validates that the path argument is non-empty.
-
 ## Time Utilities
 
 Include `utils/time.h`.
@@ -287,4 +184,4 @@ Include `utils/time.h`.
 
 ## Unit Tests
 
-See [`tests/utils/`](../tests/utils/), including [`file.cpp`](../tests/utils/file.cpp), [`filesystem_operations.cpp`](../tests/utils/filesystem_operations.cpp) and [`types.cpp`](../tests/utils/types.cpp).
+See [`tests/utils/`](../tests/utils/), including [`file.cpp`](../tests/utils/file.cpp) and [`types.cpp`](../tests/utils/types.cpp).

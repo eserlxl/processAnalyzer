@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- Removed `utils/filesystem_operations.h`, `utils/filesystem_attributes.h` and `utils/system.h`, including their types and the declarations from `utils/core.h`.
+- Use `std::filesystem` for paths, permissions and same-filesystem renames. Check access with `faccessat` and use `mkostemps` or `mkdtemp` for named temporary entries.
+- Use `std::getenv`, `setenv` and `unsetenv` for environment access. For separate shell output streams, use a process library. The standard library has no equivalent for this or for staged cross-filesystem moves.
+
 ## [1.0.0-alpha.2] - 2026-12-29
 
 ### Added

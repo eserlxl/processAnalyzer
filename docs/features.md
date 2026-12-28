@@ -38,4 +38,4 @@
 
 - The [C++23 API](api-reference.md) supports process queries, streaming with `std::generator`, process control, and system and process measurements.
 - Use `getProcessEnvironment(pid)` to read a vector of `KEY=VALUE` strings. `getProcessDetails(pid)` leaves `environmentVariables` empty.
-- The [utility library](utils.md) provides file, path, string, number, time, and system functions with `std::expected` for error handling.
+- The [utility library](utils.md) provides file, path, string, number and time functions with `std::expected` for error handling.

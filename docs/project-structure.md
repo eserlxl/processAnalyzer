@@ -8,7 +8,7 @@ processAnalyzer/
 ├── include/             # C++ header files.
 │   ├── analyzer/        # Public ProcessAnalyzer API, data models, and internal analyzer helpers.
 │   ├── cli/             # CLI argument parsing, command dispatch, output formatting, and summary headers.
-│   └── utils/           # Low-level file, filesystem, path, string, system, time, and result-type headers.
+│   └── utils/           # File, path, string, time and result-type headers.
 ├── src/                 # C++ source files (including the CLI entry point at the root of src/).
 │   ├── analyzer/        # Implementation of /proc reading, querying, process control, network, and system metrics.
 │   ├── cli/             # Implementation of CLI parsing, command handlers, summaries, and output renderers.

@@ -10,7 +10,7 @@ If reading a process fails with `std::errc::too_many_files_open`, `std::errc::to
 -   [`include/analyzer/process_model.h`](../include/analyzer/process_model.h): Defines data structures related to individual processes (`ProcessInfo`, `ThreadInfo`, `ProcessFilter`, etc.).
 -   [`include/analyzer/system_model.h`](../include/analyzer/system_model.h): Defines data structures for system-wide metrics (`SystemMemoryInfo`, `SystemCpuStats`, etc.).
 -   [`include/analyzer/network_model.h`](../include/analyzer/network_model.h): Defines data structures for network information (`NetworkConnection`, etc.).
--   [`include/utils/`](../include/utils/): Contains general-purpose utility headers for tasks like string manipulation, file handling, and system interactions.
+-   [`include/utils/`](../include/utils/) contains helpers for files, paths, strings, numbers and time.
 
 The headers in [`include/cli/`](../include/cli/) belong to the command-line program and can change without notice.
 
@@ -173,4 +173,4 @@ The `_model.h` headers define the process, system and network records.
 
 ## `utils` Namespace
 
-See the [utility reference](utils.md) for the headers and functions for files, paths, strings, numeric conversions, system calls and time.
+See the [utility reference](utils.md) for files, paths, strings, numeric conversions and time.
