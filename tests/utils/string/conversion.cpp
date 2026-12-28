@@ -15,6 +15,11 @@ bool hasError(const utils::Result<T>& res, utils::UtilsError expectedError) {
     return !res.has_value() && res.error() == utils::make_error_code(expectedError);
 }
 
+// Programs can get the math functions through utils/string.h, so this file does not include <cmath>.
+TEST(StringHeaderTest, BringsTheMathFunctions) {
+    EXPECT_EQ(std::round(0.6), 1.0);
+}
+
 TEST(NumericSignTest, RejectsMultipleLeadingSigns) {
     EXPECT_FALSE(utils::isInteger("+-1"));
     EXPECT_FALSE(utils::isFloatingPoint("+-1.0"));
