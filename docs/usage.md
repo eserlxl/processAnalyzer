@@ -512,7 +512,7 @@ The process management commands `signal`, `renice`, and `affinity` accept positi
 
 6.  **List a user's processes by accumulated CPU time**:
     ```bash
-    ./processAnalyzer list --user myuser --sort-by cpu-time --sort-order desc
+    ./processAnalyzer list --user myuser --sort-by cpu-time --sort-order desc --columns pid,name,cpu-time,cmdline
     ```
 
 ### Detailed Process Inspection
