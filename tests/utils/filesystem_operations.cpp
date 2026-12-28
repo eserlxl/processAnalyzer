@@ -1600,11 +1600,11 @@ TEST_F(TemporaryPathTest, FailsWhenTempDirectoryIsMissingOrNotADirectory) {
 
     auto missingFileRes = utils::createTemporaryFile("p_", ".tmp");
     ASSERT_FALSE(missingFileRes.has_value());
-    EXPECT_TRUE(missingFileRes.error());
+    EXPECT_EQ(missingFileRes.error(), std::errc::no_such_file_or_directory);
 
     auto missingDirRes = utils::createTemporaryDirectory("p_");
     ASSERT_FALSE(missingDirRes.has_value());
-    EXPECT_TRUE(missingDirRes.error());
+    EXPECT_EQ(missingDirRes.error(), std::errc::no_such_file_or_directory);
 
     const fs::path fileTmp = testDir / "not_a_dir";
     ASSERT_TRUE(utils::writeTextFile(fileTmp, "x").has_value());
@@ -1612,11 +1612,11 @@ TEST_F(TemporaryPathTest, FailsWhenTempDirectoryIsMissingOrNotADirectory) {
 
     auto notDirFileRes = utils::createTemporaryFile("p_", ".tmp");
     ASSERT_FALSE(notDirFileRes.has_value());
-    EXPECT_TRUE(notDirFileRes.error());
+    EXPECT_EQ(notDirFileRes.error(), std::errc::not_a_directory);
 
     auto notDirDirRes = utils::createTemporaryDirectory("p_");
     ASSERT_FALSE(notDirDirRes.has_value());
-    EXPECT_TRUE(notDirDirRes.error());
+    EXPECT_EQ(notDirDirRes.error(), std::errc::not_a_directory);
 
     EXPECT_EQ(countDirectoryEntries(tmpRoot), 0U);
 }

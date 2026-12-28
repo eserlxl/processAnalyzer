@@ -36,13 +36,6 @@ Result<std::filesystem::path> resolveTempDirectory() {
   if (ec) {
     return std::unexpected(ec);
   }
-  if (!std::filesystem::exists(tempDir, ec) ||
-      !std::filesystem::is_directory(tempDir, ec)) {
-    if (ec) {
-      return std::unexpected(ec);
-    }
-    return std::unexpected(make_error_code(UtilsError::tempDirectoryError));
-  }
   return tempDir;
 }
 
