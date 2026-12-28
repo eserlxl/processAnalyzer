@@ -958,35 +958,19 @@ TEST_F(FilesystemOperationsTest, TraverseDirectoryStop) {
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectorySkipDir) {
-    auto root = testDir / "traverse_skip";
+    const auto root = testDir / "traverse_skip";
     ASSERT_TRUE(utils::createDirectories(root / "dir1" / "subdir1"));
-    ASSERT_TRUE(utils::createDirectories(root / "dir2"));
-    std::ofstream(root / "dir1" / "file_in_dir1.txt") << "f";
+    ASSERT_TRUE(utils::createDirectories(root / "dir2" / "subdir2"));
 
     std::vector<fs::path> visited;
-    utils::TraversalOptions opts;
-    opts.recursive = true;
-    
     EXPECT_TRUE(utils::traverseDirectory(root, [&](const fs::directory_entry& entry) {
         visited.push_back(entry.path());
-        if (entry.path().filename() == "dir1") {
-            return utils::TraversalControl::skipDir;
-        }
-        return utils::TraversalControl::Continue;
-    }, opts).has_value());
-    
-    bool visitedDir1 = false;
-    bool visitedSubdir1 = false;
-    bool visitedFileInDir1 = false;
+        return utils::TraversalControl::skipDir;
+    }).has_value());
 
-    for (const auto& p : visited) {
-        if (p.filename() == "dir1") visitedDir1 = true;
-        if (p.filename() == "subdir1") visitedSubdir1 = true;
-        if (p.filename() == "file_in_dir1.txt") visitedFileInDir1 = true;
-    }
-    EXPECT_TRUE(visitedDir1);
-    EXPECT_FALSE(visitedSubdir1);
-    EXPECT_FALSE(visitedFileInDir1);
+    // The walk goes on with the next folder, whichever comes first.
+    std::ranges::sort(visited);
+    EXPECT_EQ(visited, (std::vector{root / "dir1", root / "dir2"}));
 }
 
 TEST_F(FilesystemOperationsTest, TraverseDirectoryMaxDepth) {
