@@ -452,13 +452,6 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.networkPortFilter = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
-    args.networkProtocol = "TCP6";
-    EXPECT_EQ(note(), "");
-    for (const auto* protocol : {"TCP", "UDP"}) {
-        args.networkProtocol = protocol;
-        EXPECT_TRUE(note().contains(std::string("has a ") + protocol + "6 socket")) << err.str();
-    }
-    args.networkProtocol.reset();
     if (::geteuid() == 0) return; // Root can read a locked folder.
     mockProc.buildProcess(workerPid + 1).withName("worker").create();
     for (const auto* folder : {"200/fd", "201/fd"}) {
@@ -643,6 +636,34 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     for (const auto* pattern : {"x+(?=.*!)y", "x*(?=.*!)y", "x{2,}(?=.*!)y"}) {
         SCOPED_TRACE(pattern);
         expectInTime(pattern, std::string(shortLength, 'x') + '!', "");
+    }
+}
+
+TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
+    const std::string anyAddress(32, '0');
+    const auto table = [&](const char* state, const char* inode) {
+        return std::format("header\n0: {0}:1F90 {0}:0000 {1} 00000000:00000000 00:00000000 00000000 1000 0 {2}\n", anyAddress, state, inode);
+    };
+    mockProc.buildProcess(workerPid).withName("server").withFd(3, "socket:[10001]").withFd(4, "socket:[10002]").create();
+    mockProc.createSocketTable(workerPid, "tcp6", table("0A", "10001"));
+    mockProc.createSocketTable(workerPid, "udp6", table("07", "10002"));
+    args.singleField = "pid";
+
+    for (const auto& [name, protocol, state, advice] : std::to_array<std::array<const char*, 4>>({
+             {"server", "TCP", "LISTEN", "--net-protocol TCP6"},
+             {"server", "UDP", "UNCONN", "--net-protocol UDP6"},
+             {"server", "UDP", "LISTEN", ""}, // No UDP socket has this state.
+             {"server", "TCP6", "UNCONN", ""},
+             {"parent", "TCP", "LISTEN", ""},
+         })) {
+        args.name = name;
+        args.networkProtocol = protocol;
+        args.networkState = state;
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(out.str(), "") << protocol << state;
+        EXPECT_EQ(err.str().empty(), std::string_view(advice).empty()) << protocol << state << err.str();
+        EXPECT_TRUE(err.str().contains(advice)) << protocol << state << err.str();
     }
 }
 
