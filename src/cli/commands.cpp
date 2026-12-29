@@ -822,7 +822,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
 
         const auto mode = args.topByIo ? ProcessUsageMode::diskIo : ProcessUsageMode::cpu;
-        auto usages = analyzer.getProcessUsage(pids, sample, mode);
+        auto usages = topFiltering ? analyzer.getProcessUsage(pids, sample, mode)
+            : Internal::sampleListedProcesses(analyzer.getProcPath(), pids, sample, mode);
         if (!usages) return samplingError(usages.error());
         if (args.topByIo) {
             std::ranges::stable_sort(*usages, std::ranges::greater{}, [](const ProcessUsage& u) {

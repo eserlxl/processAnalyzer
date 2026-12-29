@@ -311,6 +311,8 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     }
     const auto shownDir = mockRootPath / "1";
     const auto hiddenDir = mockRootPath / std::to_string(limit + 1);
+    const int rootWatch = ::inotify_add_watch(events.get(), mockRootPath.c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+    ASSERT_GE(rootWatch, 0);
     const int statWatch = ::inotify_add_watch(events.get(), (hiddenDir / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
     ASSERT_GE(statWatch, 0);
     std::vector<int> hiddenDetailWatches;
@@ -323,38 +325,46 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         ASSERT_GE(shownWd, 0);
         shownDetailWatches.push_back(shownWd);
     }
-    const auto drainEvents = [&] {
-        int statOpens = 0;
-        int hiddenDetailOpens = 0;
-        int shownDetailOpens = 0;
-        while (true) {
-            inotify_event event{};
-            const auto size = ::read(events.get(), &event, sizeof(event));
-            if (size < 0 && errno == EAGAIN) break;
-            EXPECT_EQ(size, static_cast<ssize_t>(sizeof(event)));
-            if ((event.mask & IN_OPEN) == 0U) continue;
-            if (event.wd == statWatch) ++statOpens;
-            else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
-            else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
-        }
-        return std::tuple{statOpens, hiddenDetailOpens, shownDetailOpens};
-    };
-
     ParsedArguments args;
     args.command = "top";
     args.topCount = limit;
-    EXPECT_EQ(std::ranges::count(commandOutput(mockRootPath, args), '\n'), limit + 2);
-    auto [statOpens, hiddenDetailOpens, shownDetailOpens] = drainEvents();
-    EXPECT_EQ(statOpens, 2);
-    EXPECT_EQ(hiddenDetailOpens, 0);
-    EXPECT_EQ(shownDetailOpens, 0);
+    const auto checkReads = [&] {
+        const auto output = commandOutput(mockRootPath, args);
+        EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
+        EXPECT_EQ(output.contains("CMDLINE"), !args.selectedColumns.empty());
+        int rootOpens = 0;
+        int statOpens = 0;
+        int hiddenDetailOpens = 0;
+        int shownDetailOpens = 0;
+        std::array<char, 4096> buffer{};
+        while (true) {
+            const auto size = ::read(events.get(), buffer.data(), buffer.size());
+            if (size < 0 && errno == EAGAIN) break;
+            ASSERT_GT(size, 0);
+            for (std::size_t offset = 0; std::cmp_less(offset, size);) {
+                inotify_event event{};
+                std::memcpy(&event, buffer.data() + offset, sizeof(event));
+                offset += sizeof(event) + event.len;
+                // The root watch also reports opens of its children by name.
+                if (event.len != 0 || (event.mask & IN_OPEN) == 0U) continue;
+                if (event.wd == rootWatch) ++rootOpens;
+                else if (event.wd == statWatch) ++statOpens;
+                else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
+                else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
+            }
+        }
+        EXPECT_EQ(rootOpens, 1);
+        EXPECT_EQ(statOpens, 2);
+        const int ioReads = args.topByIo ? 2 : 0;
+        EXPECT_EQ(hiddenDetailOpens, ioReads);
+        EXPECT_EQ(shownDetailOpens > ioReads, !args.selectedColumns.empty());
+    };
 
+    checkReads();
     args.selectedColumns = {"user", "cmdline"};
-    EXPECT_TRUE(commandOutput(mockRootPath, args).contains("CMDLINE"));
-    std::tie(statOpens, hiddenDetailOpens, shownDetailOpens) = drainEvents();
-    EXPECT_EQ(statOpens, 2);
-    EXPECT_EQ(hiddenDetailOpens, 0);
-    EXPECT_GT(shownDetailOpens, 0);
+    checkReads();
+    args.topByIo = true;
+    checkReads();
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {

@@ -51,10 +51,7 @@ utils::Result<ProcessSample> readSample(const std::filesystem::path& procPath, i
 
     std::chrono::steady_clock::time_point statTime;
     auto info = directory->readStat(&statTime);
-    if (!info) {
-        const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
-        return std::unexpected(info.error() == std::errc::no_such_file_or_directory ? notFound : info.error());
-    }
+    if (!info) return std::unexpected(info.error());
     std::chrono::steady_clock::time_point ioTime;
     if (mode != ProcessUsageMode::cpu) {
         if (const auto io = directory->readIo(*info); !io) return std::unexpected(io.error());
@@ -86,7 +83,7 @@ ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& afte
         const auto ticks = Internal::counterRate(before.userTicks, after.userTicks, elapsed)
                          + Internal::counterRate(before.kernelTicks, after.kernelTicks, elapsed);
         constexpr double percent = 100.0;
-        usage.cpuPercentage = std::max(0.0, ticks / ticksPerSecond * percent);
+        usage.cpuPercentage = ticks / ticksPerSecond * percent;
     }
     usage.ioAvailable = before.ioAvailable && after.ioAvailable;
     if (usage.ioAvailable) {
@@ -150,37 +147,47 @@ utils::Result<void> ProcessAnalyzer::setProcessNiceValue(int pid, int niceValue)
 
 utils::Result<std::vector<ProcessUsage>> ProcessAnalyzer::getProcessUsage(
     const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode) const {
-    std::vector<ProcessUsage> result;
-    if (pids.empty()) return result;
+    if (pids.empty()) return std::vector<ProcessUsage>{};
 
     const auto active = getPids();
     if (!active) return std::unexpected(active.error());
 
+    std::vector<int> listed;
+    listed.reserve(pids.size());
+    for (const int pid : pids) {
+        if (std::ranges::binary_search(*active, pid)) listed.push_back(pid);
+    }
+    return Internal::sampleListedProcesses(procPath, listed, duration, mode);
+}
+
+utils::Result<std::vector<ProcessUsage>> Internal::sampleListedProcesses(
+    const std::filesystem::path& procPath, const std::vector<int>& pids,
+    std::chrono::milliseconds duration, ProcessUsageMode mode) {
     // Without a free descriptor every process would look as if it had ended.
     std::vector<ProcessSample> before;
     before.reserve(pids.size());
     for (const int pid : pids) {
-        if (!std::ranges::binary_search(*active, pid)) continue;
         const auto sample = readSample(procPath, pid, mode);
         if (sample) before.push_back(*sample);
-        else if (Internal::isResourceExhaustion(sample.error())) return std::unexpected(sample.error());
+        else if (isResourceExhaustion(sample.error())) return std::unexpected(sample.error());
     }
-    if (before.empty()) return result;
+    if (before.empty()) return std::vector<ProcessUsage>{};
 
     double ticksPerSecond = 0.0;
     if (mode != ProcessUsageMode::diskIo) {
-        const auto ticks = getSystemClockTicksPerSecond();
+        const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond();
         if (!ticks) return std::unexpected(ticks.error());
         ticksPerSecond = static_cast<double>(*ticks);
     }
 
     std::this_thread::sleep_for(duration);
 
+    std::vector<ProcessUsage> result;
     result.reserve(before.size());
     for (const auto& sample : before) {
         const auto after = readSample(procPath, sample.pid, mode);
         if (!after) {
-            if (Internal::isResourceExhaustion(after.error())) return std::unexpected(after.error());
+            if (isResourceExhaustion(after.error())) return std::unexpected(after.error());
             continue;
         }
         if (after->startTimeTicks != sample.startTimeTicks) continue;

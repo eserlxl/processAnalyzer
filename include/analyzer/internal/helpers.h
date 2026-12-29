@@ -40,6 +40,10 @@ private:
 
 utils::Result<std::string> readProcessFile(const std::filesystem::path& procPath, pid_t pid, const char* name);
 
+utils::Result<std::vector<ProcessUsage>> sampleListedProcesses(
+    const std::filesystem::path& procPath, const std::vector<int>& pids,
+    std::chrono::milliseconds duration, ProcessUsageMode mode);
+
 struct ProcessRecordContext {
     std::optional<long long> bootTimeUnix;
     long clockTicksPerSecond;
