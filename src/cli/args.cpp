@@ -10,6 +10,7 @@
 #include <array>
 #include <bitset>
 #include <limits>
+#include <ranges>
 #include <regex>
 #include <sched.h>
 #include <csignal>
@@ -111,29 +112,52 @@ namespace {
         "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING", "UNKNOWN", "UNCONN",
     });
 
-    // Helper to convert string to ProcessSortField
+    constexpr auto sortSpecs = std::to_array<SortFieldSpec>({
+        {.name = "pid", .field = ProcessSortField::pid},
+        {.name = "ppid", .field = ProcessSortField::ppid},
+        {.name = "uid", .field = ProcessSortField::uid},
+        {.name = "user", .field = ProcessSortField::user},
+        {.name = "name", .field = ProcessSortField::name},
+        {.name = "state", .field = ProcessSortField::state},
+        {.name = "rss", .field = ProcessSortField::rss},
+        {.name = "vm", .field = ProcessSortField::vmsize},
+        {.name = "threads", .field = ProcessSortField::threads},
+        {.name = "start-time", .field = ProcessSortField::startTime},
+        {.name = "cmdline", .field = ProcessSortField::cmdline},
+        {.name = "exec-path", .field = ProcessSortField::executablePath},
+        {.name = "cwd", .field = ProcessSortField::cwd},
+        {.name = "cpu-time", .field = ProcessSortField::cpuTime},
+        {.name = "cpu-user-time", .field = ProcessSortField::cpuUserTime},
+        {.name = "cpu-kernel-time", .field = ProcessSortField::cpuKernelTime},
+        {.name = "io-read", .field = ProcessSortField::ioReadBytes},
+        {.name = "io-write", .field = ProcessSortField::ioWriteBytes},
+        {.name = "priority", .field = ProcessSortField::priority},
+    });
+
     std::optional<ProcessSortField> stringToProcessSortField(std::string_view s) {
-        std::string lowerS = utils::toLower(s);
-        if (lowerS == "pid") return ProcessSortField::pid;
-        if (lowerS == "ppid") return ProcessSortField::ppid;
-        if (lowerS == "uid") return ProcessSortField::uid;
-        if (lowerS == "user") return ProcessSortField::user;
-        if (lowerS == "name") return ProcessSortField::name;
-        if (lowerS == "state") return ProcessSortField::state;
-        if (lowerS == "rss") return ProcessSortField::rss;
-        if (lowerS == "vm") return ProcessSortField::vmsize;
-        if (lowerS == "threads") return ProcessSortField::threads;
-        if (lowerS == "start-time") return ProcessSortField::startTime;
-        if (lowerS == "cmdline") return ProcessSortField::cmdline;
-        if (lowerS == "exec-path") return ProcessSortField::executablePath;
-        if (lowerS == "cwd") return ProcessSortField::cwd;
-        if (lowerS == "cpu-time") return ProcessSortField::cpuTime;
-        if (lowerS == "cpu-user-time") return ProcessSortField::cpuUserTime;
-        if (lowerS == "cpu-kernel-time") return ProcessSortField::cpuKernelTime;
-        if (lowerS == "io-read") return ProcessSortField::ioReadBytes;
-        if (lowerS == "io-write") return ProcessSortField::ioWriteBytes;
-        if (lowerS == "priority") return ProcessSortField::priority;
-        return std::nullopt;
+        const std::string lowerS = utils::toLower(s);
+        const auto spec = std::ranges::find(sortSpecs, lowerS, &SortFieldSpec::name);
+        return spec != sortSpecs.end() ? std::optional{spec->field} : std::nullopt;
+    }
+
+    // Prints the start of a line and the names behind it, in lines as wide as the rest of the help text.
+    void printNames(std::string line, const auto& names, std::string_view end) {
+        constexpr std::size_t indentWidth = 27;
+        constexpr std::size_t maxWidth = 97;
+        bool first = true;
+        for (const std::string_view name : names) {
+            if (!first) {
+                line += ',';
+                if (line.size() + name.size() + 2 > maxWidth) {
+                    std::cout << line << '\n';
+                    line.assign(indentWidth - 1, ' ');
+                }
+                line += ' ';
+            }
+            first = false;
+            line += name;
+        }
+        std::cout << line << end;
     }
 
     // Names the options that begin with the given text.
@@ -477,6 +501,10 @@ bool isKnownOption(std::string_view arg) {
            (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
 }
 
+std::span<const SortFieldSpec> sortFieldSpecs() {
+    return sortSpecs;
+}
+
 void printUsage() {
     std::cout << "Usage: processAnalyzer [command] [options]\n"
               << "Commands:\n"
@@ -505,19 +533,16 @@ void printUsage() {
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
               << "                           Cannot be combined with --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
-              << "\nListing options for list, name and user:\n"
-              << "  --sort-by <field>        Sort processes by a specific field (pid, ppid, uid, user, name, state,\n"
-              << "                           rss, vm, threads, start-time, cmdline, exec-path, cwd,\n"
-              << "                           cpu-time, cpu-user-time, cpu-kernel-time, io-read, io-write, priority)\n"
-              << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
+              << "\nListing options for list, name and user:\n";
+    printNames("  --sort-by <field>        Sort processes by a specific field (",
+               sortSpecs | std::views::transform(&SortFieldSpec::name), ")\n");
+    std::cout << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
               << "  -b, --brief              Use the short set of columns for list (name and user use it already)\n"
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"
-              << "                           Use distinct columns with table, csv, json, or ndjson.\n"
-              << "                           Valid: pid, ppid, uid, user, name, state, rss, vm,\n"
-              << "                           threads, cmdline, start-time, elapsed-time, exec-path, nice, cwd,\n"
-              << "                           cpu-time, cpu-user-time, cpu-kernel-time, io-read, io-write, priority\n"
-              << "  --no-truncate-cmdline    Show full command lines in tables (needs the cmdline column)\n"
+              << "                           Use distinct columns with table, csv, json, or ndjson.\n";
+    printNames("                           Valid: ", columnNames(), "\n");
+    std::cout << "  --no-truncate-cmdline    Show full command lines in tables (needs the cmdline column)\n"
               << "                           and add the command line to trees\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Top, system, and summary accept only json with --output.\n"

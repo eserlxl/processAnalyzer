@@ -82,6 +82,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 // True when arg is one of this program's option names (or --option=VALUE).
 [[nodiscard]] bool isKnownOption(std::string_view arg);
 
+struct SortFieldSpec {
+    std::string_view name;
+    ProcessSortField field;
+};
+
+// All recognized --sort-by names and their sort fields, in help-text order.
+[[nodiscard]] std::span<const SortFieldSpec> sortFieldSpecs();
+
 void printUsage();
 
 // True when any process filter accepted by `top` is set; keep in sync with makeProcessFilter.

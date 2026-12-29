@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
+#include "cli/args.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
@@ -12,9 +13,11 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <ranges>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <sys/resource.h>
@@ -753,7 +756,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
             .withStatusField("Uid", uids).withExe(exe).withCmdline({cmdline}).withCwd(cwd).create();
     }
 
-    auto orders = std::to_array<std::pair<ProcessSortField, std::vector<pid_t>>>({
+    const std::map<ProcessSortField, std::vector<pid_t>> expectedOrders{
         {ProcessSortField::pid,            {1, 2, 3, 4}},
         {ProcessSortField::ppid,           {3, 1, 4, 2}},
         {ProcessSortField::rss,            {2, 4, 3, 1}},
@@ -773,13 +776,23 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         {ProcessSortField::ioReadBytes,    {2, 3, 4, 1}},
         {ProcessSortField::ioWriteBytes,   {4, 1, 2, 3}},
         {ProcessSortField::priority,       {4, 2, 3, 1}},
-    });
-    for (auto& [field, expected] : orders) {
-        SCOPED_TRACE(testing::PrintToString(field));
+    };
+    std::set<std::vector<pid_t>> distinctOrders;
+    for (const auto& [field, order] : expectedOrders) {
+        EXPECT_TRUE(distinctOrders.insert(order).second) << testing::PrintToString(field);
+    }
+    auto remaining = expectedOrders;
+    for (const auto& [name, field] : sortFieldSpecs()) {
+        SCOPED_TRACE(name);
+        const auto it = remaining.find(field);
+        ASSERT_NE(it, remaining.end()) << "No expected order for sort key '" << name << "'";
+        auto expected = it->second;
+        remaining.erase(it);
         EXPECT_EQ(sortedPids(field, SortOrder::asc), expected);
         std::ranges::reverse(expected);
         EXPECT_EQ(sortedPids(field, SortOrder::desc), expected);
     }
+    EXPECT_TRUE(remaining.empty());
 }
 
 using SortUnknownLastTest = QuerySortTest;
@@ -1055,10 +1068,11 @@ TEST_F(QuerySortTest, EqualValuesStayInPidOrder) {
     for (int i = 0; i < processCount; ++i) {
         mockProc->buildProcess(kLowPid + i).create();
     }
-    for (auto field = std::to_underlying(ProcessSortField::ppid); field <= std::to_underlying(ProcessSortField::priority); ++field) {
-        SCOPED_TRACE(testing::PrintToString(field));
+    for (const auto& [name, field] : sortFieldSpecs()) {
+        if (field == ProcessSortField::pid) continue;
+        SCOPED_TRACE(name);
         for (const auto order : {SortOrder::asc, SortOrder::desc}) {
-            const auto pids = sortedPids(static_cast<ProcessSortField>(field), order);
+            const auto pids = sortedPids(field, order);
             EXPECT_EQ(pids.size(), processCount);
             EXPECT_TRUE(std::ranges::is_sorted(pids));
         }

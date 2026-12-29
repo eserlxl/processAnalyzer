@@ -3,6 +3,8 @@
 
 #include "gtest/gtest.h"
 #include "cli/args.h" // Includes analyzer/process_model.h indirectly
+#include "cli/output.h"
+#include "utils/string.h"
 
 #include <vector>
 #include <string>
@@ -1545,6 +1547,32 @@ TEST(PrintUsageTest, DocumentsFieldOption) {
     EXPECT_TRUE(out.contains("--output ndjson"));
 }
 
+TEST(PrintUsageTest, ListsEveryColumnAndSortKeyWithinWidth) {
+    testing::internal::CaptureStdout();
+    printUsage();
+    const std::string help = testing::internal::GetCapturedStdout();
+
+    constexpr std::size_t maxHelpWidth = 101;
+    std::istringstream lines(help);
+    for (std::string line; std::getline(lines, line);) {
+        EXPECT_LE(line.size(), maxHelpWidth) << line;
+        EXPECT_FALSE(line.ends_with(' ')) << line;
+    }
+
+    constexpr std::size_t indentWidth = 27;
+    const std::string continuation = "\n" + std::string(indentWidth, ' ');
+    const auto unwrapped = utils::replaceAll(help, continuation, " ");
+
+    std::vector<std::string> expectedColumns;
+    for (const auto name : columnNames()) expectedColumns.emplace_back(name);
+    EXPECT_TRUE(unwrapped.contains("Valid: " + utils::join(expectedColumns, ", ") + "\n")) << help;
+
+    std::vector<std::string> expectedSortKeys;
+    for (const auto& spec : sortFieldSpecs()) expectedSortKeys.emplace_back(spec.name);
+    EXPECT_TRUE(unwrapped.contains("Sort processes by a specific field (" + utils::join(expectedSortKeys, ", ") + ")\n"))
+        << help;
+}
+
 // The summary command parses to a recognized command (not an "unknown command"
 // error), so the dispatcher in main() reaches the aggregation path.
 TEST_F(ArgsTestFixture, ParseSummaryCommand) {
@@ -1700,27 +1728,16 @@ private:
 };
 
 TEST_F(OptionValueTest, SortKeysAreColumns) {
-    testing::internal::CaptureStdout();
-    printUsage();
-    const auto help = testing::internal::GetCapturedStdout();
-    const auto start = help.find("--columns");
-    ASSERT_NE(start, std::string::npos);
-    const auto columnsHelp = help.substr(start, help.find("\n  --", start) - start);
-
-    for (const char* key : {
-             "pid", "ppid", "uid", "user", "name", "state", "rss", "vm", "threads", "start-time",
-             "cmdline", "exec-path", "cwd", "cpu-time", "cpu-user-time", "cpu-kernel-time",
-             "io-read", "io-write", "priority",
-         }) {
+    for (const auto& [name, expectedField] : sortFieldSpecs()) {
+        const std::string key(name);
         SCOPED_TRACE(key);
         const auto columns = parse({"list", "--sort-by", key, "--columns", key});
         ASSERT_TRUE(columns);
-        EXPECT_TRUE(columns->sortBy);
+        EXPECT_EQ(columns->sortBy, expectedField);
         EXPECT_EQ(columns->selectedColumns, std::vector<std::string>{key});
         const auto field = parse({"list", "--field", key});
         ASSERT_TRUE(field);
         EXPECT_EQ(field->singleField, key);
-        EXPECT_TRUE(columnsHelp.contains(key));
     }
 }
 
