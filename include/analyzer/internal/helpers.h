@@ -21,6 +21,10 @@
 #include <utility>
 #include <vector>
 
+namespace process_analyzer {
+class ProcessAnalyzer;
+}
+
 namespace process_analyzer::Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
 class ProcessDirectory {
@@ -53,6 +57,13 @@ struct ProcessRecordContext {
 
     std::string userName(uid_t uid);
 };
+
+ProcessRecordContext makeProcessRecordContext(const ProcessAnalyzer& analyzer);
+utils::Result<ProcessInfo> readProcessDetails(const std::filesystem::path& procPath, int pid,
+                                              ProcessRecordContext& context);
+utils::Result<std::vector<ProcessInfo>> queryProcesses(
+    const ProcessAnalyzer& analyzer, const ProcessFilter& filter, ProcessRecordContext& context,
+    ProcessSortField sortBy, SortOrder sortOrder);
 
 struct SocketTableCache {
     struct Row {

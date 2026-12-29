@@ -183,7 +183,12 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getProcessDetails(int pid) const {
 }
 
 utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal::ProcessRecordContext& context) const {
-    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    return Internal::readProcessDetails(procPath, pid, context);
+}
+
+utils::Result<ProcessInfo> Internal::readProcessDetails(const std::filesystem::path& procPath, int pid,
+                                                       ProcessRecordContext& context) {
+    const auto directory = ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());
 
     auto parsed = directory->readStat();
@@ -192,7 +197,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
 
     const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
     if (auto status = directory->readFile("status"); status) {
-        if (Internal::isNonLeaderThread(pid, *status)) return std::unexpected(notFound);
+        if (isNonLeaderThread(pid, *status)) return std::unexpected(notFound);
         parseStatusFile(info, *status, context);
     } else if (status.error() == std::errc::no_such_process) {
         return std::unexpected(notFound);

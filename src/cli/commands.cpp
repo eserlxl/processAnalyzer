@@ -798,8 +798,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         };
         std::vector<std::pair<int, long long>> matches;
         std::vector<int> pids;
+        Internal::ProcessRecordContext context{};
         if (topFiltering) {
-            const auto query = analyzer.queryProcesses(filter);
+            const auto query = Internal::queryProcesses(analyzer, filter, context,
+                                                        ProcessSortField::pid, SortOrder::asc);
             if (!query) return samplingError(query.error());
             if (query->empty() && reportEmptyProc(analyzer, args.topByIo ? "sampling process disk I/O"
                                                                          : "sampling process CPU usage")) {
@@ -821,9 +823,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             pids = std::move(*all);
         }
 
+        const auto& procPath = analyzer.getProcPath();
         const auto mode = args.topByIo ? ProcessUsageMode::diskIo : ProcessUsageMode::cpu;
         auto usages = topFiltering ? analyzer.getProcessUsage(pids, sample, mode)
-            : Internal::sampleListedProcesses(analyzer.getProcPath(), pids, sample, mode);
+            : Internal::sampleListedProcesses(procPath, pids, sample, mode);
         if (!usages) return samplingError(usages.error());
         if (args.topByIo) {
             std::ranges::stable_sort(*usages, std::ranges::greater{}, [](const ProcessUsage& u) {
@@ -834,13 +837,21 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::ranges::stable_sort(*usages, std::ranges::greater{}, &ProcessUsage::cpuPercentage);
         }
 
+        // A filter has already read the boot time and looked up the owners for this frame.
+        if (needDetails && !topFiltering && !usages->empty()) {
+            context = Internal::makeProcessRecordContext(analyzer);
+        }
         const auto infoOf = [&](const ProcessUsage& usage) -> utils::Result<ProcessInfo> {
             const auto notFound = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
             if (topFiltering && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
                 return notFound;
             }
-            auto info = needDetails ? analyzer.getProcessDetails(usage.pid)
-                : Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)
+            if (needDetails) {
+                context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+            }
+            auto info = needDetails ? Internal::readProcessDetails(procPath, usage.pid, context)
+                : Internal::ProcessDirectory::open(procPath, usage.pid)
                     .and_then([](const auto& directory) { return directory.readStat(); });
             if (!info) return std::unexpected(info.error());
             if (info->startTimeTicks != usage.startTimeTicks) return notFound;

@@ -313,6 +313,8 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     const auto hiddenDir = mockRootPath / std::to_string(limit + 1);
     const int rootWatch = ::inotify_add_watch(events.get(), mockRootPath.c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
     ASSERT_GE(rootWatch, 0);
+    const int systemWatch = ::inotify_add_watch(events.get(), (mockRootPath / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+    ASSERT_GE(systemWatch, 0);
     const int statWatch = ::inotify_add_watch(events.get(), (hiddenDir / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
     ASSERT_GE(statWatch, 0);
     std::vector<int> hiddenDetailWatches;
@@ -333,6 +335,7 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
         EXPECT_EQ(output.contains("CMDLINE"), !args.selectedColumns.empty());
         int rootOpens = 0;
+        int systemStatOpens = 0;
         int statOpens = 0;
         int hiddenDetailOpens = 0;
         int shownDetailOpens = 0;
@@ -348,12 +351,14 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
                 // The root watch also reports opens of its children by name.
                 if (event.len != 0 || (event.mask & IN_OPEN) == 0U) continue;
                 if (event.wd == rootWatch) ++rootOpens;
+                else if (event.wd == systemWatch) ++systemStatOpens;
                 else if (event.wd == statWatch) ++statOpens;
                 else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
                 else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
             }
         }
         EXPECT_EQ(rootOpens, 1);
+        EXPECT_EQ(systemStatOpens, args.selectedColumns.empty() ? 0 : 1);
         EXPECT_EQ(statOpens, 2);
         const int ioReads = args.topByIo ? 2 : 0;
         EXPECT_EQ(hiddenDetailOpens, ioReads);
@@ -365,6 +370,23 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     checkReads();
     args.topByIo = true;
     checkReads();
+}
+
+TEST_F(UsageSamplingTest, TopUsesTheTimeOfEachRow) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    for (int pid : {parentPid, workerPid}) mockProc->buildProcess(pid).create();
+    const auto args = parseCommand({"processAnalyzer", "top", "--columns", "elapsed-time", "-o", "json"});
+    ASSERT_TRUE(args);
+
+    // Both processes started together. Hold the first record until the clock has advanced.
+    const auto delay = serveFirstReads(mockRootPath / std::to_string(parentPid) / "status", "", 1, [] {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    });
+    const auto output = commandOutput(mockRootPath, *args);
+    std::smatch times;
+    ASSERT_TRUE(std::regex_search(output, times, std::regex(
+        R"("elapsed_time_seconds": (\d+).*"elapsed_time_seconds": (\d+))"))) << output;
+    EXPECT_GT(std::stoll(times[2]), std::stoll(times[1]));
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {

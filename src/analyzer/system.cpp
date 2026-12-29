@@ -147,8 +147,12 @@ utils::Result<long> ProcessAnalyzer::getSystemClockTicksPerSecond() {
 }
 
 Internal::ProcessRecordContext ProcessAnalyzer::makeProcessRecordContext() const {
-    const auto bootTime = getSystemBootTimeUnix();
-    const auto clockTicks = getSystemClockTicksPerSecond();
+    return Internal::makeProcessRecordContext(*this);
+}
+
+Internal::ProcessRecordContext Internal::makeProcessRecordContext(const ProcessAnalyzer& analyzer) {
+    const auto bootTime = analyzer.getSystemBootTimeUnix();
+    const auto clockTicks = ProcessAnalyzer::getSystemClockTicksPerSecond();
     const auto now = std::chrono::system_clock::now();
     return {
         .bootTimeUnix = bootTime ? std::optional{*bootTime} : std::nullopt,

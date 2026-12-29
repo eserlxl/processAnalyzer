@@ -5,6 +5,7 @@
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
 #include "analyzer/process_model.h"
+#include "cli/command_test.h"
 #include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 #include "utils/types.h"             // For UtilsError / make_error_code
@@ -721,6 +722,31 @@ TEST_F(ProcessRecordTest, ScanLimitsUserLookups) {
                 EXPECT_EQ(std::ranges::count(*records, name, &ProcessInfo::username), processCount / userCount);
             }
             EXPECT_EQ(mockLookups, userCount * lookupsPerUser);
+        }
+    }
+}
+
+TEST_F(ProcessRecordTest, TopLimitsUserLookupsPerFrame) {
+    constexpr int processCount = 5;
+    for (int id = 1; id <= processCount; ++id) {
+        createProcessWithMockUid(id);
+        mockProc->createIo(id, {});
+    }
+    ParsedArguments args;
+    args.command = "top";
+    args.selectedColumns = {"user"};
+    mockUserName = "alice";
+    for (const bool byIo : {false, true}) {
+        args.topByIo = byIo;
+        if (byIo) args.uidFilter = mockUid;
+        for (const bool serviceDown : {false, true}) {
+            mockServiceDown = serviceDown;
+            mockLookups = 0;
+            const auto output = commandOutput(mockRootPath, args);
+            mockServiceDown = false;
+            EXPECT_EQ(std::ranges::count(output, '\n'), processCount + 2);
+            EXPECT_TRUE(output.contains(serviceDown ? std::to_string(mockUid) : mockUserName)) << output;
+            EXPECT_EQ(mockLookups, serviceDown ? 3 : 1);
         }
     }
 }
