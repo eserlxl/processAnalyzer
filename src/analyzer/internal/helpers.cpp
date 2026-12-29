@@ -172,10 +172,9 @@ utils::Result<void> checkControlTarget(const fs::path& procPath, pid_t pid) {
         || self->contains("\nNStgid:\t" + number + "\t")) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
-    const auto directory = ProcessDirectory::open(procPath, pid);
-    if (!directory) return std::unexpected(directory.error());
-    const auto status = directory->readFile("status");
-    if (status ? isNonLeaderThread(pid, *status) : status.error() == std::errc::no_such_process) {
+    const auto status = readProcessFile(procPath, pid, "status");
+    if (!status) return std::unexpected(status.error());
+    if (isNonLeaderThread(pid, *status)) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     }
     return {};

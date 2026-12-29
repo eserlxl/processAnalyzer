@@ -97,6 +97,18 @@ TEST(ProcessControlGuardTest, RefusesProcTreeOfAnotherNamespace) {
     EXPECT_TRUE(foreign.sendSignal(child.pid(), 0).has_value());
 }
 
+TEST(ProcessControlGuardTest, RefusesTargetWithUnreadableStatus) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
+    const ChildProcess child;
+    MockProc mockProc("mock_proc_control_locked");
+    mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
+    mockProc.buildProcess(child.pid()).create();
+    const auto status = fs::path(mockProc.getPath()) / std::to_string(child.pid()) / "status";
+    const ScopedPermissionsGuard locked(status, fs::perms::none);
+    // Nothing tells whether this number belongs to a thread.
+    expectRefused(ProcessAnalyzer(mockProc.getPath()), child.pid(), utils::UtilsError::permissionDenied);
+}
+
 TEST(ProcessControlGuardTest, RefusesInvalidCpuLists) {
     const ProcessAnalyzer analyzer;
     const ChildProcess child;
