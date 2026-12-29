@@ -555,7 +555,11 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"summary", "--local-port", "8080"}, .refusedOption = "--local-port"},
         {.args = {"summary", "--network"}, .refusedOption = "--network"},
         {.args = {"summary", "--output", "csv"}, .refusedOption = "--output csv"},
+        {.args = {"summary", "--columns", "pid"}, .refusedOption = "--columns"},
+        {.args = {"summary", "--no-truncate-cmdline"}, .refusedOption = "--no-truncate-cmdline"},
         {.args = {"system", "--field", "pid"}, .refusedOption = "--field"},
+        {.args = {"system", "--columns", "pid"}, .refusedOption = "--columns"},
+        {.args = {"system", "--no-truncate-cmdline"}, .refusedOption = "--no-truncate-cmdline"},
         {.args = {"system", "-o", "vertical"}, .refusedOption = "-o vertical"},
         {.args = {"top", "--sort-by", "pid"}, .refusedOption = "--sort-by"},
         {.args = {"top", "--sort-order", "desc"}, .refusedOption = "--sort-order"},
@@ -576,6 +580,8 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"show", "--pid", "1", "--network"}, .refusedOption = {}},
         {.args = {"pid", "1", "--columns", "pid"}, .refusedOption = {}},
         {.args = {"top", "-p", "1", "--ppid", "2", "--cmdline=--watch", "--count", "5", "--mem", "-o", "json"}, .refusedOption = {}},
+        {.args = {"top", "--columns", "user,cmdline", "--no-truncate-cmdline", "--watch"}, .refusedOption = {}},
+        {.args = {"top", "--columns", "user,cmdline", "-o", "json"}, .refusedOption = {}},
         {.args = {"system", "--output", "json"}, .refusedOption = {}},
         {.args = {"summary", "--output", "json"}, .refusedOption = {}},
         {.args = {"summary", "-p", "1", "--name", "a", "-u", "root", "--state", "S", "--max-vm", "5"}, .refusedOption = {}},
@@ -731,6 +737,7 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         {.args = {"pid", "1", "--field", "pid", "--maps"}, .option = "--maps", .conflict = "--field"},
         {.args = {"list", "--columns", "pid,pid"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
         {.args = {"list", "--columns", "PID,name, pid ", "--output", "json"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
+        {.args = {"top", "--columns", "user,user"}, .option = "--columns", .conflict = "Duplicate column 'user'"},
     });
 
     for (const auto& [args, option, conflict] : cases) {
@@ -757,6 +764,8 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"show", "--pid", "1", "--children", "--open-files"},
         {"system", "--watch", "1"},
         {"top"},
+        {"top", "--columns", "user,cmdline"},
+        {"top", "--columns", "user,cmdline", "--no-truncate-cmdline"},
         {"top", "--io", "--count", "10"},
         {"top", "--output", "json"},
         {"top", "--watch", "2"},
@@ -1467,6 +1476,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_NE(out.find("--count"), std::string::npos);
     EXPECT_NE(out.find("--io"), std::string::npos);
     EXPECT_NE(out.find("--mem"), std::string::npos);
+    EXPECT_TRUE(out.contains("In top, they take the place of the name."));
     // The --watch line must name the top command, not only system.
     const std::string::size_type watchPos = out.find("--watch");
     ASSERT_NE(watchPos, std::string::npos);

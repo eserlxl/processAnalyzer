@@ -344,6 +344,10 @@ void printVerticalProcessDetails(const ProcessInfo& info) {
 }
 
 namespace {
+    std::string columnTitle(const ColumnSpec& col) {
+        return utils::toUpper(col.name).append(col.unit);
+    }
+
     std::vector<const ColumnSpec*> printTableHeader(const std::vector<std::string>& columns) {
         std::vector<const ColumnSpec*> selected;
         selected.reserve(columns.size());
@@ -351,27 +355,52 @@ namespace {
         std::string rule;
         for (const auto& name : columns) {
             const auto* col = selected.emplace_back(&columnSpec(name));
-            std::string title = name;
-            std::ranges::transform(title, title.begin(), ::toupper);
-            appendCell(header, title.append(col->unit), col->width, false);
+            appendCell(header, columnTitle(*col), col->width, false);
             appendCell(rule, std::string(col->width, '-'), col->width, false);
         }
         std::cout << header << '\n' << rule << '\n';
         return selected;
     }
 
+    void appendValue(std::string& row, const ProcessInfo& info, const ColumnSpec& col, bool noTruncateCmdline) {
+        const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
+        std::string value = displayValue(col, info).value_or("N/A");
+        // A character has at most 4 bytes, so the rest of a long text cannot show.
+        constexpr std::size_t maxUtf8Bytes = 4;
+        if (cut) value.resize(std::min(value.size(), maxUtf8Bytes * (col.width + 1)));
+        appendCell(row, escapeForTerminal(value), col.width, cut);
+    }
+
     std::string tableRow(const ProcessInfo& info, const std::vector<const ColumnSpec*>& columns, bool noTruncateCmdline) {
         std::string row;
-        for (const auto* col : columns) {
-            const bool cut = !col->numeric && !(col->name == "cmdline" && noTruncateCmdline);
-            std::string value = displayValue(*col, info).value_or("N/A");
-            // A character has at most 4 bytes, so the rest of a long text cannot show.
-            if (cut) value.resize(std::min(value.size(), 4 * (col->width + 1)));
-            appendCell(row, escapeForTerminal(value), col->width, cut);
-        }
+        for (const auto* col : columns) appendValue(row, info, *col, noTruncateCmdline);
         return row;
     }
 } // namespace
+
+std::string topTableFields(const std::vector<std::string>& columns, std::size_t width,
+                           const ProcessInfo* process, bool noTruncateCmdline) {
+    if (columns.empty()) return {};
+    if (columns.size() == 1 && columns.front() == "name") {
+        return process ? "  " + escapeForTerminal(process->name) : "  NAME";
+    }
+    // Leave room for the other fields before cutting the command line.
+    std::size_t reserved = columns.size() - 1;
+    for (const auto& name : columns) {
+        if (name != "cmdline") reserved += columnSpec(name).width;
+    }
+    std::string row;
+    for (const auto& name : columns) {
+        auto col = columnSpec(name);
+        if (name == "cmdline") {
+            const auto available = width > reserved ? width - reserved : 0;
+            col.width = std::clamp(available, name.size(), col.width);
+        }
+        if (process) appendValue(row, *process, col, noTruncateCmdline);
+        else appendCell(row, columnTitle(col), col.width, false);
+    }
+    return "  " + row;
+}
 
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline) {
     if (processes.empty()) return;
@@ -420,6 +449,12 @@ namespace {
         return key + '"' + jsonEscape(*value) + '"';
     }
 } // namespace
+
+std::string topJsonFields(const std::vector<std::string>& columns, const ProcessInfo& process) {
+    std::string fields;
+    for (const auto& name : columns) fields += ", " + jsonKeyValue(process, name);
+    return fields;
+}
 
 void printProcessJson(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns) {
     if (processes.empty()) {

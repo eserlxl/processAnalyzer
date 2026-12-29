@@ -231,6 +231,74 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
     }
 }
 
+TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking) {
+    mockProc->createSystemStat(MockProc::SystemStatData{});
+    const std::string tail(60, 'x');
+    mockProc->buildProcess(workerPid).withName("python3").withIoStats({})
+        .withStatusField("Uid", "0 1 1 1")
+        .withCmdline({"python3", "a\nb\x1b", tail}).create();
+    const auto info = ProcessAnalyzer(mockRootPath).getProcessDetails(workerPid);
+    ASSERT_TRUE(info && info->uidKnown);
+    auto args = parseCommand({"processAnalyzer", "top", "--columns", "user,cmdline"});
+    ASSERT_TRUE(args);
+    for (const auto& [mem, io] : {std::pair{false, false}, {false, true}, {true, false}}) {
+        args->topByMem = mem;
+        args->topByIo = io;
+        args->noTruncateCmdline = false;
+        const auto text = commandOutput(mockRootPath, *args);
+        EXPECT_TRUE(text.contains(mem ? "RSS (KB)" : io ? "Write B/s" : "CPU%")) << text;
+        EXPECT_TRUE(text.contains("USER") && text.contains("CMDLINE")) << text;
+        EXPECT_FALSE(text.contains("NAME")) << text;
+        EXPECT_TRUE(text.contains(info->username.substr(0, 14))) << text;
+        EXPECT_TRUE(text.contains("python3 a\\nb\\x1b ")) << text;
+        EXPECT_EQ(std::ranges::count(text, '\n'), 3);
+        EXPECT_TRUE(text.ends_with("~\n")) << text;
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) EXPECT_LE(line.size(), 80U) << line;
+
+        args->noTruncateCmdline = true;
+        const auto full = commandOutput(mockRootPath, *args);
+        EXPECT_TRUE(full.contains("python3 a\\nb\\x1b " + tail)) << full;
+        EXPECT_FALSE(full.ends_with("~\n")) << full;
+    }
+}
+
+TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnRequest) {
+    const std::string tail(60, 'x');
+    mockProc->buildProcess(workerPid).withName("python3").withStatusField("VmRSS", "300 kB")
+        .withCmdline({"python3", "--password=demo\n\x1b" + tail}).create();
+    const auto plain = parseCommand({"processAnalyzer", "top", "--mem", "-o", "json"});
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(commandOutput(mockRootPath, *plain),
+              "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"python3\"}]\n");
+    auto args = parseCommand({"processAnalyzer", "top", "--mem", "--columns=pid,rss,uid,user,cmdline", "-o", "json"});
+    ASSERT_TRUE(args);
+    EXPECT_EQ(commandOutput(mockRootPath, *args),
+              "[{\"pid\": 200, \"rss_kb\": 300, \"uid\": null, \"user\": null, "
+              "\"cmdline\": \"python3 --password=demo\\n\\u001b" + tail + "\"}]\n");
+    args->topByMem = false;
+    args->topByIo = true;
+    mockProc->createCmdline(workerPid, {});
+    EXPECT_EQ(commandOutput(mockRootPath, *args),
+              "[{\"pid\": 200, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
+              "\"rss_kb\": 300, \"uid\": null, \"user\": null, \"cmdline\": \"\"}]\n");
+
+    const auto onlyPid = parseCommand({"processAnalyzer", "top", "--mem", "--columns", "pid", "-o", "json"});
+    ASSERT_TRUE(onlyPid);
+    EXPECT_EQ(commandOutput(mockRootPath, *onlyPid), "[{\"pid\": 200, \"rss_kb\": 300}]\n");
+
+    mockProc->createSystemStat(MockProc::SystemStatData{.btime = 1700000000});
+    const auto timed = parseCommand({"processAnalyzer", "top", "--mem", "--columns", "start-time,elapsed-time"});
+    ASSERT_TRUE(timed);
+    const auto timedTable = commandOutput(mockRootPath, *timed);
+    EXPECT_TRUE(timedTable.contains("START-TIME (UTC)") && timedTable.contains("2023-11-14 22:13:20")) << timedTable;
+    auto timedJson = *timed;
+    timedJson.outputFormat = "json";
+    const auto jsonOut = commandOutput(mockRootPath, timedJson);
+    EXPECT_TRUE(jsonOut.contains("\"start_time\": \"2023-11-14T22:13:20Z\"")) << jsonOut;
+    EXPECT_TRUE(jsonOut.contains("\"elapsed_time_seconds\": ")) << jsonOut;
+}
+
 TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr int limit = 5;
@@ -239,34 +307,52 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     for (int pid = 1; pid <= limit + 1; ++pid) {
         mockProc->buildProcess(pid).withName("worker").withIoStats({}).create();
     }
-    const auto hidden = mockRootPath / std::to_string(limit + 1);
-    const int statWatch = ::inotify_add_watch(events.get(), (hidden / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+    const auto shownDir = mockRootPath / "1";
+    const auto hiddenDir = mockRootPath / std::to_string(limit + 1);
+    const int statWatch = ::inotify_add_watch(events.get(), (hiddenDir / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
     ASSERT_GE(statWatch, 0);
-    for (const auto* details : {"status", "io"}) {
-        ASSERT_GE(::inotify_add_watch(events.get(), (hidden / details).c_str(), IN_OPEN), 0);
+    std::vector<int> hiddenDetailWatches;
+    std::vector<int> shownDetailWatches;
+    for (const auto* details : {"status", "io", "cmdline"}) {
+        const int hiddenWd = ::inotify_add_watch(events.get(), (hiddenDir / details).c_str(), IN_OPEN);
+        ASSERT_GE(hiddenWd, 0);
+        hiddenDetailWatches.push_back(hiddenWd);
+        const int shownWd = ::inotify_add_watch(events.get(), (shownDir / details).c_str(), IN_OPEN);
+        ASSERT_GE(shownWd, 0);
+        shownDetailWatches.push_back(shownWd);
     }
-    ProcessAnalyzer analyzer(mockRootPath);
+    const auto drainEvents = [&] {
+        int statOpens = 0;
+        int hiddenDetailOpens = 0;
+        int shownDetailOpens = 0;
+        while (true) {
+            inotify_event event{};
+            const auto size = ::read(events.get(), &event, sizeof(event));
+            if (size < 0 && errno == EAGAIN) break;
+            EXPECT_EQ(size, static_cast<ssize_t>(sizeof(event)));
+            if ((event.mask & IN_OPEN) == 0U) continue;
+            if (event.wd == statWatch) ++statOpens;
+            else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
+            else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
+        }
+        return std::tuple{statOpens, hiddenDetailOpens, shownDetailOpens};
+    };
+
     ParsedArguments args;
     args.command = "top";
     args.topCount = limit;
-    std::ostringstream out;
-    const ScopedCoutBuf redirect(out.rdbuf());
-    EXPECT_EQ(runCommand(args, analyzer), 0);
-    EXPECT_EQ(std::ranges::count(out.str(), '\n'), limit + 2);
-
-    int statOpens = 0;
-    int detailOpens = 0;
-    while (true) {
-        inotify_event event{};
-        const auto size = ::read(events.get(), &event, sizeof(event));
-        if (size < 0 && errno == EAGAIN) break;
-        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
-        if ((event.mask & IN_OPEN) == 0U) continue;
-        if (event.wd == statWatch) ++statOpens;
-        else ++detailOpens;
-    }
+    EXPECT_EQ(std::ranges::count(commandOutput(mockRootPath, args), '\n'), limit + 2);
+    auto [statOpens, hiddenDetailOpens, shownDetailOpens] = drainEvents();
     EXPECT_EQ(statOpens, 2);
-    EXPECT_EQ(detailOpens, 0);
+    EXPECT_EQ(hiddenDetailOpens, 0);
+    EXPECT_EQ(shownDetailOpens, 0);
+
+    args.selectedColumns = {"user", "cmdline"};
+    EXPECT_TRUE(commandOutput(mockRootPath, args).contains("CMDLINE"));
+    std::tie(statOpens, hiddenDetailOpens, shownDetailOpens) = drainEvents();
+    EXPECT_EQ(statOpens, 2);
+    EXPECT_EQ(hiddenDetailOpens, 0);
+    EXPECT_GT(shownDetailOpens, 0);
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
@@ -572,6 +658,19 @@ TEST_F(WatchFrameTest, ClearsTheTerminalBeforeEveryFrame) {
     EXPECT_EQ(runOnTerminal(), ExitStatus::error);
     EXPECT_TRUE(frames.str().starts_with("\033[2J\033[H" + start)) << frames.str();
     EXPECT_TRUE(frames.str().ends_with("\n\033[2J\033[H" + start)) << frames.str();
+}
+
+TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
+    mockProc.createCmdline(workerPid, {"python3", "worker.py"});
+    args.command = "top";
+    args.topByMem = true;
+    args.selectedColumns = {"user", "cmdline"};
+    const std::string start = "=== Top processes by resident memory ===\n";
+    StopOnSecondMarkerBuf frames(start);
+    const ScopedCoutBuf redirect(&frames);
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    EXPECT_TRUE(frames.str().contains("USER") && frames.str().contains("CMDLINE")) << frames.str();
+    EXPECT_TRUE(frames.str().contains("python3 worker.py")) << frames.str();
 }
 
 TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {

@@ -25,6 +25,7 @@ namespace {
     constexpr std::string_view filterCommands = " list name user top summary ";
     constexpr std::string_view inspectionCommands = " show pid ";
     constexpr std::string_view processOutputCommands = " list name user show pid ";
+    constexpr std::string_view columnCommands = " list name user show pid top ";
 
     struct OptionScope {
         std::string_view name;
@@ -65,9 +66,9 @@ namespace {
         {.name = "--sort-order", .commands = listingCommands},
         {.name = "--brief", .commands = listingCommands},
         {.name = "-b", .commands = listingCommands},
-        {.name = "--columns", .commands = processOutputCommands},
+        {.name = "--columns", .commands = columnCommands},
         {.name = "--field", .commands = processOutputCommands},
-        {.name = "--no-truncate-cmdline", .commands = processOutputCommands},
+        {.name = "--no-truncate-cmdline", .commands = columnCommands},
         {.name = "--output", .commands = " list name user show pid top system summary "},
         {.name = "-o", .commands = " list name user show pid top system summary "},
         {.name = "--children", .commands = inspectionCommands},
@@ -538,12 +539,14 @@ void printUsage() {
                sortSpecs | std::views::transform(&SortFieldSpec::name), ")\n");
     std::cout << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
               << "  -b, --brief              Use the short set of columns for list (name and user use it already)\n"
-              << "\nOutput options for list, name, user, show and pid:\n"
+              << "\nColumn options for list, name, user, show, pid and top:\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"
-              << "                           Use distinct columns with table, csv, json, or ndjson.\n";
+              << "                           Use distinct columns with table, csv, json, or ndjson.\n"
+              << "                           In top, they take the place of the name.\n";
     printNames("                           Valid: ", columnNames(), "\n");
     std::cout << "  --no-truncate-cmdline    Show full command lines in tables (needs the cmdline column)\n"
               << "                           and add the command line to trees\n"
+              << "\nOutput options for list, name, user, show and pid:\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Top, system, and summary accept only json with --output.\n"
               << "  --field <NAME>           Print one raw column without a header or quoting.\n"

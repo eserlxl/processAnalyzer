@@ -707,11 +707,25 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     constexpr int pidWidth = 8;
     constexpr int cpuWidth = 7;
     constexpr int ioWidth = 13;
+    constexpr int screenWidth = 80;
+    constexpr int separatorWidth = 3; // space after PID and two spaces before the extra columns
     const auto sample = std::chrono::milliseconds(kTopSampleMs);
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
     const bool asJson = (args.outputFormat == "json");
     const bool topFiltering = hasStaticProcessFilter(args);
     const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
+    auto columns = args.selectedColumns;
+    if (columns.empty()) columns.emplace_back("name");
+    std::erase(columns, "pid");
+    if (args.topByMem) std::erase(columns, "rss");
+    const bool needDetails = std::ranges::any_of(columns, [](const auto& column) { return column != "name"; });
+    const int metricWidth = args.topByMem ? ioWidth : args.topByIo ? (2 * ioWidth) + 1 : cpuWidth;
+    const auto fieldWidth = static_cast<std::size_t>(screenWidth - pidWidth - metricWidth - separatorWidth);
+    const auto header = asJson ? std::string{} : topTableFields(columns, fieldWidth);
+    const auto fields = [&](const ProcessInfo& info) {
+        return asJson ? topJsonFields(columns, info)
+                      : topTableFields(columns, fieldWidth, &info, args.noTruncateCmdline);
+    };
     bool noteShown = false;
     bool noMatchNoteShown = false;
 
@@ -736,7 +750,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     if (i != 0) { out << ", "; }
                     out << R"({"pid": )" << p.pid
                         << R"(, "rss_kb": )" << p.residentMemoryKB
-                        << R"(, "name": ")" << jsonEscape(p.name) << "\"}";
+                        << fields(p) << '}';
                 }
                 out << "]";
                 std::cout << out.str() << "\n";
@@ -746,12 +760,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::cout << "=== Top processes by resident memory ===\n";
             std::cout << std::left << std::setw(pidWidth) << "PID"
                       << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
-                      << "  " << std::left << "NAME" << "\n";
+                      << header << "\n";
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& p = procs[i];
                 std::cout << std::left << std::setw(pidWidth) << p.pid
                           << ' ' << std::right << std::setw(ioWidth) << p.residentMemoryKB
-                          << "  " << std::left << escapeForTerminal(p.name) << "\n";
+                          << fields(p) << "\n";
             }
             return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
         }
@@ -798,16 +812,17 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::ranges::stable_sort(*usages, std::ranges::greater{}, &ProcessUsage::cpuPercentage);
         }
 
-        const auto nameOf = [&](const ProcessUsage& usage) -> utils::Result<std::string> {
+        const auto infoOf = [&](const ProcessUsage& usage) -> utils::Result<ProcessInfo> {
             const auto notFound = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
             if (topFiltering && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
                 return notFound;
             }
-            auto info = Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)
-                .and_then([](const auto& directory) { return directory.readStat(); });
+            auto info = needDetails ? analyzer.getProcessDetails(usage.pid)
+                : Internal::ProcessDirectory::open(analyzer.getProcPath(), usage.pid)
+                    .and_then([](const auto& directory) { return directory.readStat(); });
             if (!info) return std::unexpected(info.error());
             if (info->startTimeTicks != usage.startTimeTicks) return notFound;
-            return std::move(info->name);
+            return info;
         };
 
         std::ostringstream out;
@@ -822,15 +837,15 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             } else {
                 out << std::setw(cpuWidth) << "CPU%";
             }
-            out << "  NAME\n";
+            out << header << "\n";
         }
         const std::string unknownRate = asJson ? "null" : "N/A";
         std::size_t shown = 0;
         for (const auto& u : *usages) {
             if (shown == topCount) break;
-            const auto name = nameOf(u);
-            if (!name) {
-                if (Internal::isResourceExhaustion(name.error())) return samplingError(name.error());
+            const auto info = infoOf(u);
+            if (!info) {
+                if (Internal::isResourceExhaustion(info.error())) return samplingError(info.error());
                 continue;
             }
             const auto rateText = [&](long long rate) {
@@ -845,7 +860,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 } else {
                     out << R"(, "cpu_percent": )" << u.cpuPercentage;
                 }
-                out << R"(, "name": ")" << jsonEscape(*name) << "\"}";
+                out << fields(*info) << '}';
             } else {
                 out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
                 if (args.topByIo) {
@@ -854,7 +869,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 } else {
                     out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage;
                 }
-                out << "  " << escapeForTerminal(*name) << "\n";
+                out << fields(*info) << "\n";
             }
             ++shown;
         }

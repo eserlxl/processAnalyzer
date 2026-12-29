@@ -4,6 +4,7 @@
 #ifndef CLI_OUTPUT_H
 #define CLI_OUTPUT_H
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <vector>
@@ -29,6 +30,10 @@ std::optional<std::string> formatCpuSeconds(unsigned long long ticks);
 bool isColumn(std::string_view name);
 // All recognized column names in their display order.
 [[nodiscard]] std::span<const std::string_view> columnNames();
+// Fields after the PID and ranking metrics. A null process requests the table header.
+std::string topTableFields(const std::vector<std::string>& columns, std::size_t width,
+                           const ProcessInfo* process = nullptr, bool noTruncateCmdline = false);
+std::string topJsonFields(const std::vector<std::string>& columns, const ProcessInfo& process);
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails);
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline);
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns);

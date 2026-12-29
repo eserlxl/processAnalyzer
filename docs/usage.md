@@ -155,6 +155,8 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--count N` — limit the output to the top `N` processes (default 15).
 - `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The counters of an ended child move to its parent when the parent collects its exit status, not when the child ends; the parent's rate can jump at that moment, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
+- `--columns <col1,col2,...>` — keep the PID and ranking values, then show the chosen [list columns](#column-reference) in place of the name. Include `name` to keep it. The PID and, with `--mem`, RSS appear only once, even if selected.
+- `--no-truncate-cmdline` — show the full command line in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if a frame takes longer, without catching up on missed ones. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
@@ -162,11 +164,18 @@ quickly spotting the heaviest consumers during performance diagnosis.
 To follow one process, run `top --pid <PID> --watch 1` (`show` has no `--watch`). For JSON samples, run `top --pid <PID> -o json` in a loop.
 
 ```bash
+./processAnalyzer top --columns user,cmdline
 ./processAnalyzer top --io --count 10
 ./processAnalyzer top --output json
 ./processAnalyzer top --watch 2
 ./processAnalyzer top --user www-data --count 10
 ```
+
+Select `cmdline` only when it is safe to display arguments. They can include
+passwords. An empty or unreadable command line gives an empty field. The table
+cuts the command line to at most 40 characters, less when space is tight on an
+80-column screen, unless you add `--no-truncate-cmdline`. A trailing `~` marks a
+cut. Many columns or untruncated command lines can still wrap.
 
 ### `summary` Command
 
@@ -362,7 +371,8 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 
 Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
 option applies only to `list`, `name`, and `user`. The `top`, `system`, and
-`summary` commands accept only `--output json` (or `-o json`) here.
+`summary` commands accept only `--output json` (or `-o json`) here;
+[`top`](#top-command) also accepts `--columns` and `--no-truncate-cmdline`.
 
 | Option | Description |
 | :--- | :--- |
@@ -437,7 +447,7 @@ header use the machine key.
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
 | `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
 | `threads` | `threads` | integer | Thread count. |
-| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters unless you add `--no-truncate-cmdline`. |
+| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
 | `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
 | `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the start time is unknown. |
 | `exec-path` | `exec_path` | string or `null` | Path to the executable. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
@@ -476,7 +486,9 @@ JSON array.
 
 `top --output json` emits a JSON array of objects (`[]` when no process
 matches). Each object contains `pid`, `name`, and the metric key or keys for
-the selected mode.
+the selected mode. With `--columns`, the chosen columns replace `name` using
+the machine keys and values in [Column Reference](#column-reference); `pid`
+and, with `--mem`, `rss_kb` appear only once.
 
 | Key | Type and unit | Meaning |
 | :--- | :--- | :--- |

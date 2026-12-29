@@ -68,11 +68,12 @@ Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \
 Sort ascending or descending (default \fBasc\fR).
 .IP "\fB\-b\fR, \fB\-\-brief\fR"
 Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR use it anyway.
-.SS Output options (list, name, user, show, pid)
+.SS Column options (list, name, user, show, pid, top)
 .IP "\fB\-\-columns\fR \fIc1,c2,...\fR"
-Select distinct columns for table, CSV, JSON, or NDJSON output: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, they take the place of the name behind the PID and the ranking values. Valid: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
-Show full command lines in tables when \fBcmdline\fR is included, and add command lines to trees.
+Show full command lines in tables (including \fBtop\fR) when \fBcmdline\fR is included, and add command lines to trees.
+.SS Output options (list, name, user, show, pid)
 .IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
 Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR. \fBtop\fR, \fBsystem\fR, and \fBsummary\fR accept only \fBjson\fR.
 .IP "\fB\-\-field\fR \fINAME\fR"
