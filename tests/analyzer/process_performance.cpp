@@ -229,7 +229,6 @@ auto sampleWithChange(const fs::path& file, auto change, auto sample) {
 
 TEST_F(UsageSamplingTest, ReusedPidIsSkipped) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     mockProc->createIo(samplePid, {.readBytes = 1});
     constexpr int laterPid = samplePid + 1;
     mockProc->buildProcess(laterPid).create();
@@ -277,7 +276,6 @@ TEST_F(UsageSamplingTest, ReportsProcDirectoryErrorsForNonEmptyRequests) {
 
 TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr int endedPid = samplePid - 1;
     constexpr int otherPid = samplePid - 2;
     mockProc->buildProcess(samplePid).create();
@@ -296,6 +294,24 @@ TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
     EXPECT_LT(std::chrono::steady_clock::now() - start, longWait);
 }
 
+TEST_F(UsageSamplingTest, KeepsLaterProcessesWhenOneExitsBetweenSamples) {
+    const ProcessAnalyzer analyzer(mockRootPath);
+    constexpr int endedPid = samplePid + 1;
+    constexpr int laterPid = samplePid + 2;
+    for (const int pid : {samplePid, endedPid, laterPid}) mockProc->buildProcess(pid).create();
+    const auto dir = mockRootPath / std::to_string(laterPid);
+    fs::copy_file(dir / "stat", dir / "next");
+    const auto usages = sampleWithChange(dir / "stat", [&] {
+        fs::rename(mockRootPath / std::to_string(endedPid), mockRootPath / "ended");
+        fs::rename(dir / "next", dir / "stat");
+    }, [&] { return analyzer.getProcessUsage({samplePid, endedPid, laterPid}, sampleWait); });
+
+    ASSERT_TRUE(usages);
+    ASSERT_EQ(usages->size(), 2U);
+    EXPECT_EQ(usages->front().pid, samplePid);
+    EXPECT_EQ(usages->back().pid, laterPid);
+}
+
 TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->buildProcess(samplePid).withIoStats({.readBytes = 1}).create();
@@ -311,7 +327,6 @@ TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
 
 TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr int otherPid = samplePid + 1;
     mockProc->createStat(samplePid, {.pid = samplePid, .comm = "worker", .utime = 2, .stime = 1});
     mockProc->createStat(otherPid, {.pid = otherPid, .comm = "other", .utime = 1, .stime = 2});
@@ -377,7 +392,6 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
 
 TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .utime = 1};
     mockProc->createStat(samplePid, stat);
     mockProc->createIo(samplePid, {.readBytes = 1});
@@ -458,7 +472,6 @@ TEST_F(UsageSamplingTest, DiskUsageReportsReadsAndWritesSeparately) {
     EXPECT_GT(disk->front().readBytesPerSec, 0);
     EXPECT_GT(disk->front().writeBytesPerSec, disk->front().readBytesPerSec);
 
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     const auto cpu = analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);
     ASSERT_TRUE(cpu);
     ASSERT_EQ(cpu->size(), 1U);

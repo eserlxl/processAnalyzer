@@ -428,12 +428,14 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
         "  eth1:   10000     500    0    0    0     0          0         0   20000     600    0    0    0     0       0          0\n"
-        "  eth0:    1000      10    0    0    0     0          0         0    2000      20    0    0    0     0       0          0\n";
+        "  eth0:    1000      10    0    0    0     0          0         0    2000      20    0    0    0     0       0          0\n"
+        "  eth2: 9007199254740992 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
     const std::string sample2 =
         "Inter-|   Receive                                                |  Transmit\n"
         " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
         "  eth0:    2000      60    0    0    0     0          0         0    5000     120    0    0    0     0       0          0\n"
-        "  eth1:   12000     600    0    0    0     0          0         0   26000     800    0    0    0     0       0          0\n";
+        "  eth1:   12000     600    0    0    0     0          0         0   26000     800    0    0    0     0       0          0\n"
+        "  eth2: 9007199254741057 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 
     double totalCallSeconds = 0.0;
     auto result = runWithDelayedFifo(
@@ -442,7 +444,7 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
         totalCallSeconds);
 
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->size(), 2ULL);
+    ASSERT_EQ(result->size(), 3ULL);
     ASSERT_GT(totalCallSeconds, 0.0);
     const auto& iface = result->at(0);
     EXPECT_EQ(iface.interfaceName, "eth0");
@@ -458,6 +460,11 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
     EXPECT_DOUBLE_EQ(other.txBytesPerSec, iface.txBytesPerSec * 2.0);
     EXPECT_DOUBLE_EQ(other.rxPacketsPerSec, iface.rxPacketsPerSec * 2.0);
     EXPECT_DOUBLE_EQ(other.txPacketsPerSec, iface.txPacketsPerSec * 2.0);
+    // Above 2^53, converting both totals to double before subtracting loses a byte.
+    const auto& wide = result->at(2);
+    EXPECT_EQ(wide.interfaceName, "eth2");
+    EXPECT_GT(wide.rxPacketsPerSec, 0.0);
+    EXPECT_DOUBLE_EQ(wide.rxBytesPerSec, wide.rxPacketsPerSec * 65.0);
 }
 
 TEST_F(SystemRatesTest, NonPositiveDurationReturnsZeroForStaticSnapshots) {
