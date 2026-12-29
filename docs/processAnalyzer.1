@@ -1,0 +1,198 @@
+.TH PROCESSANALYZER 1 "2026-12-29" "processAnalyzer" "User Commands"
+.SH NAME
+processAnalyzer \- inspect Linux processes and system metrics through /proc
+.SH SYNOPSIS
+.B processAnalyzer
+.RI [ command ]
+.RI [ options ]
+.SH DESCRIPTION
+.B processAnalyzer
+reads
+.I /proc
+to list, filter, sort, and inspect Linux processes, report system-wide metrics, and send signals or adjust the nice value and CPU affinity of a process.
+Without a command, it runs
+.BR list .
+.SH COMMANDS
+.IP "\fBlist\fR"
+List readable processes (default command).
+.IP "\fBshow\fR [\fB\-\-pid\fR \fIpid\fR | \fIpid\fR]"
+Show detailed information for one process.
+.TP
+\fBpid\fR \fIpid\fR
+Alias for \fBshow \-\-pid\fR \fIpid\fR.
+.IP "\fBname\fR \fIprocess_name\fR"
+Match part of a process name, ignoring ASCII case. Rejects a leading dash; use \fBlist \-\-name\fR \fITEXT\fR instead.
+.IP "\fBuser\fR \fIusername\fR"
+Search processes by username or numeric user ID. Rejects a leading dash; use \fBlist \-\-user\fR \fITEXT\fR instead.
+.IP "\fBsystem\fR"
+Show system information, load, CPU, memory, disks, network, and activity.
+.IP "\fBtop\fR"
+Rank matching processes by CPU share (of one CPU; 100 is one full CPU), disk I/O, or resident memory.
+.IP "\fBsignal\fR \fIpid signal\fR"
+Send a signal (name or number, e.g. TERM, KILL, 9, or 0 to probe) to a process.
+.IP "\fBrenice\fR \fIpid nice\fR"
+Set the nice value (\-20..19; lower is higher priority) of a process's main thread.
+.IP "\fBaffinity\fR \fIpid cpus\fR"
+Set the CPU affinity of a process's main thread using indices and ranges (e.g. 0,2\-3).
+.IP "\fBsummary\fR [\fB\-\-output json\fR]"
+Count readable processes by state and threads, and sum RSS and VM (RSS may count shared pages more than once).
+.IP "\fBhelp\fR"
+Show the help text and exit with status 0.
+.SH OPTIONS
+Long options also accept \fB\-\-option=\fIVALUE\fR.
+Filter options may be given at most once; for other options the last value wins.
+Text filters always take the next word as their value.
+Text searches exclude the running \fBprocessAnalyzer\fR process itself.
+.SS Top command options
+.IP "\fB\-\-count\fR \fIN\fR"
+Limit the ranking to the top \fIN\fR processes (at least 1; default 15).
+.IP "\fB\-\-io\fR"
+Rank by combined disk read and write byte rates instead of CPU. Excludes \fB\-\-mem\fR.
+.IP "\fB\-\-mem\fR"
+Rank by resident memory with no sampling delay. Excludes \fB\-\-io\fR.
+.IP "\fB\-\-output json\fR"
+Emit the ranking as a JSON array instead of a table.
+.SS General options
+.IP "\fB\-h\fR, \fB\-\-help\fR"
+Show the help text and exit with status 0.
+.IP "\fB\-V\fR, \fB\-\-version\fR"
+Print the program name and version and exit with status 0, even without \fI/proc\fR.
+.IP "\fB\-\-watch\fR [\fISECONDS\fR]"
+Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames. Cannot be combined with \fB\-\-output json\fR.
+.IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
+Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.
+.SS Listing options (list, name, user)
+.IP "\fB\-\-sort\-by\fR \fIfield\fR"
+Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBstart\-time\fR, \fBcmdline\fR, \fBexec\-path\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR. Equal keys stay in PID order.
+.IP "\fB\-\-sort\-order\fR \fIasc\fR|\fIdesc\fR"
+Sort ascending or descending (default \fBasc\fR).
+.IP "\fB\-b\fR, \fB\-\-brief\fR"
+Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR use it anyway.
+.SS Output options (list, name, user, show, pid)
+.IP "\fB\-\-columns\fR \fIc1,c2,...\fR"
+Select distinct columns for table, CSV, JSON, or NDJSON output: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+.IP "\fB\-\-no\-truncate\-cmdline\fR"
+Show full command lines in tables when \fBcmdline\fR is included, and add command lines to trees.
+.IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
+Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR. \fBtop\fR, \fBsystem\fR, and \fBsummary\fR accept only \fBjson\fR.
+.IP "\fB\-\-field\fR \fINAME\fR"
+Print one raw column per process without a header or quoting. Cannot be combined with \fB\-\-output\fR or \fB\-\-columns\fR.
+.SS Inspection options (show, pid)
+.IP "\fB\-\-children\fR"
+Show direct child processes.
+.IP "\fB\-\-descendants\fR"
+Show the process and its full descendant tree.
+.IP "\fB\-\-open\-files\fR"
+Show open file descriptors.
+.IP "\fB\-\-threads\fR"
+Show each thread with its state, CPU times in seconds, and name.
+.IP "\fB\-\-network\fR"
+Show TCP, TCP6, UDP, and UDP6 sockets of the process.
+.IP "\fB\-\-env\fR, \fB\-\-environment\fR"
+Show the environment variables recorded at program start.
+.TP
+\fB\-\-maps\fR
+Show memory mappings.
+.IP "\fB\-\-limits\fR"
+Show soft and hard resource limits.
+.IP "\fB\-\-cgroup\fR"
+Show cgroup membership.
+.IP "\fB\-\-affinity\fR"
+Show the CPU affinity mask of the main thread.
+.IP "\fB\-\-perf\fR [\fIms\fR]"
+Sample CPU share (of one CPU) and disk I/O rates over \fIms\fR milliseconds (default 200).
+.SS Process filters (list, name, user, top, summary)
+.IP "\fB\-\-name\fR \fIname\fR"
+Match part of the process name (cut to 15 bytes by Linux), ignoring ASCII case. Not for \fBname\fR.
+.IP "\fB\-u\fR, \fB\-\-user\fR \fIusername\fR"
+Filter by account name or numeric user ID. Not for \fBuser\fR.
+.IP "\fB\-s\fR, \fB\-\-state\fR \fIchar\fR"
+Filter by process state (\fBR\fR, \fBS\fR, \fBD\fR, \fBT\fR, \fBt\fR, \fBZ\fR, \fBX\fR, \fBx\fR, \fBK\fR, \fBW\fR, \fBP\fR, or \fBI\fR).
+.IP "\fB\-\-ppid\fR \fIppid\fR"
+Filter by parent process ID.
+.TP
+\fB\-\-uid\fR \fIN\fR
+Filter by numeric real user ID (0\-4294967294).
+.IP "\fB\-\-min\-rss\fR \fIKB\fR"
+Filter processes with resident set size >= \fIKB\fR (whole KB).
+.IP "\fB\-\-max\-rss\fR \fIKB\fR"
+Filter processes with resident set size <= \fIKB\fR (whole KB).
+.IP "\fB\-\-min\-vm\fR \fIKB\fR"
+Filter processes with virtual memory >= \fIKB\fR (whole KB).
+.IP "\fB\-\-max\-vm\fR \fIKB\fR"
+Filter processes with virtual memory <= \fIKB\fR (whole KB).
+.IP "\fB\-\-min\-threads\fR \fIN\fR"
+Filter processes with thread count >= \fIN\fR (0 or more).
+.IP "\fB\-\-max\-threads\fR \fIN\fR"
+Filter processes with thread count <= \fIN\fR (0 or more).
+.IP "\fB\-\-min\-priority\fR \fIN\fR"
+Filter processes with kernel priority >= \fIN\fR (signed; not the nice value).
+.IP "\fB\-\-max\-priority\fR \fIN\fR"
+Filter processes with kernel priority <= \fIN\fR (signed; not the nice value).
+.IP "\fB\-\-cmdline\fR \fIpattern\fR"
+Filter by command-line substring.
+.IP "\fB\-\-exec\-path\fR \fIpattern\fR"
+Filter by executable path substring.
+.IP "\fB\-\-name\-regex\fR \fIpattern\fR"
+Filter by process name using a case-sensitive ECMAScript regular expression.
+.IP "\fB\-\-cmdline\-regex\fR \fIpattern\fR"
+Filter by command line using a case-sensitive ECMAScript regular expression.
+.IP "\fB\-\-exec\-path\-regex\fR \fIpattern\fR"
+Filter by executable path using a case-sensitive ECMAScript regular expression.
+.SS Connection filters (list, name, user)
+.IP "\fB\-\-local\-port\fR \fIport\fR"
+Filter by local socket port (1\-65535), including listening sockets.
+.IP "\fB\-\-remote\-port\fR \fIport\fR"
+Filter by remote socket port (1\-65535).
+.IP "\fB\-\-remote\-addr\fR \fIpattern\fR"
+Filter by remote address substring.
+.IP "\fB\-\-remote\-addr\-regex\fR \fIpattern\fR"
+Filter by remote address using a case-sensitive ECMAScript regular expression.
+.IP "\fB\-\-net\-protocol\fR \fIproto\fR"
+Filter by protocol: \fBTCP\fR, \fBUDP\fR, \fBTCP6\fR, or \fBUDP6\fR (case-insensitive). \fBTCP\fR does not match \fBTCP6\fR.
+.IP "\fB\-\-net\-state\fR \fIstate\fR"
+Filter by state (case-insensitive): \fBESTABLISHED\fR, \fBSYN_SENT\fR, \fBSYN_RECV\fR, \fBFIN_WAIT1\fR, \fBFIN_WAIT2\fR, \fBTIME_WAIT\fR, \fBCLOSE\fR, \fBCLOSE_WAIT\fR, \fBLAST_ACK\fR, \fBLISTEN\fR, \fBCLOSING\fR, \fBUNKNOWN\fR, or \fBUNCONN\fR.
+.SH OUTPUT FORMATS
+Machine formats are \fBjson\fR, \fBndjson\fR, \fBcsv\fR, and \fB\-\-field\fR.
+Each column key replaces \fB\-\fR with \fB_\fR and adds its unit (such as \fB_kb\fR, \fB_bytes\fR, or \fB_seconds\fR).
+Numbers are emitted as numbers; start times are UTC ISO 8601 strings ending in \fBZ\fR, elapsed times are whole seconds, and CPU times are seconds with two decimals.
+Unknown values (such as unreadable owners, start times, executable paths, working directories, or I/O counters) are \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR; an empty command line stays empty text.
+Human-readable output escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.
+See \fIdocs/usage.md\fR for the key tables of process lists, \fBtop\fR, \fBsummary\fR, and \fBsystem\fR.
+.SH EXIT STATUS
+.IP "\fB0\fR"
+Done; at least one process matched, \fBsystem\fR read at least one section, or \fB\-\-help\fR/\fB\-\-version\fR was requested.
+.IP "\fB1\fR"
+No process matched, or no process with the given PID exists.
+.IP "\fB2\fR"
+Invalid command line (unknown command, option, or column, missing or invalid value, conflicting options, or invalid regular expression).
+.IP "\fB3\fR"
+Runtime failure (unreadable data or empty \fI/proc\fR, refused operation, missing \fBshow\fR section, write error, or unexpected error). Failures outweigh no match. Under \fB\-\-watch\fR, an empty frame continues, while a failure exits with 3.
+.SH FILES
+.I /proc
+is read for process and system data. No configuration file is read.
+.SH NOTES
+Processes of other users (and some of your own, such as set-user-ID programs) require root or \fBCAP_SYS_PTRACE\fR to inspect details such as executable paths, open files, environments, and sockets; in a container, root also needs \fBCAP_DAC_OVERRIDE\fR or \fBCAP_DAC_READ_SEARCH\fR for connection filters.
+Command lines and environments can contain passwords; review output before sharing it.
+A process ID can be reused between a check and an action; \fBsignal\fR uses \fBpidfd_open\fR(2) when available, while \fBrenice\fR and \fBaffinity\fR always use the numeric PID.
+.SH EXAMPLES
+.RS
+.nf
+processAnalyzer
+processAnalyzer list \-\-user root \-\-sort\-by rss \-\-sort\-order desc
+processAnalyzer list \-\-local\-port 443
+processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
+processAnalyzer top \-\-count 10
+processAnalyzer summary \-\-output json
+.fi
+.RE
+.SH REPORTING BUGS
+Report public bugs and feature requests at
+.br
+\%https://github.com/eserlxl/processAnalyzer/issues.
+Do not report security problems publicly; see \fISECURITY.md\fR in the repository.
+.SH SEE ALSO
+.BR ps (1),
+.BR pgrep (1),
+.BR top (1),
+.BR proc (5)

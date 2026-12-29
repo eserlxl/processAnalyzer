@@ -130,6 +130,7 @@ endif()
 
 include(GNUInstallDirs)
 install(TARGETS processAnalyzer RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES docs/processAnalyzer.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 
 include(CTest)
 if(BUILD_TESTING)
