@@ -522,15 +522,22 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts) {
         deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.device).size());
         mountWidth = std::max(mountWidth, escapeForTerminal(mount.mountPoint).size());
     }
-    const auto header = std::format("{:<{}} {:<{}} Total(GiB)  Free(GiB) Avail(GiB)", "Device", deviceWidth, "Mount Point", mountWidth);
+    const auto header = std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}", "Device", deviceWidth, "Mount Point", mountWidth,
+                                    "Total", "Free", "Avail");
     std::cout << header << '\n' << std::string(header.size(), '-') << '\n';
-    const auto inGib = [](unsigned long long bytes) {
-        constexpr double bytesPerGib = 1024.0 * 1024 * 1024;
-        return static_cast<double>(bytes) / bytesPerGib;
+    const auto formatSize = [](unsigned long long bytes) {
+        constexpr double bytesPerMib = 1024.0 * 1024;
+        constexpr double bytesPerGib = bytesPerMib * 1024;
+        constexpr double minGib = 0.05;
+        const double gib = static_cast<double>(bytes) / bytesPerGib;
+        if (gib < minGib) {
+            return std::format("{:.1f} MiB", static_cast<double>(bytes) / bytesPerMib);
+        }
+        return std::format("{:.1f} GiB", gib);
     };
     for (const auto& mount : mounts) {
-        std::cout << std::format("{:<{}} {:<{}} {:10.1f} {:10.1f} {:10.1f}\n", escapeForTerminal(mount.device), deviceWidth,
-                                 escapeForTerminal(mount.mountPoint), mountWidth, inGib(mount.totalSpaceBytes),
-                                 inGib(mount.freeSpaceBytes), inGib(mount.availableSpaceBytes));
+        std::cout << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.device), deviceWidth,
+                                 escapeForTerminal(mount.mountPoint), mountWidth, formatSize(mount.totalSpaceBytes),
+                                 formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
     }
 }

@@ -115,17 +115,17 @@ Core 5:             12.5%
 === Memory (MiB) ===
 Total:              16384
 Free:               2048
-Available:          8192
+Available:          8192 (usable by new programs)
 Buffers:            512
 Cached:             4096
 Swap Total:         3072
 Swap Free:          1024
 
 === Disk Usage ===
-Device               Mount Point              Total(GiB)  Free(GiB) Avail(GiB)
+Device               Mount Point                   Total       Free      Avail
 ------------------------------------------------------------------------------
-/dev/sda1            /                             400.0      300.0      200.0
-/dev/sda2            /boot                           7.0        6.0        5.0
+/dev/sda1            /                         400.0 GiB  300.0 GiB  200.0 GiB
+/dev/sda2            /boot                       7.0 GiB    6.0 GiB    5.0 GiB
 
 === Network Interfaces ===
 Interface             RX Bytes       TX Bytes     RX Packets     TX Packets
@@ -243,7 +243,7 @@ TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
         "\n=== Memory (MiB) ===\n"
         "Total:              5\n"
         "Free:               4\n"
-        "Available:          3\n"
+        "Available:          3 (usable by new programs)\n"
         "Buffers:            2\n"
         "Cached:             1\n");
     const auto json = print(report, /*asJson=*/true);

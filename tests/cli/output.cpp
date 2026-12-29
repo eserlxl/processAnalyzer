@@ -480,7 +480,12 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
 }
 
 TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
-    constexpr unsigned long long gib = 1024ULL * 1024 * 1024;
+    constexpr unsigned long long kib = 1024ULL;
+    constexpr unsigned long long mib = 1024ULL * kib;
+    constexpr unsigned long long gib = 1024ULL * mib;
+    constexpr unsigned long long aboveThresholdMib = 52;
+    constexpr unsigned long long belowThresholdMib = 51;
+    constexpr unsigned long long halfMibKib = 512;
     const MountPointInfo root{
         .mountPoint = "/", .filesystemType = "ext4", .device = "/dev/mapper/root",
         .totalSpaceBytes = 4 * gib, .freeSpaceBytes = 2 * gib, .availableSpaceBytes = 3 * gib / 2,
@@ -489,14 +494,21 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
         .mountPoint = "/run/media/alice/Yedek\n2026", .filesystemType = "vfat", .device = "/dev/disk/by-label/yedek",
         .totalSpaceBytes = 1024 * gib, .freeSpaceBytes = gib, .availableSpaceBytes = 0,
     };
+    const MountPointInfo small{
+        .mountPoint = "/boot/efi", .filesystemType = "vfat", .device = "/dev/sda1",
+        .totalSpaceBytes = aboveThresholdMib * mib,
+        .freeSpaceBytes = belowThresholdMib * mib,
+        .availableSpaceBytes = halfMibKib * kib,
+    };
 
     testing::internal::CaptureStdout();
-    printDiskTable({root, backup});
+    printDiskTable({root, backup, small});
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "Device                   Mount Point                  Total(GiB)  Free(GiB) Avail(GiB)\n"
+              "Device                   Mount Point                       Total       Free      Avail\n"
               "--------------------------------------------------------------------------------------\n"
-              "/dev/mapper/root         /                                   4.0        2.0        1.5\n"
-              "/dev/disk/by-label/yedek /run/media/alice/Yedek\\n2026     1024.0        1.0        0.0\n");
+              "/dev/mapper/root         /                               4.0 GiB    2.0 GiB    1.5 GiB\n"
+              "/dev/disk/by-label/yedek /run/media/alice/Yedek\\n2026 1024.0 GiB    1.0 GiB    0.0 MiB\n"
+              "/dev/sda1                /boot/efi                       0.1 GiB   51.0 MiB    0.5 MiB\n");
 }
 
 TEST(OutputTest, DefaultColumnsFullDetails) {

@@ -111,12 +111,12 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
-- **Memory (MiB)** — total, free, available, buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
-- **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type. As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
-- **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
-- **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample). JSON adds the packets per second.
-- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`).
-- **Disk I/O Rates** — per-device reads and writes per second (200 ms sample). JSON adds the sectors read and written per second.
+- **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
+- **Disk Usage** — device, mount point, and total, free, and available space (in GiB, or MiB below 0.05 GiB) for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
+- **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
+- **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample), for the current network namespace. JSON adds the packets per second.
+- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`). The same disk can appear in several rows (disk, partition, mapped device), so do not add rows together.
+- **Disk I/O Rates** — per-device reads and writes per second (200 ms sample). JSON adds the sectors read and written per second. As in Disk I/O Stats, do not add rows together.
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).
 
@@ -125,6 +125,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 ./processAnalyzer system
 ```
 
+The figures of `system` are those of the machine, not the limits of a container.
 If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
 exits with status 1 only when no section could be read. When swap is disabled,

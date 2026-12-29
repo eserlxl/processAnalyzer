@@ -462,7 +462,8 @@ int printSystemText(const SystemReport& report) {
         std::cout << "\n=== Memory (MiB) ===\n";
         std::cout << std::left << std::setw(labelWidth) << "Total:" << mem.memTotal / kbPerMib << "\n";
         std::cout << std::left << std::setw(labelWidth) << "Free:" << mem.memFree / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Available:" << mem.memAvailable / kbPerMib << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Available:" << mem.memAvailable / kbPerMib
+                  << " (usable by new programs)\n";
         std::cout << std::left << std::setw(labelWidth) << "Buffers:" << mem.buffers / kbPerMib << "\n";
         std::cout << std::left << std::setw(labelWidth) << "Cached:" << mem.cached / kbPerMib << "\n";
         if (mem.swapTotal > 0) {
