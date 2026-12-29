@@ -275,7 +275,7 @@ other options, the last value counts.
 `list` accepts all these filters. The arguments to `name` and `user` already
 set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-u`.
 `summary` and all three modes of `top` accept every filter except the six
-connection filters from `--network <port>` through `--net-state`.
+connection filters from `--local-port` through `--net-state`.
 
 Regular expression filters are case-sensitive and use the ECMAScript syntax of
 C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
@@ -314,7 +314,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--max-threads <N>` | Maximum thread count. | `--max-threads 16` |
 | `--min-priority <N>` | Minimum kernel priority (signed; lower = higher priority). This is not the nice value. | `--min-priority 0` |
 | `--max-priority <N>` | Maximum kernel priority. | `--max-priority 19` |
-| `--network <port>` | Filter by local socket port (1–65535), including listening sockets. | `--network 8080` |
+| `--local-port <port>` | Filter by local socket port (1–65535), including listening sockets. | `--local-port 8080` |
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |

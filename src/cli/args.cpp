@@ -52,7 +52,7 @@ namespace {
         {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
         {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
         {.name = "--max-priority", .commands = filterCommands, .filter = "--max-priority"},
-        {.name = "--network <port>", .commands = listingCommands, .filter = "--network"},
+        {.name = "--local-port", .commands = listingCommands, .filter = "--local-port"},
         {.name = "--remote-port", .commands = listingCommands, .filter = "--remote-port"},
         {.name = "--remote-addr", .commands = listingCommands, .filter = "--remote-addr"},
         {.name = "--remote-addr-regex", .commands = listingCommands, .filter = "--remote-addr-regex"},
@@ -558,7 +558,7 @@ void printUsage() {
               << "  --min-priority <N>       Filter processes with kernel priority >= N\n"
               << "  --max-priority <N>       Filter processes with kernel priority <= N\n"
               << "\nConnection filters for list, name and user:\n"
-              << "  --network <port>         Filter by local port (1-65535)\n"
+              << "  --local-port <port>      Filter by local port (1-65535)\n"
               << "  --remote-port <port>     Filter by remote port (1-65535)\n"
               << "  --remote-addr <pattern>  Filter by remote address (substring)\n"
               << "  --remote-addr-regex <pattern> Filter by remote address (regular expression)\n"
@@ -581,19 +581,17 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         const std::string_view word = cliArgs[i];
         const auto equals = optionEquals(word);
         const auto arg = word.substr(0, equals);
-        const bool needsPort = arg == "--network" && listingCommands.contains(paddedCommand);
         std::optional<std::string_view> attachedValue;
         if (equals != std::string_view::npos) {
             attachedValue = word.substr(equals + 1);
         }
-        std::string_view option = arg;
 
         const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument")
             -> std::optional<std::string_view> {
             if (attachedValue) {
                 return std::exchange(attachedValue, std::nullopt);
             }
-            if (i + 1 >= cliArgs.size() || (needsPort && isKnownOption(cliArgs[i + 1]))) {
+            if (i + 1 >= cliArgs.size()) {
                 if (!requirement.empty()) {
                     std::cerr << "Error: " << valueOption << " requires " << requirement << ".\n";
                 }
@@ -720,15 +718,18 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--network") {
-            const auto value = readValue(arg, needsPort ? "a port in 1-65535" : "");
-            if (!value) {
-                if (needsPort) return std::nullopt;
-                args.showNetworkConnections = true;
-            } else if (const auto port = parsePort(*value)) {
-                option = "--network <port>";
-                args.networkPortFilter = port;
-            } else {
-                std::cerr << "Error: Invalid port '" << *value << "' for --network. Use 1-65535.\n";
+            if (listingCommands.contains(paddedCommand)) {
+                std::cerr << "Error: --network shows the sockets of one process (show, pid). "
+                             "To search for a local port, use --local-port.\n";
+                return std::nullopt;
+            }
+            args.showNetworkConnections = true;
+        } else if (arg == "--local-port") {
+            const auto value = readValue(arg, "a port in 1-65535");
+            if (!value) return std::nullopt;
+            args.networkLocalPort = parsePort(*value);
+            if (!args.networkLocalPort) {
+                std::cerr << "Error: Invalid port '" << *value << "' for --local-port. Use 1-65535.\n";
                 return std::nullopt;
             }
         } else if (arg == "--env" || arg == "--environment") {
@@ -852,7 +853,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             return std::nullopt;
         }
         if (args.showHelp || args.showVersion) return args;
-        options.push_back(option);
+        options.push_back(arg);
     }
 
     if (!validateOptions(args, paddedCommand, options)) return std::nullopt;

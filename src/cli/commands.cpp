@@ -165,10 +165,10 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.maxVirtualMemoryKB = args.maxVmKb;
     filter.minPriority = args.minPriority;
     filter.maxPriority = args.maxPriority;
-    if (args.networkPortFilter || args.networkRemotePort || args.networkRemoteAddrFilter ||
+    if (args.networkLocalPort || args.networkRemotePort || args.networkRemoteAddrFilter ||
         args.networkRemoteAddrRegexPattern || args.networkProtocol || args.networkState) {
         ProcessFilter::NetworkFilterCriteria netCrit;
-        netCrit.localPort = args.networkPortFilter;
+        netCrit.localPort = args.networkLocalPort;
         netCrit.remotePort = args.networkRemotePort;
         if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
         if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);

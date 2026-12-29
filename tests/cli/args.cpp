@@ -439,18 +439,22 @@ TEST_F(ArgsTestFixture, ParseCommandLineWithNetwork) {
 }
 
 TEST_F(ArgsTestFixture, NetworkPortFilterForList) {
-    auto argv = makeArgv({"processAnalyzer", "list", "--network", "8080"});
+    auto argv = makeArgv({"processAnalyzer", "list", "--local-port", "8080"});
     auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
     ASSERT_TRUE(parsed.has_value());
-    ASSERT_TRUE(parsed->networkPortFilter.has_value());
-    EXPECT_EQ(*parsed->networkPortFilter, static_cast<uint16_t>(8080));
+    ASSERT_TRUE(parsed->networkLocalPort.has_value());
+    EXPECT_EQ(*parsed->networkLocalPort, static_cast<uint16_t>(8080));
     EXPECT_FALSE(parsed->showNetworkConnections);
 }
 
 TEST_F(ArgsTestFixture, NetworkPortFilterRejectedForShowCommand) {
-    auto argv = makeArgv({"processAnalyzer", "show", "--pid", "1", "--network", "8080"});
-    auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
-    EXPECT_FALSE(parsed.has_value());
+    for (const auto& args : std::to_array<std::vector<std::string>>({
+             {"processAnalyzer", "show", "--pid", "1", "--local-port", "8080"},
+             {"processAnalyzer", "show", "--pid", "1", "--network", "8080"},
+         })) {
+        auto argv = makeArgv(args);
+        EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv).has_value());
+    }
 }
 
 TEST_F(ArgsTestFixture, ParseCommandLineWithPpidFilter) {
@@ -544,15 +548,17 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     };
     const auto cases = std::to_array<Case>({
         {.args = {"summary", "--sort-by", "pid"}, .refusedOption = "--sort-by cannot be used with the 'summary' command."},
-        {.args = {"summary", "--network", "8080"}, .refusedOption = "--network"},
+        {.args = {"summary", "--local-port", "8080"}, .refusedOption = "--local-port"},
+        {.args = {"summary", "--network"}, .refusedOption = "--network"},
         {.args = {"summary", "--output", "csv"}, .refusedOption = "--output csv"},
         {.args = {"system", "--field", "pid"}, .refusedOption = "--field"},
         {.args = {"system", "-o", "vertical"}, .refusedOption = "-o vertical"},
         {.args = {"top", "--sort-by", "pid"}, .refusedOption = "--sort-by"},
         {.args = {"top", "--sort-order", "desc"}, .refusedOption = "--sort-order"},
-        {.args = {"top", "--network", "8080"}, .refusedOption = "--network"},
+        {.args = {"top", "--local-port", "8080"}, .refusedOption = "--local-port"},
+        {.args = {"top", "--network"}, .refusedOption = "--network"},
         {.args = {"show", "--pid", "1", "--name", "other"}, .refusedOption = "--name"},
-        {.args = {"show", "--pid", "1", "--network", "8080"}, .refusedOption = "--network"},
+        {.args = {"show", "--pid", "1", "--local-port", "8080"}, .refusedOption = "--local-port"},
         {.args = {"pid", "1", "--ppid", "2"}, .refusedOption = "--ppid"},
         {.args = {"list", "--watch"}, .refusedOption = "--watch"},
         {.args = {"name", "worker", "--io"}, .refusedOption = "--io"},
@@ -560,7 +566,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"signal", "1", "0", "--output", "json"}, .refusedOption = "--output"},
         {.args = {"renice", "1", "5", "-u", "root"}, .refusedOption = "-u"},
         {.args = {"affinity", "1", "0", "-b"}, .refusedOption = "-b"},
-        {.args = {"list", "--network", "8080", "--sort-by", "pid"}, .refusedOption = {}},
+        {.args = {"list", "--local-port", "8080", "--sort-by", "pid"}, .refusedOption = {}},
         {.args = {"name", "worker", "--remote-port", "443", "--field", "pid"}, .refusedOption = {}},
         {.args = {"user", "root", "--net-protocol", "tcp", "-s", "S"}, .refusedOption = {}},
         {.args = {"show", "--pid", "1", "--network"}, .refusedOption = {}},
@@ -636,7 +642,7 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         {.first = "--max-vm", .second = "--max-vm", .value = "20", .canonical = "--max-vm"},
         {.first = "--min-priority", .second = "--min-priority", .value = "0", .canonical = "--min-priority"},
         {.first = "--max-priority", .second = "--max-priority", .value = "19", .canonical = "--max-priority"},
-        {.first = "--network", .second = "--network", .value = "8080", .canonical = "--network"},
+        {.first = "--local-port", .second = "--local-port", .value = "8080", .canonical = "--local-port"},
         {.first = "--remote-port", .second = "--remote-port", .value = "443", .canonical = "--remote-port"},
         {.first = "--remote-addr", .second = "--remote-addr", .value = "10.0.0.1", .canonical = "--remote-addr"},
         {.first = "--remote-addr-regex", .second = "--remote-addr-regex", .value = "^10\\.", .canonical = "--remote-addr-regex"},
@@ -774,7 +780,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--max-threads", "16"},
         {"list", "--min-priority", "0"},
         {"list", "--max-priority", "19"},
-        {"list", "--network", "8080"},
+        {"list", "--local-port", "8080"},
         {"list", "--remote-port", "443"},
         {"list", "--remote-addr", "10.0.0"},
         {"list", "--remote-addr-regex", R"(^(::ffff:)?192\.168\.)"},
@@ -1475,10 +1481,10 @@ TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
     for (const auto* option : {"show", "pid", "--children", "--perf [ms]", "--network"}) {
         EXPECT_TRUE(inspection.contains(option)) << option;
     }
-    EXPECT_FALSE(inspection.contains("--network <port>"));
+    EXPECT_FALSE(inspection.contains("--local-port"));
     const auto filters = out.find("Connection filters for list, name and user");
     ASSERT_NE(filters, std::string::npos);
-    EXPECT_NE(out.find("--network <port>", filters), std::string::npos);
+    EXPECT_NE(out.find("--local-port <port>", filters), std::string::npos);
 }
 
 TEST(PrintUsageTest, DocumentsSummaryCommand) {
@@ -1709,7 +1715,7 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
         std::string invalidValue = "abc";
     };
     for (const auto& [option, invalid] : std::to_array<Case>({
-             {.option = "--pid"}, {.option = "--ppid"}, {.option = "--uid"}, {.option = "--network"},
+             {.option = "--pid"}, {.option = "--ppid"}, {.option = "--uid"}, {.option = "--local-port"},
              {.option = "--min-rss"}, {.option = "--max-rss"}, {.option = "--min-vm"}, {.option = "--max-vm"},
              {.option = "--min-threads"}, {.option = "--max-threads"}, {.option = "--min-priority"}, {.option = "--max-priority"},
              {.option = "--sort-by"}, {.option = "--sort-order"}, {.option = "--columns"}, {.option = "--field"},
@@ -1927,10 +1933,10 @@ TEST_F(OptionValueTest, ResolvesAdditionalSignalNames) {
 }
 
 TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
-    const auto list = parse({"list", "--pid=1", "--network=443", "--field=pid"});
+    const auto list = parse({"list", "--pid=1", "--local-port=443", "--field=pid"});
     ASSERT_TRUE(list);
     EXPECT_EQ(list->pid, 1);
-    EXPECT_EQ(list->networkPortFilter, 443);
+    EXPECT_EQ(list->networkLocalPort, 443);
     EXPECT_EQ(list->singleField, "pid");
 
     const auto show = parse({"show", "--pid=1", "--perf=50", "--network"});
@@ -1942,7 +1948,7 @@ TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
     ASSERT_TRUE(system);
     EXPECT_EQ(system->watchIntervalSeconds, 3);
 
-    expectRejection({"show", "--pid=1", "--network="}, {"Invalid port", "--network"});
+    expectRejection({"show", "--pid=1", "--network="}, {"--network does not take a value"});
     expectRejection({"show", "--pid=1", "--perf=0"}, {"--perf", "'0'"});
     expectRejection({"system", "--watch=abc"}, {"--watch", "'abc'"});
     expectRejection({"list", "--brief=yes"}, {"--brief does not take a value"});
@@ -1952,12 +1958,26 @@ TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
 
 using NetworkOptionTest = OptionValueTest;
 
+TEST_F(NetworkOptionTest, RefusesNetworkOnListingAndAcceptsLocalPort) {
+    constexpr std::string_view message =
+        "--network shows the sockets of one process (show, pid). To search for a local port, use --local-port.";
+    for (const auto& args : std::to_array<std::vector<std::string>>({
+             {"--network"}, {"list", "--network"}, {"list", "--network", "8080"},
+             {"list", "--network=8080"}, {"name", "worker", "--network", "8080"},
+             {"user", "sam", "--network"},
+         })) {
+        expectRejection(args, {message});
+    }
+    EXPECT_TRUE(parse({"list", "--local-port", "8080"}));
+    expectRejection({"list", "--local-port"}, {"--local-port requires a port"});
+}
+
 TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
     for (const auto& args : std::to_array<std::vector<std::string>>({
-             {"--network"}, {"list", "--network"}, {"name", "worker", "--network"},
-             {"user", "sam", "--network", "--brief"},
+             {"--local-port"}, {"list", "--local-port"}, {"name", "worker", "--local-port"},
+             {"user", "sam", "--local-port"},
          })) {
-        expectRejection(args, {"--network requires a port"});
+        expectRejection(args, {"--local-port requires a port"});
     }
     const auto parsed = parse({"pid", "42", "--network", "--threads"});
     ASSERT_TRUE(parsed);
@@ -1967,15 +1987,15 @@ TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
 
 TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     for (const auto* port : {"0", "65536", "-1", "abc"}) {
-        expectRejection({"list", "--network", port}, {"Invalid port", port, "--network", "1-65535"});
+        expectRejection({"list", "--local-port", port}, {"Invalid port", port, "--local-port", "1-65535"});
         expectRejection({"list", "--remote-port", port}, {"--remote-port requires a port in 1-65535"});
     }
     constexpr uint16_t highestPort = 65535;
     for (const uint16_t port : {uint16_t{1}, highestPort}) {
         const auto text = std::to_string(port);
-        const auto ports = parse({"list", "--network", text, "--remote-port", text});
+        const auto ports = parse({"list", "--local-port", text, "--remote-port", text});
         ASSERT_TRUE(ports);
-        EXPECT_EQ(ports->networkPortFilter, port);
+        EXPECT_EQ(ports->networkLocalPort, port);
         EXPECT_EQ(ports->networkRemotePort, port);
     }
     constexpr std::string_view intervalRange = "Use a positive integer up to 2147483647.";

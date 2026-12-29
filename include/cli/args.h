@@ -34,7 +34,7 @@ struct ParsedArguments {
     bool showVersion = false;
     std::optional<int> ppidFilter;            // Stores the PPID value for the --ppid filter.
     bool showNetworkConnections = false;      // Flag to indicate if --network option was used.
-    std::optional<uint16_t> networkPortFilter; // Local port for --network <port> list filter.
+    std::optional<uint16_t> networkLocalPort; // Local port (--local-port).
     std::optional<uint16_t> networkRemotePort;             // Remote port (--remote-port).
     std::optional<std::string> networkRemoteAddrFilter;       // Remote address substring (--remote-addr).
     std::optional<std::string> networkRemoteAddrRegexPattern; // Remote address regex (--remote-addr-regex).

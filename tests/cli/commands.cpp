@@ -298,7 +298,7 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
         "header\n"
         "0: 0100007F:C000 0A00000A:0035 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n");
 
-    expectPid("--network", "8080", parentPid);
+    expectPid("--local-port", "8080", parentPid);
     expectPid("--remote-port", "53", workerPid);
     expectPid("--remote-addr", "10.0.0", workerPid);
     expectPid("--remote-addr-regex", R"(^10\.)", workerPid);
@@ -543,7 +543,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         (args.*member).reset();
     }
 
-    args.networkPortFilter = 1;
+    args.networkLocalPort = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
     if (::geteuid() == 0) return; // Root can read a locked folder.
@@ -558,7 +558,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
     args.executablePathFilter = "/no such program";
     EXPECT_EQ(note(), "");
-    args.networkPortFilter.reset();
+    args.networkLocalPort.reset();
     EXPECT_EQ(note(), "");
 }
 
@@ -574,10 +574,10 @@ TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
         EXPECT_EQ(runCommand(args, live), ExitStatus::noMatch);
         EXPECT_EQ(err.str().contains("some processes were skipped"), expected) << err.str();
     };
-    args.networkPortFilter = 1;
+    args.networkLocalPort = 1;
     expectNote(1, true);
     expectNote(::getpid(), false);
-    args.networkPortFilter.reset();
+    args.networkLocalPort.reset();
     args.executablePathFilter = "/no such program";
     for (const auto* command : {"list", "summary", "top"}) {
         SCOPED_TRACE(command);
@@ -1226,7 +1226,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
         }, testing::ExitedWithCode(0), "");
     };
 
-    args.networkPortFilter = 1;
+    args.networkLocalPort = 1;
     expectFits(0, "No processes found matching criteria.\n", ExitStatus::noMatch);
 
     args = {};

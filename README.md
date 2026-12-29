@@ -44,7 +44,7 @@ Without root, choose a folder of your own: `cmake --install build --prefix ~/.lo
 ```bash
 processAnalyzer                                         # list all readable processes
 processAnalyzer list --user www-data --sort-by rss --sort-order desc
-processAnalyzer list --network 443                      # processes with a socket on local port 443
+processAnalyzer list --local-port 443                   # processes with a socket on local port 443
 processAnalyzer show --pid 1234 --open-files --threads  # one process in detail
 processAnalyzer top --watch                             # live ranking by CPU use, also --io or --mem
 processAnalyzer system                                  # load, CPU, memory, disks, and network
