@@ -1712,6 +1712,7 @@ protected:
     }
 
     std::optional<ParsedArguments> parse(std::vector<std::string> args) {
+        error.str("");
         args.insert(args.begin(), "processAnalyzer");
         const auto argv = makeArgv(args);
         return parseCommandLine(static_cast<int>(argv.size()), argv);
@@ -1722,7 +1723,6 @@ protected:
     void expectRejection(const std::vector<std::string>& args,
                          std::initializer_list<std::string_view> diagnostics) {
         SCOPED_TRACE(testing::PrintToString(args));
-        error.str("");
         EXPECT_FALSE(parse(args));
         const auto message = error.str();
         EXPECT_TRUE(message.starts_with("Error: ")) << message;
@@ -2071,7 +2071,7 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     }
     constexpr std::string_view watchHint = "Use whole seconds from 1 to 2147483647.";
     constexpr std::string_view perfHint = "Use whole milliseconds from 1 to 2147483647.";
-    for (const auto* value : {"0", "0.5", "2147483648"}) {
+    for (const auto* value : {"0", "0.5", ".5", "+.5", "-.5", "2147483648"}) {
         const auto quotedValue = "'" + std::string(value) + "'";
         expectRejection({"system", "--watch", value}, {"--watch", quotedValue, watchHint});
         expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, perfHint});
@@ -2121,7 +2121,7 @@ TEST_F(OptionValueTest, MissingValueNamesFollowingOptionAndKeepsNegativeNumbers)
 TEST_F(OptionValueTest, LimitErrorsSayWhatTheyExpect) {
     for (const std::string option : {"--min-rss", "--max-rss", "--min-vm", "--max-vm"}) {
         expectRejection({"list", option, "100MB"},
-                        {option, "'100MB'", "Use whole KB, for example 102400 for 100 MB."});
+                        {option, "'100MB'", "Use whole KB, for example 102400 for 100 MiB."});
     }
     expectRejection({"top", "--count", "0"}, {"--count", "'0'", "1 or more"});
     for (const std::string option : {"--min-threads", "--max-threads"}) {
@@ -2137,21 +2137,55 @@ TEST_F(OptionValueTest, SuggestsLongOptionsMatchingPrefix) {
     expectRejection({"list", "--sort-b=pid"}, {"Unknown option '--sort-b=pid'. Did you mean --sort-by?"});
     expectRejection({"list", "--sort"}, {"Error: Unknown option '--sort'. Did you mean --sort-by or --sort-order?"});
     expectRejection({"list", "--net"},
-                    {"Error: Unknown option '--net'. Did you mean --net-protocol or --net-state or --network?"});
+                    {"Error: Unknown option '--net'. Did you mean --net-protocol or --net-state?"});
     expectRejection({"list", "--hel"}, {"Error: Unknown option '--hel'. Did you mean --help?"});
 
-    for (const char* noHint : {"--sort-yb", "--config-file", "--", "-x"}) {
+    for (const char* noHint : {"--netw", "--sort-yb", "--config-file", "--", "-x"}) {
         expectRejection({"list", noHint}, {std::string("Unknown option '") + noHint + "'."});
         EXPECT_FALSE(lastError().contains("Did you mean")) << lastError();
     }
 }
 
+TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
+    const auto options = std::to_array<std::string>({
+        "--help", "--version", "--pid=1", "--name=a", "--user=root", "--state=R", "--ppid=1", "--uid=0",
+        "--min-rss=1", "--max-rss=2", "--min-threads=1", "--max-threads=2", "--cmdline=a", "--exec-path=a",
+        "--name-regex=a", "--cmdline-regex=a", "--exec-path-regex=a", "--min-vm=1", "--max-vm=2",
+        "--min-priority=1", "--max-priority=2", "--local-port=80", "--remote-port=443", "--remote-addr=a",
+        "--remote-addr-regex=a", "--net-protocol=tcp", "--net-state=listen", "--sort-by=pid", "--sort-order=asc",
+        "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--children",
+        "--descendants", "--threads", "--open-files", "--network", "--env", "--environment", "--maps",
+        "--limits", "--cgroup", "--affinity", "--perf", "--watch", "--count=1", "--io", "--mem",
+    });
+    for (const auto& command : std::to_array<std::vector<std::string>>({
+             {}, {"list"}, {"name", "worker"}, {"user", "root"}, {"show", "1"}, {"pid", "1"},
+             {"top"}, {"system"}, {"summary"}, {"signal", "1", "0"}, {"renice", "1", "5"},
+             {"affinity", "1", "0"}, {"help"}, {"list", "-p", "1", "-u", "root", "-s", "R", "--net-state=listen"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(command));
+        for (const auto& option : options) {
+            const auto name = option.substr(0, option.find('='));
+            auto args = command;
+            args.push_back(name.substr(0, 3));
+            const bool unknown = !parse(args); // The help command ignores all following words.
+            const auto message = lastError();
+            const bool suggested = message.contains(" " + name + " ") || message.contains(" " + name + "?");
+            args.back() = option;
+            const bool accepted = parse(args).has_value();
+            EXPECT_EQ(suggested, unknown && accepted) << option << " " << message;
+        }
+    }
+}
+
 TEST_F(OptionValueTest, JsonOnlyCommandsSuggestJsonOutput) {
-    constexpr std::string_view hint = "Use --output json or leave --output out.";
+    constexpr std::string_view hint = "Omit --output for text. Use --output json for a single report without --watch.";
     expectRejection({"system", "-o", "text"}, {"-o text cannot be used with the 'system' command.", hint});
     expectRejection({"top", "-o", "csv"}, {"-o csv cannot be used with the 'top' command.", hint});
-    expectRejection({"summary", "-o", "csv"}, {"-o csv cannot be used with the 'summary' command.", hint});
+    expectRejection({"summary", "-o", "csv"}, {"-o csv cannot be used with the 'summary' command.",
+                                               "Use --output json or leave --output out."});
     expectRejection({"system", "--output=table"}, {"--output table cannot be used with the 'system' command.", hint});
+    expectRejection({"system", "--watch", "-o", "text"}, {"-o text", hint});
+    expectRejection({"top", "-o", "csv", "--watch"}, {"-o csv", hint});
 }
 
 TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {

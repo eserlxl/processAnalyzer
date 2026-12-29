@@ -162,8 +162,8 @@ namespace {
         std::cout << line << end;
     }
 
-    // Names the options that begin with the given text.
-    void reportUnknownOption(std::string_view word, std::string_view arg) {
+    void reportUnknownOption(std::string_view word, std::string_view arg, std::string_view paddedCommand,
+                             const std::unordered_set<std::string_view>& seenFilters) {
         std::cerr << "Error: Unknown option '" << word << "'.";
         std::string_view before = " Did you mean ";
         const auto suggest = [&](std::string_view name) {
@@ -173,14 +173,19 @@ namespace {
         };
         suggest("--help");
         suggest("--version");
-        for (const auto& scope : optionScopes) suggest(scope.name);
+        for (const auto& scope : optionScopes) {
+            if (scope.commands.contains(paddedCommand) && !seenFilters.contains(scope.filter)) {
+                suggest(scope.name);
+            }
+        }
         std::cerr << (before == " or " ? "?\n" : "\n");
     }
 
     // An optional number still belongs to its option when it has a fraction, a unit, or too many digits.
     bool isNumericArgument(std::string_view value) {
         const auto trimmed = utils::trim(value);
-        const size_t start = trimmed.starts_with('+') || trimmed.starts_with('-') ? 1 : 0;
+        size_t start = trimmed.starts_with('+') || trimmed.starts_with('-') ? 1 : 0;
+        if (start < trimmed.size() && trimmed[start] == '.') ++start;
         return start < trimmed.size() && trimmed[start] >= '0' && trimmed[start] <= '9';
     }
 
@@ -195,16 +200,6 @@ namespace {
             return std::nullopt;
         }
         return static_cast<T>(*parsed);
-    }
-
-    std::optional<uint16_t> parsePort(std::string_view value) {
-        constexpr int base10 = 10;
-        constexpr long kMaxPort = 65535;
-        const auto parsed = utils::toLong(value, base10);
-        if (!parsed || *parsed < 1 || *parsed > kMaxPort) {
-            return std::nullopt;
-        }
-        return static_cast<uint16_t>(*parsed);
     }
 
     // Resolve a signal spec for the `signal` command: either a number (0 = an
@@ -625,7 +620,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         const auto scope = findOptionScope(arg);
         if (scope == optionScopes.end()) {
             if (word.starts_with('-')) {
-                reportUnknownOption(word, arg);
+                reportUnknownOption(word, arg, paddedCommand, seenFilters);
             } else {
                 std::cerr << "Error: Unexpected argument '" << word << "'.\n";
             }
@@ -670,7 +665,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         };
 
         constexpr std::string_view memoryArgument = "an argument (KB)";
-        constexpr std::string_view memoryHint = "Use whole KB, for example 102400 for 100 MB.";
+        constexpr std::string_view memoryHint = "Use whole KB, for example 102400 for 100 MiB.";
         constexpr std::string_view threadsHint = "Use a whole number, 0 or more.";
         constexpr std::string_view priorityHint = "Use a whole number.";
         const auto readLimit = [&]<typename T>(std::optional<T>& limit, std::string_view requirement,
@@ -762,8 +757,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (!processOutputCommands.contains(paddedCommand)) {
                 if (format != "json") {
                     std::cerr << "Error: " << arg << ' ' << (value->empty() ? "''" : *value)
-                              << " cannot be used with the '" << args.command
-                              << "' command. Use --output json or leave --output out.\n";
+                              << " cannot be used with the '" << args.command << "' command. "
+                              << (args.command == "summary" ? "Use --output json or leave --output out.\n"
+                                  : "Omit --output for text. Use --output json for a single report without --watch.\n");
                     return std::nullopt;
                 }
                 args.outputFormat = format;
@@ -796,8 +792,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--local-port" || arg == "--remote-port") {
             const auto value = readValue(arg, "a port in 1-65535");
             if (!value) return std::nullopt;
-            const auto port = parsePort(*value);
-            if (!port) {
+            const auto port = parseIntWithinRange<uint16_t>(*value);
+            if (!port || *port == 0) {
                 std::cerr << "Error: Invalid port '" << *value << "' for " << arg << ". Use 1-65535.\n";
                 return std::nullopt;
             }

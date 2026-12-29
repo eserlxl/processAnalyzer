@@ -93,7 +93,8 @@ struct SortFieldSpec {
 void printUsage();
 
 // True when any process filter accepted by `top` is set; keep in sync with makeProcessFilter.
-// Without a filter, `top` reads only PIDs and stat/io instead of full process records.
+// Without filters, `top` needs only PIDs and stat/io for CPU and I/O sampling.
+// Selected columns can require full records afterward. Memory ranking always reads them.
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);
 
 } // namespace process_analyzer
