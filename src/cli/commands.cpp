@@ -828,7 +828,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
         const auto& procPath = analyzer.getProcPath();
         const auto mode = args.topByIo ? ProcessUsageMode::diskIo : ProcessUsageMode::cpu;
-        auto usages = topFiltering ? analyzer.getProcessUsage(pids, sample, mode)
+        // A direct PID lookup can open a thread directory that a listing of /proc omits.
+        auto usages = filter.pidFilter ? analyzer.getProcessUsage(pids, sample, mode)
             : Internal::sampleListedProcesses(procPath, pids, sample, mode);
         if (!usages) return samplingError(usages.error());
         if (args.topByIo) {

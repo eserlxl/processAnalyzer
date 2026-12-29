@@ -372,10 +372,11 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         }
         EXPECT_EQ(rootOpens, 1);
         EXPECT_EQ(systemStatOpens, args.selectedColumns.empty() ? 0 : 1);
-        EXPECT_EQ(statOpens, 2);
+        EXPECT_EQ(statOpens, args.name ? 3 : 2);
         const int ioReads = args.topByIo ? 2 : 0;
-        EXPECT_EQ(hiddenDetailOpens, ioReads);
-        EXPECT_EQ(shownDetailOpens > ioReads, !args.selectedColumns.empty());
+        const int filterReads = args.name ? 3 : 0; // status, io and cmdline
+        EXPECT_EQ(hiddenDetailOpens, ioReads + filterReads);
+        EXPECT_EQ(shownDetailOpens > ioReads + filterReads, !args.selectedColumns.empty());
     };
 
     checkReads();
@@ -383,6 +384,25 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     checkReads();
     args.topByIo = true;
     checkReads();
+    args.name = "worker";
+    checkReads();
+    args.topByIo = false;
+    checkReads();
+}
+
+TEST_F(CliCommandsTest, TopSkipsNonLeaderThreadId) {
+    ProcessAnalyzer live("/proc");
+    const std::jthread worker([&] {
+        args.command = "top";
+        args.pid = currentThreadId();
+        args.outputFormat = "json";
+        for (const bool byIo : {false, true}) {
+            args.topByIo = byIo;
+            out.str("");
+            EXPECT_EQ(runCommand(args, live), ExitStatus::noMatch);
+            EXPECT_EQ(out.str(), "[]\n");
+        }
+    });
 }
 
 TEST_F(UsageSamplingTest, TopUsesTheTimeOfEachRow) {
