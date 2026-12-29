@@ -29,8 +29,10 @@ For each new filter, test a process that matches and one that does not.
 
 | Addition | Files | Tests to extend | Guides |
 | :--- | :--- | :--- | :--- |
-| Filter | `include/analyzer/process_model.h`, `src/analyzer/internal/filter_helpers.cpp`, `include/cli/args.h`, `src/cli/args.cpp`, `src/cli/commands.cpp` | `EachStaticFilterSelectsItsProcess`, `EachConnectionFilterSelectsItsProcess` (`tests/cli/commands.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
+| Filter | `include/analyzer/process_model.h`, `src/analyzer/internal/filter_helpers.cpp`, `include/cli/args.h`, `src/cli/args.cpp` (`optionScopes`), `src/cli/commands.cpp` | `AcceptsEveryOptionInHelp` (`tests/cli/args.cpp`), `EachStaticFilterSelectsItsProcess`, `EachConnectionFilterSelectsItsProcess` (`tests/cli/commands.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
 | Column | `include/analyzer/process_model.h`, `src/analyzer/details.cpp`, `src/cli/output.cpp` (`columnSpecs`, `printVerticalProcessDetails`) | `EveryColumnShowsItsOwnValue` (`tests/cli/output.cpp`), `ListsEveryColumnAndSortKeyWithinWidth` (`tests/cli/args.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
 | Sort key | `include/analyzer/process_model.h`, `src/analyzer/query.cpp`, `src/cli/args.cpp` (`sortSpecs`) | `OrdersEveryFieldInBothDirections` (`tests/analyzer/query.cpp`), `SortKeysAreColumns` (`tests/cli/args.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
 | Part of `system` | `include/analyzer/system_model.h`, `include/analyzer/core.h`, `src/analyzer/system.cpp`, `include/cli/commands.h`, `src/cli/commands.cpp` | `SystemReportTest.ShowsEveryValue`, `NamesUnreadableParts` (`tests/cli/system_report.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/api-reference.md` |
 | Command | `src/cli/args.cpp`, `src/cli/commands.cpp` | `ChecksCommandOptions`, `HelpTakesThePlaceOfACommandOperand` (`tests/cli/args.cpp`) | `README.md`, `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1` |
+
+A flag or a text filter names its `ParsedArguments` member in its `optionScopes` entries (`flag` or `text`). The parser reads the value as a regular expression if the long name ends in `-regex`.

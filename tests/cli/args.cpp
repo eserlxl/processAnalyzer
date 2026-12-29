@@ -668,6 +668,8 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         expectParse({"list", option, value, option, value}, {std::string(option) + " was given more than once."});
     }
     expectParse({"show", "--pid", "1", "-p", "2"}, {"--pid was given more than once."});
+    expectParse({"show", "1", "-p", "bad"}, {"--pid was given more than once."});
+    expectParse({"list", "-p", "1", "--pid"}, {"--pid was given more than once."});
 
     // Non-filter options keep the last value.
     auto listArgv = makeArgv({
@@ -744,12 +746,17 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         {.args = {"top", "-o", "table", "--watch", "-o", "json"},
          .option = "--watch cannot be combined with", .conflict = "--output json"},
         {.args = {"top", "--io", "--mem"}, .option = "--io", .conflict = "--mem"},
+        {.args = {"top", "--io", "--mem", "--watch", "-o", "json"}, .option = "--io", .conflict = "--mem"},
         {.args = {"list", "--output", "json", "--field", "pid"}, .option = "--field", .conflict = "--output"},
         {.args = {"list", "--field", "pid", "--output", "table"}, .option = "--field", .conflict = "--output"},
         {.args = {"pid", "1", "--field", "pid", "--columns", "pid"}, .option = "--field", .conflict = "--columns"},
+        {.args = {"show", "1", "--field", "pid", "--columns", "pid", "-o", "tree"},
+         .option = "--field", .conflict = "--output"},
         {.args = {"list", "--columns", "pid", "--output", "vertical"}, .option = "--columns", .conflict = "--output vertical"},
         {.args = {"list", "--output", "tree", "--columns", "rss"}, .option = "--columns", .conflict = "--output tree"},
         {.args = {"show", "--pid", "1", "--threads", "--output", "json"}, .option = "--threads", .conflict = "--output json"},
+        {.args = {"show", "1", "--threads", "--environment", "-o", "json"},
+         .option = "--environment", .conflict = "--output json"},
         {.args = {"show", "--pid", "1", "--output", "table", "--children"}, .option = "--children", .conflict = "--output table"},
         {.args = {"show", "--pid", "1", "--perf", "100", "-o", "csv"}, .option = "--perf", .conflict = "--output csv"},
         {.args = {"pid", "1", "--output", "ndjson", "--environment"}, .option = "--environment", .conflict = "--output ndjson"},
@@ -1765,6 +1772,40 @@ private:
     std::streambuf* originalError = nullptr;
 };
 
+TEST_F(OptionValueTest, AcceptsEveryOptionInHelp) {
+    const auto commands = std::to_array<std::vector<std::string>>({
+        {"list"}, {"show", "1"}, {"top"}, {"system"}, {"summary"}, {"pid", "1"},
+        {"name", "worker"}, {"user", "root"}, {"signal", "1", "0"}, {"renice", "1", "5"}, {"affinity", "1", "0"},
+    });
+    const auto accepted = [&](const std::string& option) {
+        for (auto args : commands) {
+            args.push_back(option);
+            if (parse(args)) return true;
+            args.emplace_back();
+            for (const auto* value : {"1", "pid", "R", "asc", "json", "tcp", "listen"}) {
+                args.back() = value;
+                if (parse(args)) return true;
+            }
+        }
+        return false;
+    };
+
+    testing::internal::CaptureStdout();
+    printUsage();
+    std::istringstream lines(testing::internal::GetCapturedStdout());
+    bool found = false;
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.starts_with("  -")) continue;
+        std::istringstream words(line);
+        for (std::string option; words >> option && option.starts_with('-');) {
+            if (option.ends_with(',')) option.pop_back();
+            found = true;
+            EXPECT_TRUE(accepted(option)) << option;
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST_F(OptionValueTest, SortKeysAreColumns) {
     for (const auto& [name, expectedField] : sortFieldSpecs()) {
         const std::string key(name);
@@ -1804,7 +1845,11 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
     for (const std::string columns : {"", "pid,", "pid,,name"}) { // from an empty variable in a script
         expectRejection({"list", "--columns=" + columns}, {"Invalid column ''"});
     }
+    expectRejection({"list", "--columns", "pid,pid,bad"}, {"Duplicate column 'pid'"});
+    expectRejection({"list", "--columns", "pid,bad,pid"}, {"Invalid column 'bad'"});
+    expectRejection({"top", "--io", "--mem", "--count", "0"}, {"Invalid value for --count '0'"});
     expectRejection({"show"}, {"'show' command requires a PID"});
+    expectRejection({"show", "--threads", "--field", "pid"}, {"'show' command requires a PID"});
 }
 
 TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
@@ -1956,14 +2001,16 @@ TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
     for (const auto& args : std::to_array<std::vector<std::string>>({
              {"help"}, {"list", "-h"}, {"show", "--help"}, {"pid", "-h"}, {"name", "--help"},
              {"user", "-h"}, {"system", "--help"}, {"top", "-h"}, {"summary", "--help"},
-             {"signal", "--help"}, {"signal", "1", "--help"}, {"renice", "1", "-h"},
+             {"signal", "--help"}, {"signal", "1", "--help"}, {"signal", "bad", "--help"}, {"renice", "1", "-h"},
              {"affinity", "1", "--help"}, {"name", "worker", "-h"},
+             {"--help", "--bad"},
          })) {
         SCOPED_TRACE(testing::PrintToString(args));
         const auto parsed = parse(args);
         ASSERT_TRUE(parsed);
         EXPECT_TRUE(parsed->showHelp);
     }
+    expectRejection({"--bad", "--help"}, {"Unknown option '--bad'"});
 }
 
 TEST_F(OptionValueTest, VersionBehavesLikeHelpAndIsDocumented) {

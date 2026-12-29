@@ -32,14 +32,17 @@ namespace {
         std::string_view commands;
         // The long name of a filter, which is allowed once.
         std::string_view filter = {}; // NOLINT(readability-redundant-member-init) -- GCC wants it for entries without a filter
+        // Where a flag or a text goes. The other options have a branch in parseCommandLine().
+        bool ParsedArguments::*flag = nullptr;
+        std::optional<std::string> ParsedArguments::*text = nullptr;
     };
 
     constexpr auto optionScopes = std::to_array<OptionScope>({
         {.name = "--pid", .commands = " list name user show pid top summary ", .filter = "--pid"},
         {.name = "-p", .commands = " list name user show pid top summary ", .filter = "--pid"},
-        {.name = "--name", .commands = filterCommands, .filter = "--name"},
-        {.name = "--user", .commands = filterCommands, .filter = "--user"},
-        {.name = "-u", .commands = filterCommands, .filter = "--user"},
+        {.name = "--name", .commands = filterCommands, .filter = "--name", .text = &ParsedArguments::name},
+        {.name = "--user", .commands = filterCommands, .filter = "--user", .text = &ParsedArguments::user},
+        {.name = "-u", .commands = filterCommands, .filter = "--user", .text = &ParsedArguments::user},
         {.name = "--state", .commands = filterCommands, .filter = "--state"},
         {.name = "-s", .commands = filterCommands, .filter = "--state"},
         {.name = "--ppid", .commands = filterCommands, .filter = "--ppid"},
@@ -48,46 +51,53 @@ namespace {
         {.name = "--max-rss", .commands = filterCommands, .filter = "--max-rss"},
         {.name = "--min-threads", .commands = filterCommands, .filter = "--min-threads"},
         {.name = "--max-threads", .commands = filterCommands, .filter = "--max-threads"},
-        {.name = "--cmdline", .commands = filterCommands, .filter = "--cmdline"},
-        {.name = "--exec-path", .commands = filterCommands, .filter = "--exec-path"},
-        {.name = "--name-regex", .commands = filterCommands, .filter = "--name-regex"},
-        {.name = "--cmdline-regex", .commands = filterCommands, .filter = "--cmdline-regex"},
-        {.name = "--exec-path-regex", .commands = filterCommands, .filter = "--exec-path-regex"},
+        {.name = "--cmdline", .commands = filterCommands, .filter = "--cmdline",
+         .text = &ParsedArguments::cmdlineFilter},
+        {.name = "--exec-path", .commands = filterCommands, .filter = "--exec-path",
+         .text = &ParsedArguments::executablePathFilter},
+        {.name = "--name-regex", .commands = filterCommands, .filter = "--name-regex",
+         .text = &ParsedArguments::nameRegexPattern},
+        {.name = "--cmdline-regex", .commands = filterCommands, .filter = "--cmdline-regex",
+         .text = &ParsedArguments::cmdlineRegexPattern},
+        {.name = "--exec-path-regex", .commands = filterCommands, .filter = "--exec-path-regex",
+         .text = &ParsedArguments::executablePathRegexPattern},
         {.name = "--min-vm", .commands = filterCommands, .filter = "--min-vm"},
         {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
         {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
         {.name = "--max-priority", .commands = filterCommands, .filter = "--max-priority"},
         {.name = "--local-port", .commands = listingCommands, .filter = "--local-port"},
         {.name = "--remote-port", .commands = listingCommands, .filter = "--remote-port"},
-        {.name = "--remote-addr", .commands = listingCommands, .filter = "--remote-addr"},
-        {.name = "--remote-addr-regex", .commands = listingCommands, .filter = "--remote-addr-regex"},
+        {.name = "--remote-addr", .commands = listingCommands, .filter = "--remote-addr",
+         .text = &ParsedArguments::networkRemoteAddrFilter},
+        {.name = "--remote-addr-regex", .commands = listingCommands, .filter = "--remote-addr-regex",
+         .text = &ParsedArguments::networkRemoteAddrRegexPattern},
         {.name = "--net-protocol", .commands = listingCommands, .filter = "--net-protocol"},
         {.name = "--net-state", .commands = listingCommands, .filter = "--net-state"},
         {.name = "--sort-by", .commands = listingCommands},
         {.name = "--sort-order", .commands = listingCommands},
-        {.name = "--brief", .commands = listingCommands},
-        {.name = "-b", .commands = listingCommands},
+        {.name = "--brief", .commands = listingCommands, .flag = &ParsedArguments::briefMode},
+        {.name = "-b", .commands = listingCommands, .flag = &ParsedArguments::briefMode},
         {.name = "--columns", .commands = columnCommands},
         {.name = "--field", .commands = processOutputCommands},
-        {.name = "--no-truncate-cmdline", .commands = columnCommands},
+        {.name = "--no-truncate-cmdline", .commands = columnCommands, .flag = &ParsedArguments::noTruncateCmdline},
         {.name = "--output", .commands = " list name user show pid top system summary "},
         {.name = "-o", .commands = " list name user show pid top system summary "},
-        {.name = "--children", .commands = inspectionCommands},
-        {.name = "--descendants", .commands = inspectionCommands},
-        {.name = "--threads", .commands = inspectionCommands},
-        {.name = "--open-files", .commands = inspectionCommands},
-        {.name = "--network", .commands = inspectionCommands},
-        {.name = "--env", .commands = inspectionCommands},
-        {.name = "--environment", .commands = inspectionCommands},
-        {.name = "--maps", .commands = inspectionCommands},
-        {.name = "--limits", .commands = inspectionCommands},
-        {.name = "--cgroup", .commands = inspectionCommands},
-        {.name = "--affinity", .commands = inspectionCommands},
+        {.name = "--children", .commands = inspectionCommands, .flag = &ParsedArguments::showChildren},
+        {.name = "--descendants", .commands = inspectionCommands, .flag = &ParsedArguments::showDescendants},
+        {.name = "--threads", .commands = inspectionCommands, .flag = &ParsedArguments::showThreads},
+        {.name = "--open-files", .commands = inspectionCommands, .flag = &ParsedArguments::showOpenFiles},
+        {.name = "--network", .commands = inspectionCommands, .flag = &ParsedArguments::showNetworkConnections},
+        {.name = "--env", .commands = inspectionCommands, .flag = &ParsedArguments::showEnv},
+        {.name = "--environment", .commands = inspectionCommands, .flag = &ParsedArguments::showEnv},
+        {.name = "--maps", .commands = inspectionCommands, .flag = &ParsedArguments::showMemoryMaps},
+        {.name = "--limits", .commands = inspectionCommands, .flag = &ParsedArguments::showLimits},
+        {.name = "--cgroup", .commands = inspectionCommands, .flag = &ParsedArguments::showCgroupInfo},
+        {.name = "--affinity", .commands = inspectionCommands, .flag = &ParsedArguments::showAffinity},
         {.name = "--perf", .commands = inspectionCommands},
         {.name = "--watch", .commands = " system top "},
         {.name = "--count", .commands = " top "},
-        {.name = "--io", .commands = " top "},
-        {.name = "--mem", .commands = " top "},
+        {.name = "--io", .commands = " top ", .flag = &ParsedArguments::topByIo},
+        {.name = "--mem", .commands = " top ", .flag = &ParsedArguments::topByMem},
     });
 
     auto findOptionScope(std::string_view option) {
@@ -663,8 +673,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             inspectionOption = arg;
         }
 
-        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument",
-                                   bool text = false) -> std::optional<std::string_view> {
+        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument")
+                                   -> std::optional<std::string_view> {
             if (attachedValue) {
                 return std::exchange(attachedValue, std::nullopt);
             }
@@ -676,7 +686,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             }
             const std::string_view next = cliArgs[i + 1];
             if (requirement.empty() && !isNumericArgument(next)) return std::nullopt;
-            if (!text && !requirement.empty() && looksLikeOption(next)) {
+            if (!scope->text && !requirement.empty() && looksLikeOption(next)) {
                 std::cerr << "Error: " << valueOption << " needs a value, but '" << next << "' follows.\n";
                 return std::nullopt;
             }
@@ -699,17 +709,20 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             }
             return true;
         };
-        const auto readText = [&](std::string_view valueOption, std::optional<std::string>& target) {
-            target = readValue(valueOption, "an argument", true);
-            return target.has_value();
-        };
 
-        if (arg == "--pid" || arg == "-p") {
+        if (scope->flag) {
+            args.*scope->flag = true;
+        } else if (scope->text) {
+            const bool pattern = scope->filter.ends_with("-regex");
+            auto& text = args.*scope->text;
+            text = readValue(scope->filter, pattern ? "a pattern argument" : "an argument");
+            if (!text) return std::nullopt;
+            if (pattern && !compileFilterRegex(*text)) {
+                std::cerr << "Error: invalid regex for " << arg << " '" << *text << "'.\n";
+                return std::nullopt;
+            }
+        } else if (arg == "--pid" || arg == "-p") {
             if (!readPid(args, readValue("--pid"))) return std::nullopt;
-        } else if (arg == "--name") {
-            if (!readText(arg, args.name)) return std::nullopt;
-        } else if (arg == "--user" || arg == "-u") {
-            if (!readText("--user", args.user)) return std::nullopt;
         } else if (arg == "--state" || arg == "-s") {
             const auto value = readValue("--state");
             if (!value) return std::nullopt;
@@ -741,8 +754,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 std::cerr << "Error: Invalid sort order '" << *value << "'. Use 'asc' or 'desc'.\n";
                 return std::nullopt;
             }
-        } else if (arg == "--brief" || arg == "-b") {
-            args.briefMode = true;
         } else if (arg == "--columns") {
             const auto value = readValue("--columns");
             if (!value) return std::nullopt;
@@ -768,8 +779,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             args.singleField = field;
-        } else if (arg == "--no-truncate-cmdline") {
-            args.noTruncateCmdline = true;
         } else if (arg == "--output" || arg == "-o") {
             const auto value = readValue("--output");
             if (!value) return std::nullopt;
@@ -781,14 +790,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return rejectOutput();
             }
             args.outputFormat = std::move(format);
-        } else if (arg == "--children") {
-            args.showChildren = true;
-        } else if (arg == "--descendants") {
-            args.showDescendants = true;
-        } else if (arg == "--threads") {
-            args.showThreads = true;
-        } else if (arg == "--open-files") {
-            args.showOpenFiles = true;
         } else if (arg == "--ppid") {
             const auto value = readValue("--ppid");
             if (!value) return std::nullopt;
@@ -797,8 +798,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 std::cerr << "Error: Invalid PPID '" << *value << "'.\n";
                 return std::nullopt;
             }
-        } else if (arg == "--network") {
-            args.showNetworkConnections = true;
         } else if (arg == "--local-port" || arg == "--remote-port") {
             const auto value = readValue(arg, "a port in 1-65535");
             if (!value) return std::nullopt;
@@ -808,16 +807,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             (arg == "--local-port" ? args.networkLocalPort : args.networkRemotePort) = port;
-        } else if (arg == "--env" || arg == "--environment") {
-            args.showEnv = true;
-        } else if (arg == "--maps") {
-            args.showMemoryMaps = true;
-        } else if (arg == "--limits") {
-            args.showLimits = true;
-        } else if (arg == "--cgroup") {
-            args.showCgroupInfo = true;
-        } else if (arg == "--affinity") {
-            args.showAffinity = true;
         } else if (arg == "--perf" || arg == "--watch") {
             const auto value = readValue(arg, {});
             const auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
@@ -837,10 +826,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (!readLimit(args.topCount, "a positive integer argument", "Use a whole number, 1 or more.", 1)) {
                 return std::nullopt;
             }
-        } else if (arg == "--io") {
-            args.topByIo = true;
-        } else if (arg == "--mem") {
-            args.topByMem = true;
         } else if (arg == "--uid") {
             const auto value = readValue("--uid");
             if (!value) return std::nullopt;
@@ -865,12 +850,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (!readLimit(args.minThreads, "an argument", threadsHint)) return std::nullopt;
         } else if (arg == "--max-threads") {
             if (!readLimit(args.maxThreads, "an argument", threadsHint)) return std::nullopt;
-        } else if (arg == "--cmdline") {
-            if (!readText(arg, args.cmdlineFilter)) return std::nullopt;
-        } else if (arg == "--exec-path") {
-            if (!readText(arg, args.executablePathFilter)) return std::nullopt;
-        } else if (arg == "--remote-addr") {
-            if (!readText(arg, args.networkRemoteAddrFilter)) return std::nullopt;
         } else if (arg == "--net-protocol" || arg == "--net-state") {
             const auto value = readValue(arg);
             if (!value) return std::nullopt;
@@ -887,24 +866,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             (isProtocol ? args.networkProtocol : args.networkState) = std::move(normalized);
-        } else if (arg == "--name-regex" || arg == "--cmdline-regex" ||
-                   arg == "--exec-path-regex" || arg == "--remote-addr-regex") {
-            const auto value = readValue(arg, "a pattern argument", true);
-            if (!value) return std::nullopt;
-            std::string pattern(*value);
-            if (!compileFilterRegex(pattern)) {
-                std::cerr << "Error: invalid regex for " << arg << " '" << pattern << "'.\n";
-                return std::nullopt;
-            }
-            if (arg == "--name-regex") {
-                args.nameRegexPattern = std::move(pattern);
-            } else if (arg == "--cmdline-regex") {
-                args.cmdlineRegexPattern = std::move(pattern);
-            } else if (arg == "--exec-path-regex") {
-                args.executablePathRegexPattern = std::move(pattern);
-            } else {
-                args.networkRemoteAddrRegexPattern = std::move(pattern);
-            }
         } else if (arg == "--min-vm") {
             if (!readLimit(args.minVmKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--max-vm") {
@@ -912,6 +873,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--min-priority" || arg == "--max-priority") {
             auto& priority = arg == "--min-priority" ? args.minPriority : args.maxPriority;
             if (!readLimit(priority, "an argument", priorityHint, std::numeric_limits<int>::min())) return std::nullopt;
+        } else {
+            std::cerr << "Error: Unhandled option '" << arg << "'.\n";
+            return std::nullopt;
         }
         if (attachedValue) {
             std::cerr << "Error: " << arg << " does not take a value.\n";
