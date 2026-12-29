@@ -29,7 +29,6 @@ struct ProcessInfo {
     long long elapsedSeconds = 0; // Seconds since the process started
     std::string executablePath; // Path to the executable file (symlink /proc/<pid>/exe)
     std::string currentWorkingDirectory; // Current working directory (symlink /proc/<pid>/cwd)
-    std::vector<std::string> environmentVariables; // Always empty. Use getProcessEnvironment(pid) for KEY=VALUE entries.
     long long cpuUserTimeTicks = 0; // User mode CPU time in clock ticks
     long long cpuKernelTimeTicks = 0; // Kernel mode CPU time in clock ticks
     long long ioReadBytes = 0;      // Total bytes fetched from storage (read_bytes of /proc/<pid>/io)
