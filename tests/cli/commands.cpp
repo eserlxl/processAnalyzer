@@ -708,7 +708,7 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
     EXPECT_EQ(output(), "worker\n");
     args.singleField.reset();
     args.outputFormat = "csv";
-    EXPECT_EQ(output(), "pid,user,name,state,rss\n200,Unknown,worker,R,300\n");
+    EXPECT_EQ(output(), "pid,user,name,state,rss_kb\n200,Unknown,worker,R,300\n");
 }
 
 TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
@@ -718,7 +718,7 @@ TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
         out.str("");
         expectSuccess();
         EXPECT_EQ(out.str().substr(0, out.str().find('\n')),
-                  all ? "pid,user,name,state,rss,vm,threads,cmdline" : "pid,user,name,state,rss");
+                  all ? "pid,user,name,state,rss_kb,vm_kb,threads,cmdline" : "pid,user,name,state,rss_kb");
         for (const char* format : {"table", "json", "ndjson"}) {
             args.outputFormat = format;
             out.str("");

@@ -68,6 +68,7 @@ namespace {
 
     struct ColumnSpec {
         std::string_view name;
+        std::string_view key;
         std::string_view unit; // follows the name in the header of a table
         std::size_t width;
         bool numeric;
@@ -76,7 +77,8 @@ namespace {
 
     // A column that shows one member. Its value is unknown while one of the flags is false.
     template <auto Member, auto... Flags>
-    constexpr ColumnSpec column(std::string_view name, std::size_t width, std::string_view unit = "") {
+    constexpr ColumnSpec column(std::string_view name, std::string_view key, std::size_t width,
+                                std::string_view unit = "") {
         constexpr bool isNumber = std::is_arithmetic_v<std::remove_cvref_t<decltype(ProcessInfo{}.*Member)>>;
         const auto value = [](const ProcessInfo& info) -> std::optional<std::string> {
             if (!((info.*Flags) && ...)) return std::nullopt;
@@ -86,43 +88,45 @@ namespace {
                 return info.*Member;
             }
         };
-        return {.name = name, .unit = unit, .width = width, .numeric = isNumber, .value = value};
+        return {.name = name, .key = key, .unit = unit, .width = width, .numeric = isNumber, .value = value};
     }
 
     constexpr auto columnSpecs = std::to_array<ColumnSpec>({
-        column<&ProcessInfo::pid>("pid", 8),
-        column<&ProcessInfo::ppid>("ppid", 8),
-        column<&ProcessInfo::uid, &ProcessInfo::uidKnown>("uid", 10),
-        column<&ProcessInfo::username>("user", 15),
-        column<&ProcessInfo::name>("name", 25),
-        column<&ProcessInfo::state>("state", 12),
-        column<&ProcessInfo::residentMemory>("rss", 10, "(KB)"),
-        column<&ProcessInfo::virtualMemory>("vm", 10, "(KB)"),
-        column<&ProcessInfo::threadCount>("threads", 8),
-        column<&ProcessInfo::cmdline>("cmdline", 40),
+        column<&ProcessInfo::pid>("pid", "pid", 8),
+        column<&ProcessInfo::ppid>("ppid", "ppid", 8),
+        column<&ProcessInfo::uid, &ProcessInfo::uidKnown>("uid", "uid", 10),
+        column<&ProcessInfo::username>("user", "user", 15),
+        column<&ProcessInfo::name>("name", "name", 25),
+        column<&ProcessInfo::state>("state", "state", 12),
+        column<&ProcessInfo::residentMemory>("rss", "rss_kb", 10, "(KB)"),
+        column<&ProcessInfo::virtualMemory>("vm", "vm_kb", 10, "(KB)"),
+        column<&ProcessInfo::threadCount>("threads", "threads", 8),
+        column<&ProcessInfo::cmdline>("cmdline", "cmdline", 40),
         {
-            .name = "start-time", .unit = " (UTC)", .width = 22, .numeric = false,
+            .name = "start-time", .key = "start_time", .unit = " (UTC)", .width = 22, .numeric = false,
             .value = [](const ProcessInfo& info) -> std::optional<std::string> {
                 if (!info.startTimeKnown) return std::nullopt;
                 return utils::formatTimestamp(info.startTimeUnix).value_or("N/A");
             },
         },
-        column<&ProcessInfo::elapsedTime, &ProcessInfo::startTimeKnown>("elapsed-time", 16),
-        column<&ProcessInfo::executablePath>("exec-path", 30),
-        column<&ProcessInfo::nice>("nice", 6),
-        column<&ProcessInfo::currentWorkingDirectory>("cwd", 30),
+        column<&ProcessInfo::elapsedTime, &ProcessInfo::startTimeKnown>("elapsed-time", "elapsed_time_seconds", 16),
+        column<&ProcessInfo::executablePath>("exec-path", "exec_path", 30),
+        column<&ProcessInfo::nice>("nice", "nice", 6),
+        column<&ProcessInfo::currentWorkingDirectory>("cwd", "cwd", 30),
         {
-            .name = "cpu-time", .unit = "(TICKS)", .width = 15, .numeric = true,
+            .name = "cpu-time", .key = "cpu_time_seconds", .unit = "(TICKS)", .width = 15, .numeric = true,
             .value = [](const ProcessInfo& info) -> std::optional<std::string> {
                 return std::to_string(static_cast<unsigned long long>(info.cpuUserTimeTicks) + info.cpuKernelTimeTicks);
             },
         },
-        column<&ProcessInfo::cpuUserTimeTicks>("cpu-user-time", 20, "(TICKS)"),
-        column<&ProcessInfo::cpuKernelTimeTicks>("cpu-kernel-time", 22, "(TICKS)"),
-        column<&ProcessInfo::ioReadBytes, &ProcessInfo::ioAvailable>("io-read", 16, "(B)"),
-        column<&ProcessInfo::ioWriteBytes, &ProcessInfo::ioAvailable>("io-write", 16, "(B)"),
-        column<&ProcessInfo::priority>("priority", 8),
+        column<&ProcessInfo::cpuUserTimeTicks>("cpu-user-time", "cpu_user_time_seconds", 20, "(TICKS)"),
+        column<&ProcessInfo::cpuKernelTimeTicks>("cpu-kernel-time", "cpu_kernel_time_seconds", 22, "(TICKS)"),
+        column<&ProcessInfo::ioReadBytes, &ProcessInfo::ioAvailable>("io-read", "io_read_bytes", 16, "(B)"),
+        column<&ProcessInfo::ioWriteBytes, &ProcessInfo::ioAvailable>("io-write", "io_write_bytes", 16, "(B)"),
+        column<&ProcessInfo::priority>("priority", "priority", 8),
     });
+
+    static_assert(std::ranges::all_of(columnSpecs, [](const ColumnSpec& spec) { return !spec.key.empty(); }));
 
     const ColumnSpec& columnSpec(std::string_view name) {
         const auto spec = std::ranges::find(columnSpecs, name, &ColumnSpec::name);
@@ -310,7 +314,12 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
 
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns) {
     // Header
-    std::cout << utils::join(columns, ",") << '\n';
+    std::vector<std::string> headers;
+    headers.reserve(columns.size());
+    for (const auto& col : columns) {
+        headers.emplace_back(columnSpec(col).key);
+    }
+    std::cout << utils::join(headers, ",") << '\n';
 
     // Rows
     for (const auto& info : processes) {
@@ -332,12 +341,13 @@ void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vecto
 namespace {
     std::string jsonKeyValue(const ProcessInfo& info, const std::string& col) {
         const auto& spec = columnSpec(col);
+        const std::string key = "\"" + std::string(spec.key) + "\": ";
         const auto value = spec.value(info);
-        if (!value) return "\"" + col + "\": null";
+        if (!value) return key + "null";
         if (spec.numeric) {
-            return "\"" + col + "\": " + *value;
+            return key + *value;
         }
-        return "\"" + col + "\": \"" + jsonEscape(*value) + "\"";
+        return key + '"' + jsonEscape(*value) + '"';
     }
 } // namespace
 

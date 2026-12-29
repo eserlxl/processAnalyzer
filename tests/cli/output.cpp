@@ -257,15 +257,15 @@ TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
     testing::internal::CaptureStdout();
     printProcessJson(records, columns);
     const auto json = testing::internal::GetCapturedStdout();
-    EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start-time\": \"1970-01-01 00:00:00\",\n"
-                    "    \"elapsed-time\": \"0s\",\n    \"nice\": -5\n  },\n  {\n"
-                    "    \"uid\": null,\n    \"start-time\": null,\n    \"elapsed-time\": null,\n    \"nice\": 0\n  }\n]\n");
+    EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start_time\": \"1970-01-01 00:00:00\",\n"
+                    "    \"elapsed_time_seconds\": \"0s\",\n    \"nice\": -5\n  },\n  {\n"
+                    "    \"uid\": null,\n    \"start_time\": null,\n    \"elapsed_time_seconds\": null,\n    \"nice\": 0\n  }\n]\n");
 
     testing::internal::CaptureStdout();
     printProcessNdjson(records, columns);
     const auto ndjson = testing::internal::GetCapturedStdout();
-    EXPECT_EQ(ndjson, "{\"uid\": 1000, \"start-time\": \"1970-01-01 00:00:00\", \"elapsed-time\": \"0s\", \"nice\": -5}\n"
-                      "{\"uid\": null, \"start-time\": null, \"elapsed-time\": null, \"nice\": 0}\n");
+    EXPECT_EQ(ndjson, "{\"uid\": 1000, \"start_time\": \"1970-01-01 00:00:00\", \"elapsed_time_seconds\": \"0s\", \"nice\": -5}\n"
+                      "{\"uid\": null, \"start_time\": null, \"elapsed_time_seconds\": null, \"nice\": 0}\n");
 }
 
 TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
@@ -295,7 +295,7 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
     testing::internal::CaptureStdout();
     printProcessCsv(records, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "cpu-time,cpu-user-time,cpu-kernel-time,io-read,io-write,priority\n"
+              "cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,io_read_bytes,io_write_bytes,priority\n"
               "5,3,2,1234567890123456789,4294967296,-2\n0,0,0,N/A,N/A,0\n");
 
     for (const auto print : {printProcessJson, printProcessNdjson}) {
@@ -303,9 +303,9 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
         print(records, columns);
         const auto output = testing::internal::GetCapturedStdout();
         for (const char* entry : {
-                 "\"cpu-time\": 5", "\"cpu-user-time\": 3", "\"cpu-kernel-time\": 2",
-                 "\"io-read\": 1234567890123456789", "\"io-write\": 4294967296", "\"priority\": -2",
-                 "\"io-read\": null", "\"io-write\": null",
+                 "\"cpu_time_seconds\": 5", "\"cpu_user_time_seconds\": 3", "\"cpu_kernel_time_seconds\": 2",
+                 "\"io_read_bytes\": 1234567890123456789", "\"io_write_bytes\": 4294967296", "\"priority\": -2",
+                 "\"io_read_bytes\": null", "\"io_write_bytes\": null",
              }) {
             EXPECT_TRUE(output.contains(entry)) << entry << '\n' << output;
         }
@@ -342,10 +342,31 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     testing::internal::CaptureStdout();
     printProcessNdjson({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              R"({"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss": 2048, )"
-              R"("vm": 4096, "threads": 3, "cmdline": "bash -c true", "start-time": "2009-02-13 23:31:30", )"
-              R"("elapsed-time": "5s", "exec-path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu-time": 6, )"
-              R"("cpu-user-time": 4, "cpu-kernel-time": 2, "io-read": 512, "io-write": 640, "priority": 16})" "\n");
+              R"({"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss_kb": 2048, )"
+              R"("vm_kb": 4096, "threads": 3, "cmdline": "bash -c true", "start_time": "2009-02-13 23:31:30", )"
+              R"("elapsed_time_seconds": "5s", "exec_path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu_time_seconds": 6, )"
+              R"("cpu_user_time_seconds": 4, "cpu_kernel_time_seconds": 2, "io_read_bytes": 512, "io_write_bytes": 640, "priority": 16})" "\n");
+
+    testing::internal::CaptureStdout();
+    printProcessJson({info}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "[\n  {\n"
+              "    \"pid\": 1234,\n    \"ppid\": 1,\n    \"uid\": 1000,\n    \"user\": \"alice\",\n"
+              "    \"name\": \"bash\",\n    \"state\": \"S\",\n    \"rss_kb\": 2048,\n    \"vm_kb\": 4096,\n"
+              "    \"threads\": 3,\n    \"cmdline\": \"bash -c true\",\n    \"start_time\": \"2009-02-13 23:31:30\",\n"
+              "    \"elapsed_time_seconds\": \"5s\",\n    \"exec_path\": \"/bin/bash\",\n    \"nice\": -4,\n"
+              "    \"cwd\": \"/home/alice\",\n    \"cpu_time_seconds\": 6,\n    \"cpu_user_time_seconds\": 4,\n"
+              "    \"cpu_kernel_time_seconds\": 2,\n    \"io_read_bytes\": 512,\n    \"io_write_bytes\": 640,\n"
+              "    \"priority\": 16\n  }\n]\n");
+
+    testing::internal::CaptureStdout();
+    printProcessCsv({info}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,elapsed_time_seconds,"
+              "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
+              "io_read_bytes,io_write_bytes,priority\n"
+              "1234,1,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13 23:31:30,5s,/bin/bash,-4,/home/alice,"
+              "6,4,2,512,640,16\n");
 
     testing::internal::CaptureStdout();
     printProcessTable({info}, columns, false);
