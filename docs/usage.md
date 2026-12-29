@@ -24,6 +24,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [Inspection Options](#inspection-options)
   - [General Options](#general-options)
 - [Exit Status](#exit-status)
+- [Safety](#safety)
 - [Practical Examples](#-practical-examples)
   - [Basic Process Listing](#basic-process-listing)
   - [Advanced Filtering and Sorting](#advanced-filtering-and-sorting)
@@ -77,7 +78,7 @@ that container.
 The `show` command reports details for one process (`show <PID>`,
 `show --pid <PID>` / `-p <PID>`, or `pid <PID>`). Inspection options add children,
 descendants, open files, sockets, threads, environment, maps, limits, cgroups,
-affinity, and live performance; some details require `sudo`.
+affinity, and live performance; some details require `sudo` (see [Safety](#safety)).
 
 The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and full command line.
 
@@ -593,7 +594,7 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 
 Use these options with the default detailed report from `show` or `pid`, which
 is also `--output vertical`, to include additional sections. Some sections may
-require `sudo`. If a section cannot be read, the process has exited, or the PID
+require `sudo` (see [Safety](#safety)). If a section cannot be read, the process has exited, or the PID
 now belongs to another process, the command skips that section and reports the
 error on standard error. It prints the other sections and exits with status 3.
 Inspection options conflict with `--columns`, `--field`, and explicit table,
@@ -641,6 +642,15 @@ The exit status follows `pgrep`:
 
 A runtime failure outweighs "no match". With `--watch`, a frame without a match keeps the command running; a failure ends it with status `3`.
 If `/proc` contains no process directories at all (for example when it is not mounted), `list`, `name`, `user`, `top`, and `summary` report an error on standard error, write nothing to standard output, and exit with status `3`.
+
+---
+
+## Safety
+
+- **Process control:** `signal`, `renice`, and `affinity` act on the real process at once and ask no question.
+- **Privileges and containers:** Without root, the program cannot read details such as open files, environments, memory maps, I/O counters, or sockets of other users' processes (and some of your own, such as set-user-ID programs). Use `sudo` when you need them; root in a container may still lack `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`.
+- **Capabilities and `sudo` rules:** Do not give the program file capabilities (such as `setcap cap_sys_ptrace+ep`) while every user may run it: each of them could then read the environments and memory maps of all processes. A `sudo` rule that allows the program allows `signal`, `renice`, and `affinity` as well; name the allowed commands in the rule, for example `list` and `system`.
+- **Sensitive output:** Command lines and environment variables can contain passwords. Review an export before sharing it.
 
 ---
 

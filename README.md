@@ -79,9 +79,10 @@ A stream ends silently when the scan fails; `snapshot()` and `queryProcesses()` 
 ## Safety
 
 - `signal`, `renice`, and `affinity` act on the real process at once and ask no question.
-- Without root, the program cannot read everything about the processes of other users, for example their open files and environment. Use `sudo` when you need these details.
-- Command lines and environment variables can contain passwords. Read an export before you share it.
-- Report security problems privately as described in [SECURITY.md](SECURITY.md).
+- Reading details of other users' processes (such as open files and environment) requires `sudo`; in a container, root may still lack `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`.
+- Do not give the program file capabilities (`setcap`) while every user may run it, and name only allowed commands (such as `list` and `system`) in `sudo` rules.
+- Command lines and environment variables can contain passwords. Review an export before sharing it.
+- See [Safety in the Usage Guide](docs/usage.md#safety) for details, and [SECURITY.md](SECURITY.md) to report security problems privately.
 
 ## Documentation
 

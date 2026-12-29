@@ -24,7 +24,7 @@ Include `analyzer/core.h` to use `ProcessAnalyzer`.
 ProcessAnalyzer analyzer;
 ```
 
--   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
+-   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. It follows links in that directory, so pass only a trusted path. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
 Several threads may call any function of one analyzer at the same time. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
