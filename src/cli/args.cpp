@@ -104,13 +104,6 @@ namespace {
         return arg.starts_with("--") ? arg.find('=') : std::string_view::npos;
     }
 
-    bool isKnownOption(std::string_view arg) {
-        const auto option = arg.substr(0, optionEquals(arg));
-        // Value-specific scope entries apply after the value has been parsed.
-        return option.starts_with('-') && !option.contains(' ') &&
-               (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
-    }
-
     constexpr auto networkProtocols = std::to_array<std::string_view>({"TCP", "UDP", "TCP6", "UDP6"});
     constexpr auto networkStates = std::to_array<std::string_view>({
         "ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT",
@@ -263,7 +256,7 @@ namespace {
     }
 
     bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs) {
-        if (cliArgs.empty() || std::string_view(cliArgs.front()).starts_with("-")) {
+        if (cliArgs.empty() || std::string_view(cliArgs.front()).starts_with('-')) {
             args.command = "list";
             return true;
         }
@@ -313,9 +306,9 @@ namespace {
         if (hasTextOperand) {
             const auto value = readOperand(command == "name" ? "process name" : "username");
             if (!value) return false;
-            if (isKnownOption(*value)) {
+            if (value->starts_with('-')) {
                 std::cerr << "Error: Expected a value for '" << command << "', got '"
-                          << *value << "'. Use list --" << command << "=VALUE.\n";
+                          << *value << "'. Use list --" << command << " TEXT.\n";
                 return false;
             }
             (command == "name" ? args.name : args.user) = *value;
@@ -480,6 +473,13 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
     }
 }
 
+bool isKnownOption(std::string_view arg) {
+    const auto option = arg.substr(0, optionEquals(arg));
+    // Value-specific scope entries apply after the value has been parsed.
+    return option.starts_with('-') && !option.contains(' ') &&
+           (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
+}
+
 void printUsage() {
     std::cout << "Usage: processAnalyzer [command] [options]\n"
               << "Commands:\n"
@@ -588,8 +588,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         }
         std::string_view option = arg;
 
-        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument",
-                                   bool text = false) -> std::optional<std::string_view> {
+        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument")
+            -> std::optional<std::string_view> {
             if (attachedValue) {
                 return std::exchange(attachedValue, std::nullopt);
             }
@@ -600,11 +600,6 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             const std::string_view next = cliArgs[i + 1];
-            if (text && isKnownOption(next)) {
-                std::cerr << "Error: Expected a value for " << valueOption << ", got '" << next
-                          << "'. Use " << valueOption << "=VALUE.\n";
-                return std::nullopt;
-            }
             if (requirement.empty() && !isIntegerArgument(next)) return std::nullopt;
             ++i;
             return next;
@@ -623,7 +618,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             return true;
         };
         const auto readText = [&](std::string_view valueOption, std::optional<std::string>& target) {
-            target = readValue(valueOption, "an argument", true);
+            target = readValue(valueOption);
             return target.has_value();
         };
 
@@ -822,7 +817,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             (isProtocol ? args.networkProtocol : args.networkState) = std::move(normalized);
         } else if (arg == "--name-regex" || arg == "--cmdline-regex" ||
                    arg == "--exec-path-regex" || arg == "--remote-addr-regex") {
-            const auto value = readValue(arg, "a pattern argument", true);
+            const auto value = readValue(arg, "a pattern argument");
             if (!value) return std::nullopt;
             std::string pattern(*value);
             if (!compileFilterRegex(pattern)) {

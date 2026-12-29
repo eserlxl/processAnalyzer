@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <optional>
 #include <regex>
@@ -75,6 +76,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
 // Empty when the pattern is no valid regular expression.
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
+
+// True when arg is one of this program's option names (or --option=VALUE).
+[[nodiscard]] bool isKnownOption(std::string_view arg);
 
 void printUsage();
 

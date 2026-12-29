@@ -1805,25 +1805,46 @@ TEST_F(OptionValueTest, AcceptsUnsignedUidThroughKernelMaximum) {
     }
 }
 
-TEST_F(OptionValueTest, RecognizedOptionsRequireAnExplicitTextValue) {
-    expectRejection({"list", "--name", "--user", "root"}, {"'--user'", "--name=VALUE"});
-    expectRejection({"list", "--name", "--brief"}, {"'--brief'", "--name=VALUE"});
-    expectRejection({"list", "--name", "--user=root"}, {"'--user=root'", "--name=VALUE"});
-    expectRejection({"list", "--cmdline-regex", "-o"}, {"'-o'", "--cmdline-regex=VALUE"});
-    expectRejection({"list", "-u", "--help"}, {"'--help'", "--user=VALUE"});
-    expectRejection({"name", "--brief"}, {"'--brief'", "list --name=VALUE"});
-    expectRejection({"user", "--name=worker"}, {"'--name=worker'", "list --user=VALUE"});
+TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
+    const auto parsed = parse({
+        "list",
+        "--name", "--brief",
+        "-u", "--help",
+        "--cmdline", "--watch",
+        "--exec-path", "--user=root",
+        "--name-regex", "-o",
+        "--cmdline-regex", "--brief",
+        "--exec-path-regex", "--output",
+        "--remote-addr", "-b",
+        "--remote-addr-regex", "--pid",
+    });
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->name, "--brief");
+    EXPECT_EQ(parsed->user, "--help");
+    EXPECT_EQ(parsed->cmdlineFilter, "--watch");
+    EXPECT_EQ(parsed->executablePathFilter, "--user=root");
+    EXPECT_EQ(parsed->nameRegexPattern, "-o");
+    EXPECT_EQ(parsed->cmdlineRegexPattern, "--brief");
+    EXPECT_EQ(parsed->executablePathRegexPattern, "--output");
+    EXPECT_EQ(parsed->networkRemoteAddrFilter, "-b");
+    EXPECT_EQ(parsed->networkRemoteAddrRegexPattern, "--pid");
 
-    const auto literal = parse({
-        "list", "--name=--user", "--cmdline", "--config", "--exec-path", "--output json",
+    const auto attached = parse({
+        "list", "--name=--user", "--cmdline=--config", "--exec-path=--output json",
         "--remote-addr=", "--name-regex=--brief",
     });
-    ASSERT_TRUE(literal);
-    EXPECT_EQ(literal->name, "--user");
-    EXPECT_EQ(literal->cmdlineFilter, "--config");
-    EXPECT_EQ(literal->executablePathFilter, "--output json");
-    EXPECT_EQ(literal->networkRemoteAddrFilter, "");
-    EXPECT_EQ(literal->nameRegexPattern, "--brief");
+    ASSERT_TRUE(attached);
+    EXPECT_EQ(attached->name, "--user");
+    EXPECT_EQ(attached->cmdlineFilter, "--config");
+    EXPECT_EQ(attached->executablePathFilter, "--output json");
+    EXPECT_EQ(attached->networkRemoteAddrFilter, "");
+    EXPECT_EQ(attached->nameRegexPattern, "--brief");
+
+    for (const char* dashWord : {"--brief", "--config", "-x", "-"}) {
+        expectRejection({"name", dashWord}, {std::string("'") + dashWord + "'", "Use list --name TEXT"});
+        expectRejection({"user", dashWord}, {std::string("'") + dashWord + "'", "Use list --user TEXT"});
+    }
+    expectRejection({"user", "--name=worker"}, {"'--name=worker'", "Use list --user TEXT"});
 }
 
 TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
@@ -1855,8 +1876,11 @@ TEST_F(OptionValueTest, VersionBehavesLikeHelpAndIsDocumented) {
         EXPECT_FALSE(parsed->showHelp);
     }
     expectRejection({"list", "--version=yes"}, {"--version does not take a value"});
-    expectRejection({"list", "-u", "--version"}, {"'--version'", "--user=VALUE"});
-    expectRejection({"list", "-u", "-V"}, {"'-V'", "--user=VALUE"});
+    const auto text = parse({"list", "-u", "--version", "--name", "-V"});
+    ASSERT_TRUE(text);
+    EXPECT_FALSE(text->showVersion);
+    EXPECT_EQ(text->user, "--version");
+    EXPECT_EQ(text->name, "-V");
 
     testing::internal::CaptureStdout();
     printUsage();

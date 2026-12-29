@@ -4,6 +4,7 @@
 #include "cli/commands.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <fcntl.h>
@@ -181,6 +182,21 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
 // An empty search does not prove that there is no such process.
 // To be called behind the output, because `top --watch` clears the terminal just before it.
 void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
+    for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
+             {"--name", &args.name},
+             {"--user", &args.user},
+             {"--cmdline", &args.cmdlineFilter},
+             {"--exec-path", &args.executablePathFilter},
+             {"--name-regex", &args.nameRegexPattern},
+             {"--cmdline-regex", &args.cmdlineRegexPattern},
+             {"--exec-path-regex", &args.executablePathRegexPattern},
+             {"--remote-addr", &args.networkRemoteAddrFilter},
+             {"--remote-addr-regex", &args.networkRemoteAddrRegexPattern},
+         })) {
+        if (*text && isKnownOption(**text)) {
+            std::cerr << "Note: '" << **text << "' was taken as the text of " << option << ".\n";
+        }
+    }
     if (filter.userFilter && !filter.uidFilter) {
         std::cerr << "Note: no account named '" << *filter.userFilter << "' was found.\n";
     }

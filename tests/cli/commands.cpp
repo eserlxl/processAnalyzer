@@ -515,6 +515,34 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     EXPECT_EQ(out.str(), "200\n");
 
     args.name.reset();
+    args.cmdlineFilter = "--brief";
+    EXPECT_EQ(note(), "Note: '--brief' was taken as the text of --cmdline.\n");
+    args.cmdlineFilter = "--config";
+    EXPECT_EQ(note(), "");
+    mockProc.buildProcess(workerPid).withName("worker").withCmdline({"worker", "--brief"}).create();
+    args.cmdlineFilter = "--brief";
+    EXPECT_EQ(note(ExitStatus::ok), "");
+    EXPECT_EQ(out.str(), "200\n");
+    mockProc.buildProcess(workerPid).withName("worker").create();
+    args.cmdlineFilter.reset();
+
+    for (const auto& [option, member, value] : std::to_array<std::tuple<const char*, std::optional<std::string> ParsedArguments::*, const char*>>({
+             {"--name", &ParsedArguments::name, "--brief"},
+             {"--user", &ParsedArguments::user, "--watch"},
+             {"--cmdline", &ParsedArguments::cmdlineFilter, "-b"},
+             {"--exec-path", &ParsedArguments::executablePathFilter, "--output"},
+             {"--name-regex", &ParsedArguments::nameRegexPattern, "--user=root"},
+             {"--cmdline-regex", &ParsedArguments::cmdlineRegexPattern, "--help"},
+             {"--exec-path-regex", &ParsedArguments::executablePathRegexPattern, "-s"},
+             {"--remote-addr", &ParsedArguments::networkRemoteAddrFilter, "--brief"},
+             {"--remote-addr-regex", &ParsedArguments::networkRemoteAddrRegexPattern, "--watch"},
+         })) {
+        SCOPED_TRACE(option);
+        args.*member = value;
+        EXPECT_TRUE(note().contains(std::format("Note: '{}' was taken as the text of {}.\n", value, option))) << err.str();
+        (args.*member).reset();
+    }
+
     args.networkPortFilter = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
     EXPECT_EQ(note(), "");
