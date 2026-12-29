@@ -136,7 +136,7 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
     constexpr unsigned long written = 1'000'000;
     const auto busy = MockProc::ProcStatData{.pid = workerPid, .comm = "worker", .utime = hoursOfTicks};
     mockProc->buildProcess(workerPid).withStat(busy).withIoStats({.writeBytes = written}).create();
-    const auto args = parseCommand({"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--perf", "20"});
+    const auto args = parseCommand({"show", "--pid", std::to_string(workerPid), "--perf", "20"});
     ASSERT_TRUE(args.has_value());
     // The process record takes the first read.
     const auto dir = mockRootPath / std::to_string(workerPid);
@@ -153,7 +153,7 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
     const auto busyTicks = static_cast<unsigned long>(ProcessAnalyzer::getSystemClockTicksPerSecond().value()) * 10;
-    auto args = parseCommand({"processAnalyzer", "top", "--count", "1"});
+    auto args = parseCommand({"top", "--count", "1"});
     ASSERT_TRUE(args);
     for (const auto& [withSystemStat, expected] : {
              std::pair{false, R"(=== Top processes by CPU \(500 ms sample\) ===\nPID         CPU%  NAME\n200 +([0-9]+\.[0-9])  busy\n)"},
@@ -180,7 +180,7 @@ TEST_F(UsageSamplingTest, TopShowsFifteenEqualValuesInPidOrder) {
     }
     const std::vector expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     const std::regex row("\n([0-9]+) ");
-    auto args = parseCommand({"processAnalyzer", "top"});
+    auto args = parseCommand({"top"});
     ASSERT_TRUE(args);
     for (const auto& [byMemory, byIo] : {std::pair{false, false}, {false, true}, {true, false}}) {
         args->topByMem = byMemory;
@@ -206,8 +206,8 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
         mockProc->buildProcess(workerPid).withName("writer").withIoStats({.writeBytes = 4 * unit}).create();
         mockProc->buildProcess(bothPid).withName("both").withIoStats({.readBytes = 3 * unit, .writeBytes = 3 * unit}).create();
-        const auto args = json ? parseCommand({"processAnalyzer", "top", "--io", "--output", "json"})
-                               : parseCommand({"processAnalyzer", "top", "--io"});
+        const auto args = json ? parseCommand({"top", "--io", "--output", "json"})
+                               : parseCommand({"top", "--io"});
         ASSERT_TRUE(args);
         std::vector<std::jthread> firstReads;
         for (const int pid : {parentPid, workerPid, bothPid}) {
@@ -246,9 +246,9 @@ TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking
         .withStatusField("Uid", "1000 1 1 1")
         .withCmdline({"python3", "a\nb\x1b", tail}).create();
     const std::regex owner(R"(\n200 +[0-9. ]+  alice\b)");
-    auto user = parseCommand({"processAnalyzer", "top", "--columns", "user"});
+    auto user = parseCommand({"top", "--columns", "user"});
     ASSERT_TRUE(user);
-    auto args = parseCommand({"processAnalyzer", "top", "--columns", "user,cmdline"});
+    auto args = parseCommand({"top", "--columns", "user,cmdline"});
     ASSERT_TRUE(args);
     for (const auto& [mem, io] : {std::pair{false, false}, {false, true}, {true, false}}) {
         user->topByMem = mem;
@@ -281,11 +281,11 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
     const std::string tail(60, 'x');
     mockProc->buildProcess(workerPid).withName("python3").withStatusField("VmRSS", "300 kB")
         .withCmdline({"python3", "--password=demo\n\x1b" + tail}).create();
-    const auto plain = parseCommand({"processAnalyzer", "top", "--mem", "-o", "json"});
+    const auto plain = parseCommand({"top", "--mem", "-o", "json"});
     ASSERT_TRUE(plain);
     EXPECT_EQ(commandOutput(mockRootPath, *plain),
               "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"python3\"}]\n");
-    auto args = parseCommand({"processAnalyzer", "top", "--mem", "--columns=pid,rss,uid,user,cmdline", "-o", "json"});
+    auto args = parseCommand({"top", "--mem", "--columns=pid,rss,uid,user,cmdline", "-o", "json"});
     ASSERT_TRUE(args);
     EXPECT_EQ(commandOutput(mockRootPath, *args),
               "[{\"pid\": 200, \"rss_kb\": 300, \"uid\": null, \"user\": null, "
@@ -297,13 +297,13 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
               "[{\"pid\": 200, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
               "\"rss_kb\": 300, \"uid\": null, \"user\": null, \"cmdline\": \"\"}]\n");
 
-    const auto onlyPid = parseCommand({"processAnalyzer", "top", "--mem", "--columns", "pid", "-o", "json"});
+    const auto onlyPid = parseCommand({"top", "--mem", "--columns", "pid", "-o", "json"});
     ASSERT_TRUE(onlyPid);
     EXPECT_EQ(commandOutput(mockRootPath, *onlyPid), "[{\"pid\": 200, \"rss_kb\": 300}]\n");
 
     constexpr unsigned long bootTime = 1700000000;
     mockProc->createSystemStat(MockProc::SystemStatData{.btime = bootTime});
-    const auto timed = parseCommand({"processAnalyzer", "top", "--mem", "--columns", "start-time,elapsed-time"});
+    const auto timed = parseCommand({"top", "--mem", "--columns", "start-time,elapsed-time"});
     ASSERT_TRUE(timed);
     const auto timedTable = commandOutput(mockRootPath, *timed);
     EXPECT_TRUE(timedTable.contains("START-TIME (UTC)") && timedTable.contains("2023-11-14 22:13:20")) << timedTable;
@@ -388,7 +388,7 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
 TEST_F(UsageSamplingTest, TopUsesTheTimeOfEachRow) {
     mockProc->createSystemStat(MockProc::SystemStatData{});
     for (int pid : {parentPid, workerPid}) mockProc->buildProcess(pid).create();
-    const auto args = parseCommand({"processAnalyzer", "top", "--columns", "elapsed-time", "-o", "json"});
+    const auto args = parseCommand({"top", "--columns", "elapsed-time", "-o", "json"});
     ASSERT_TRUE(args);
 
     // Both processes started together. Hold the first record until the clock has advanced.
@@ -410,7 +410,7 @@ TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
     const MockProc::ProcStatData stat{.pid = workerPid, .comm = "worker"};
     mockProc->createStat(workerPid, stat);
     ProcessAnalyzer analyzer(mockRootPath);
-    const auto args = parseCommand({"processAnalyzer", "top", "--output", "json"});
+    const auto args = parseCommand({"top", "--output", "json"});
     ASSERT_TRUE(args);
     EXPECT_EXIT({
         // The second sample already has its descriptor. The name lookup needs the next one.
@@ -491,7 +491,7 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedAfterTheSample) {
     const auto original = stat.toString();
     ++stat.starttime;
     mockProc->createStat(workerPid, stat);
-    const auto args = parseCommand({"processAnalyzer", "top", "--output", "json"});
+    const auto args = parseCommand({"top", "--output", "json"});
     ASSERT_TRUE(args.has_value());
     // Both samples see the original process, the search for its name finds the new one.
     const auto samples = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", original, 2);

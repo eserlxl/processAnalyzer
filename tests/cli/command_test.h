@@ -183,7 +183,8 @@ private:
     std::streambuf* originalErr = nullptr;
 };
 
-inline auto parseCommand(std::vector<std::string> words) {
+inline auto parseCommand(std::vector<std::string> words, const char* program = "processAnalyzer") {
+    if (program) words.insert(words.begin(), program);
     std::vector<char*> argv(words.size());
     std::ranges::transform(words, argv.begin(), [](std::string& word) { return word.data(); });
     return parseCommandLine(static_cast<int>(argv.size()), argv);

@@ -281,7 +281,7 @@ class CommandLineFilterTest : public MockProcTest {
 protected:
     void expectPid(const char* option, const char* value, int expectedPid) {
         SCOPED_TRACE(option);
-        const auto args = parseCommand({"processAnalyzer", "list", option, value, "--field", "pid"});
+        const auto args = parseCommand({"list", option, value, "--field", "pid"});
         ASSERT_TRUE(args);
         EXPECT_EQ(commandOutput(mockRootPath, *args), std::to_string(expectedPid) + "\n");
     }
@@ -362,7 +362,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         expectPid(option, value, pid);
 
         const bool isParent = pid == parentPid;
-        const auto summary = parseCommand({"processAnalyzer", "summary", option, value, "--output", "json"});
+        const auto summary = parseCommand({"summary", option, value, "--output", "json"});
         ASSERT_TRUE(summary);
         EXPECT_EQ(commandOutput(mockRootPath, *summary),
                   isParent ? "{\"process_count\": 1, \"by_state\": {\"S\": 1}, \"zombie_count\": 0, "
@@ -370,7 +370,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
                            : "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
                              "\"total_threads\": 4, \"total_rss_kb\": 300, \"total_vm_kb\": 1200}\n");
 
-        const auto top = parseCommand({"processAnalyzer", "top", "--mem", option, value, "--output", "json"});
+        const auto top = parseCommand({"top", "--mem", option, value, "--output", "json"});
         ASSERT_TRUE(top);
         EXPECT_EQ(commandOutput(mockRootPath, *top),
                   std::format(R"([{{"pid": {}, "rss_kb": {}, "name": "{}"}}])" "\n", pid, isParent ? 120 : 300,
@@ -398,14 +398,14 @@ TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     expectPid("--exec-path", "nalyzer", parentPid);
     expectPid("--exec-path-regex", "nalyzer$", parentPid);
 
-    const auto byName = parseCommand({"processAnalyzer", "name", "er", "--field", "pid"});
+    const auto byName = parseCommand({"name", "er", "--field", "pid"});
     ASSERT_TRUE(byName);
     EXPECT_EQ(commandOutput(mockRootPath, *byName), "100\n");
 
     // Searching only for this program's own name finds nothing.
     for (const auto& words : std::to_array<std::vector<std::string>>({
-             {"processAnalyzer", "list", "--name", "processAnalyzer", "--field", "pid"},
-             {"processAnalyzer", "name", "processAnalyzer", "--field", "pid"},
+             {"list", "--name", "processAnalyzer", "--field", "pid"},
+             {"name", "processAnalyzer", "--field", "pid"},
          })) {
         SCOPED_TRACE(testing::PrintToString(words));
         const auto selfOnly = parseCommand(words);
@@ -418,16 +418,17 @@ TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     }
 
     // A listing without a text search still includes this program.
-    const auto plainList = parseCommand({"processAnalyzer", "list", "--field", "pid"});
+    const auto plainList = parseCommand({"list", "--field", "pid"});
     ASSERT_TRUE(plainList);
     EXPECT_EQ(commandOutput(mockRootPath, *plainList), "100\n200\n300\n");
 
-    const auto byPid = parseCommand({"processAnalyzer", "list", "--pid", std::to_string(workerPid), "--field", "pid"});
+    const auto byPid = parseCommand({"list", "--pid", std::to_string(workerPid), "--field", "pid"});
     ASSERT_TRUE(byPid);
     EXPECT_EQ(commandOutput(mockRootPath, *byPid), "200\n");
 
     // All three command lines match. The name leaves out one process, the link `self` another.
-    const auto both = parseCommand({"processAnalyzer", "name", "er", "--cmdline-regex", "batch|data", "--field", "pid"});
+    const auto both = parseCommand(
+        {"name", "er", "--cmdline-regex", "batch|data", "--field", "pid"});
     ASSERT_TRUE(both);
     EXPECT_EQ(commandOutput(mockRootPath, *both), "100\n");
 }
@@ -436,7 +437,7 @@ TEST_F(CommandLineFilterTest, SummaryCountsTheSelectedProcesses) {
     mockProc->buildProcess(parentPid).withName("parent").withStatusField("Threads", "2").create();
     mockProc->buildProcess(workerPid).withName("worker").withStatusField("Threads", "4").create();
 
-    const auto args = parseCommand({"processAnalyzer", "summary", "--name", "work", "-o", "json"});
+    const auto args = parseCommand({"summary", "--name", "work", "-o", "json"});
     ASSERT_TRUE(args);
     const auto output = commandOutput(mockRootPath, *args);
     EXPECT_TRUE(output.starts_with("{\"process_count\": 1, ")) << output;
@@ -454,7 +455,7 @@ TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
     stat.state = 't';
     mockProc.createStat(workerPid, stat);
 
-    const auto parsed = parseCommand({"processAnalyzer", "list", "--state", "t"});
+    const auto parsed = parseCommand({"list", "--state", "t"});
     ASSERT_TRUE(parsed);
     args = *parsed;
     args.singleField = "pid";
@@ -679,12 +680,7 @@ TEST_F(RegexFilterTest, PreservesSearchMatches) {
 }
 
 TEST_F(RegexFilterTest, RejectsPatternThatOnlyCompilesWithWrapper) {
-    std::string program = "processAnalyzer";
-    std::string command = "list";
-    std::string option = "--cmdline-regex";
-    std::string pattern = "a)(b";
-    std::array argv{program.data(), command.data(), option.data(), pattern.data()};
-    EXPECT_FALSE(parseCommandLine(static_cast<int>(argv.size()), argv));
+    EXPECT_FALSE(parseCommand({"list", "--cmdline-regex", "a)(b"}));
     EXPECT_EQ(err.str(), "Error: invalid regex for --cmdline-regex 'a)(b'.\n");
 }
 
@@ -888,7 +884,7 @@ TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
 TEST_F(CliCommandsTest, ShowPrintsAffinityAfterEnvironmentError) {
     mockProc.createStatus(workerPid, {{"Cpus_allowed_list", "1,3"}});
     const auto parsed = parseCommand(
-        {"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--env", "--affinity"});
+        {"show", "--pid", std::to_string(workerPid), "--env", "--affinity"});
     ASSERT_TRUE(parsed);
 
     EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
@@ -1027,8 +1023,8 @@ TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
 TEST_F(CliCommandsTest, UnreadableProcFolderExitsWithError) {
     ProcessAnalyzer missing(analyzer.getProcPath() / "absent");
     for (const auto& words : std::to_array<std::vector<std::string>>({
-             {"processAnalyzer", "list"}, {"processAnalyzer", "summary"}, {"processAnalyzer", "top"},
-             {"processAnalyzer", "top", "--mem"}, {"processAnalyzer", "top", "--name", "worker"},
+             {"list"}, {"summary"}, {"top"},
+             {"top", "--mem"}, {"top", "--name", "worker"},
          })) {
         SCOPED_TRACE(testing::PrintToString(words));
         err.str("");
@@ -1048,18 +1044,18 @@ TEST_F(CliCommandsTest, EmptyProcFolderExitsWithError) {
         "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n";
 
     for (const auto& words : std::to_array<std::vector<std::string>>({
-             {"processAnalyzer", "list"},
-             {"processAnalyzer", "list", "--output", "json"},
-             {"processAnalyzer", "list", "--pid", "1"},
-             {"processAnalyzer", "name", "worker"},
-             {"processAnalyzer", "user", "alice"},
-             {"processAnalyzer", "summary"},
-             {"processAnalyzer", "summary", "--output", "json"},
-             {"processAnalyzer", "top"},
-             {"processAnalyzer", "top", "--mem"},
-             {"processAnalyzer", "top", "--io"},
-             {"processAnalyzer", "top", "--name", "worker"},
-             {"processAnalyzer", "top", "--mem", "--output", "json"},
+             {"list"},
+             {"list", "--output", "json"},
+             {"list", "--pid", "1"},
+             {"name", "worker"},
+             {"user", "alice"},
+             {"summary"},
+             {"summary", "--output", "json"},
+             {"top"},
+             {"top", "--mem"},
+             {"top", "--io"},
+             {"top", "--name", "worker"},
+             {"top", "--mem", "--output", "json"},
          })) {
         SCOPED_TRACE(testing::PrintToString(words));
         out.str("");

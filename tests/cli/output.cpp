@@ -3,7 +3,7 @@
 
 #include "gtest/gtest.h"
 #include "cli/output.h"
-#include "cli/args.h"
+#include "cli/command_test.h"
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
 #include "utils/string.h"
@@ -21,8 +21,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <span>
-#include <optional>
 #include <utility>
 
 using namespace process_analyzer;
@@ -710,24 +708,6 @@ TEST(OutputTest, NdjsonEmitsOneObjectPerLineNoArray) {
 
 // --- OutputFieldTest: raw single-field scalar output (--field NAME) ---
 
-namespace {
-// Parse a command line from string args, mirroring main()'s entry contract.
-// Mutable copies guard against parseCommandLine touching argv contents.
-std::optional<ParsedArguments> parseArgsForField(const std::vector<std::string>& args) {
-    std::vector<std::vector<char>> bufs;
-    bufs.reserve(args.size());
-    std::vector<char*> argv;
-    argv.reserve(args.size());
-    for (const auto& a : args) {
-        bufs.emplace_back(a.begin(), a.end());
-        bufs.back().push_back('\0');
-        argv.push_back(bufs.back().data());
-    }
-    return parseCommandLine(static_cast<int>(argv.size()),
-                            std::span<char* const>(argv.data(), argv.size()));
-}
-} // namespace
-
 // A numeric field prints one raw value per process per line, nothing else.
 TEST(OutputFieldTest, EmitsOneRawValuePerLine) {
     const std::vector<ProcessInfo> procs = {
@@ -821,13 +801,13 @@ TEST(OutputFieldTest, EmptySetEmitsNothing) {
 // --field accepts a known field name and rejects an unknown one (or a missing
 // argument) at parse time, so the std::unreachable in columnSpec() is safe.
 TEST(OutputFieldTest, ParseAcceptsValidFieldRejectsUnknown) {
-    auto ok = parseArgsForField({"processAnalyzer", "list", "--field", "pid"});
-    ASSERT_TRUE(ok.has_value());
+    const auto ok = parseCommand({"list", "--field", "pid"});
+    ASSERT_TRUE(ok);
     ASSERT_TRUE(ok->singleField.has_value());
     EXPECT_EQ(*ok->singleField, "pid");
 
-    EXPECT_FALSE(parseArgsForField({"processAnalyzer", "list", "--field", "bogus"}).has_value());
-    EXPECT_FALSE(parseArgsForField({"processAnalyzer", "list", "--field"}).has_value());
+    EXPECT_FALSE(parseCommand({"list", "--field", "bogus"}));
+    EXPECT_FALSE(parseCommand({"list", "--field"}));
 }
 
 // Raw scalar mode is deliberately unescaped (unlike JSON, which escapes control
@@ -846,8 +826,8 @@ TEST(OutputFieldTest, EmitsRawUnescapedValues) {
 
 // --field threads through the show/pid detail commands, not only list.
 TEST(OutputFieldTest, ParsesFieldForShowCommand) {
-    auto parsed = parseArgsForField({"processAnalyzer", "show", "--pid", "1234", "--field", "name"});
-    ASSERT_TRUE(parsed.has_value());
+    const auto parsed = parseCommand({"show", "--pid", "1234", "--field", "name"});
+    ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->command, "show");
     ASSERT_TRUE(parsed->pid.has_value());
     EXPECT_EQ(*parsed->pid, 1234);
@@ -859,8 +839,8 @@ TEST(OutputFieldTest, ParsesFieldForShowCommand) {
 // parse, so the whole column vocabulary is reachable via --field.
 TEST(OutputFieldTest, AcceptsDiverseFieldTypes) {
     for (const std::string field : {"ppid", "user", "rss", "threads", "vm", "nice"}) {
-        auto parsed = parseArgsForField({"processAnalyzer", "list", "--field", field});
-        ASSERT_TRUE(parsed.has_value()) << field;
+        const auto parsed = parseCommand({"list", "--field", field});
+        ASSERT_TRUE(parsed) << field;
         ASSERT_TRUE(parsed->singleField.has_value()) << field;
         EXPECT_EQ(*parsed->singleField, field);
     }
