@@ -40,7 +40,7 @@ add_program_test(CommandWithVersionSucceeds "signal;--version" 0 "^processAnalyz
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(NoMatchExitsOne "list;--pid;2147483647;--field;pid" 1 "^$")
 add_program_test(UnknownCommandFails unknown-command 2 "^$" "Error: Unknown command 'unknown-command'.\n")
-add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: Analyzer: Process not found\n")
+add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: no process with PID 2147483647.\n")
 add_test(NAME Program.OutputFailureExitsThree
     COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"
         "-Darguments=--help" -Dexpected_status=3 "-Dexpected_output=^$"

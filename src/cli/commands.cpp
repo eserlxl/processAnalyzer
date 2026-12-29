@@ -38,6 +38,13 @@ int processErrorStatus(const std::error_code& error) {
     return error == std::errc::no_such_process ? ExitStatus::noMatch : ExitStatus::error;
 }
 
+std::string errorMessage(const std::error_code& error) {
+    std::string text = error.message();
+    constexpr std::string_view prefix = "Analyzer: ";
+    if (text.starts_with(prefix)) text.erase(0, prefix.size());
+    return text;
+}
+
 void printEmptyProcError(const ProcessAnalyzer& analyzer) {
     std::cerr << "Error: no process can be read in " << analyzer.getProcPath().string()
               << ". Is it mounted?\n";
@@ -46,7 +53,7 @@ void printEmptyProcError(const ProcessAnalyzer& analyzer) {
 bool reportEmptyProc(const ProcessAnalyzer& analyzer, std::string_view action) {
     const auto pids = analyzer.getPids();
     if (!pids) {
-        std::cerr << "Error " << action << ": " << pids.error().message() << "\n";
+        std::cerr << "Error " << action << ": " << errorMessage(pids.error()) << "\n";
         return true;
     }
     if (pids->empty()) {
@@ -65,7 +72,7 @@ int runSignal(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!result) {
         std::cerr << "Error sending signal " << *args.signalNumber
                   << " to process " << *args.pid << ": "
-                  << result.error().message() << "\n";
+                  << errorMessage(result.error()) << "\n";
         return processErrorStatus(result.error());
     }
     if (*args.signalNumber == 0) {
@@ -86,7 +93,7 @@ int runRenice(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!result) {
         std::cerr << "Error setting nice value " << *args.niceValue
                   << " on process " << *args.pid << ": "
-                  << result.error().message() << "\n";
+                  << errorMessage(result.error()) << "\n";
         return processErrorStatus(result.error());
     }
     std::cout << "Set nice value of the main thread of process " << *args.pid
@@ -103,14 +110,14 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     auto result = analyzer.setProcessCpuAffinity(*args.pid, desired);
     if (!result) {
         std::cerr << "Error setting CPU affinity on process " << *args.pid
-                  << ": " << result.error().message() << "\n";
+                  << ": " << errorMessage(result.error()) << "\n";
         return processErrorStatus(result.error());
     }
     // The kernel leaves out CPUs that do not exist or that the process may not use.
     const auto effective = analyzer.getProcessCpuAffinity(*args.pid);
     if (!effective) {
         std::cerr << "Error reading back the new CPU affinity of process " << *args.pid
-                  << ": " << effective.error().message() << "\n";
+                  << ": " << errorMessage(effective.error()) << "\n";
         return ExitStatus::error;
     }
     std::cout << "Set CPU affinity of the main thread of process " << *args.pid << " to";
@@ -284,12 +291,15 @@ int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
 
 // Names every section that cannot be read and remembers whether any worked and whether any failed.
 struct SectionCheck {
+    std::optional<int> pid;
     bool anySucceeded = false;
     bool anyFailed = false;
 
     bool operator()(const auto& result, std::string_view section) {
         if (!result) {
-            std::cerr << "Error reading " << section << ": " << result.error().message() << "\n";
+            std::cerr << "Error reading " << section;
+            if (pid) std::cerr << " of process " << *pid;
+            std::cerr << ": " << errorMessage(result.error()) << "\n";
             anyFailed = true;
             return false;
         }
@@ -670,7 +680,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
     const auto processes = analyzer.queryProcesses(filter);
     if (!processes) {
-        std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
+        std::cerr << "Error reading process snapshot: " << errorMessage(processes.error()) << "\n";
         return ExitStatus::error;
     }
     if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
@@ -704,7 +714,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (args.topByMem) {
             const auto query = analyzer.queryProcesses(filter, ProcessSortField::rss, SortOrder::desc);
             if (!query) {
-                std::cerr << "Error reading process snapshot: " << query.error().message() << "\n";
+                std::cerr << "Error reading process snapshot: " << errorMessage(query.error()) << "\n";
                 return ExitStatus::error;
             }
             const auto& procs = *query;
@@ -742,7 +752,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
         const auto samplingError = [&](const std::error_code& error) {
             std::cerr << "Error sampling process " << (args.topByIo ? "disk I/O" : "CPU usage")
-                      << ": " << error.message() << "\n";
+                      << ": " << errorMessage(error) << "\n";
             return ExitStatus::error;
         };
         std::vector<std::pair<int, long long>> matches;
@@ -903,7 +913,7 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
     if (!processesResult) {
-        std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
+        std::cerr << "Error listing processes: " << errorMessage(processesResult.error()) << "\n";
         return ExitStatus::error;
     }
     if (processesResult->empty() && reportEmptyProc(analyzer, "listing processes")) {
@@ -1091,7 +1101,7 @@ bool printPerformance(const ProcessAnalyzer& analyzer, const ProcessInfo& proces
         const auto error = result->empty() ? checkSectionOwner(analyzer, process) : std::error_code{};
         result = std::unexpected(error ? error : utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     }
-    if (!SectionCheck{}(result, "performance")) return false;
+    if (!SectionCheck{.pid = process.pid}(result, "performance")) return false;
 
     const auto& usage = result->front();
     std::cout << "\nPerformance (" << perfDurationMs << " ms sample):\n";
@@ -1114,13 +1124,17 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     auto infoResult = analyzer.getProcessDetails(targetPid);
     if (!infoResult) {
-        std::cerr << "Error: " << infoResult.error().message() << "\n";
-        return processErrorStatus(infoResult.error());
+        if (infoResult.error() == std::errc::no_such_process) {
+            std::cerr << "Error: no process with PID " << targetPid << ".\n";
+            return ExitStatus::noMatch;
+        }
+        std::cerr << "Error reading process " << targetPid << ": " << errorMessage(infoResult.error()) << "\n";
+        return ExitStatus::error;
     }
 
     // The vertical report is the default and the only output with sections.
     if (args.selectedColumns.empty() && !args.singleField && args.outputFormat.value_or("vertical") == "vertical") {
-        SectionCheck check;
+        SectionCheck check{.pid = targetPid};
         const auto section = [&](bool requested, auto read, std::string_view name, auto print) {
             if (!requested) return;
             auto result = (analyzer.*read)(targetPid);

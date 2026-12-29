@@ -857,7 +857,7 @@ TEST_F(CliCommandsTest, ShowPrintsAffinityAfterEnvironmentError) {
     ASSERT_TRUE(parsed);
 
     EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
-    EXPECT_EQ(err.str(), "Error reading environment: File or directory not found\n");
+    EXPECT_EQ(err.str(), "Error reading environment of process 200: File or directory not found\n");
     EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  1, 3\n")) << out.str();
 }
 
@@ -905,7 +905,9 @@ TEST_F(CliCommandsTest, ShowMissingPidReportsError) {
 
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(out.str().empty());
-    EXPECT_EQ(err.str(), "Error: Analyzer: Process not found\n");
+    EXPECT_EQ(err.str(), "Error: no process with PID 999.\n");
+    // The library keeps its own error text.
+    EXPECT_EQ(analyzer.getProcessDetails(absentPid).error().message(), "Analyzer: Process not found");
 }
 
 TEST_F(CliCommandsTest, ShowMalformedStatExitsWithError) {
@@ -915,7 +917,7 @@ TEST_F(CliCommandsTest, ShowMalformedStatExitsWithError) {
 
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_TRUE(out.str().empty());
-    EXPECT_FALSE(err.str().empty());
+    EXPECT_EQ(err.str(), "Error reading process 200: Parsing error\n");
 }
 
 TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
@@ -932,8 +934,8 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
     args.showNetworkConnections = true;
 
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
-    EXPECT_TRUE(err.str().starts_with("Error reading open files: Analyzer: Permission denied\n"));
-    EXPECT_NE(err.str().find("Error reading network connections:"), std::string::npos);
+    EXPECT_EQ(err.str(), "Error reading open files of process 100: Permission denied\n"
+                         "Error reading network connections of process 100: Permission denied\n");
     EXPECT_EQ(out.str().find("No open files found."), std::string::npos);
     EXPECT_EQ(out.str().find("No network connections found."), std::string::npos);
 }
@@ -1042,15 +1044,15 @@ TEST_F(CliCommandsTest, EmptyProcFolderExitsWithError) {
 TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
     // The mock process has none of the files that these sections read.
     const auto sections = std::to_array<std::pair<bool ParsedArguments::*, std::string_view>>({
-        {&ParsedArguments::showOpenFiles, "Error reading open files: "},
-        {&ParsedArguments::showNetworkConnections, "Error reading network connections: "},
-        {&ParsedArguments::showThreads, "Error reading threads: "},
-        {&ParsedArguments::showEnv, "Error reading environment: "},
-        {&ParsedArguments::showMemoryMaps, "Error reading memory maps: "},
-        {&ParsedArguments::showLimits, "Error reading resource limits: "},
-        {&ParsedArguments::showCgroupInfo, "Error reading cgroup info: "},
-        {&ParsedArguments::showAffinity, "Error reading CPU affinity: "},
-        {&ParsedArguments::showPerf, "Error reading performance: "},
+        {&ParsedArguments::showOpenFiles, "Error reading open files of process 200: "},
+        {&ParsedArguments::showNetworkConnections, "Error reading network connections of process 200: "},
+        {&ParsedArguments::showThreads, "Error reading threads of process 200: "},
+        {&ParsedArguments::showEnv, "Error reading environment of process 200: "},
+        {&ParsedArguments::showMemoryMaps, "Error reading memory maps of process 200: "},
+        {&ParsedArguments::showLimits, "Error reading resource limits of process 200: "},
+        {&ParsedArguments::showCgroupInfo, "Error reading cgroup info of process 200: "},
+        {&ParsedArguments::showAffinity, "Error reading CPU affinity of process 200: "},
+        {&ParsedArguments::showPerf, "Error reading performance of process 200: "},
     });
     args.command = "show";
     args.pid = workerPid;
@@ -1064,6 +1066,7 @@ TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
         args.*section = true;
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with(message)) << err.str();
+        EXPECT_FALSE(err.str().contains("Analyzer: ")) << err.str();
         EXPECT_TRUE(out.str().contains("\nNo descendants found.\n")) << out.str();
         args.*section = false;
     }
@@ -1079,7 +1082,8 @@ TEST_F(SectionErrorTest, UnreadableThreadStatFailsTheSection) {
     args.showThreads = true;
 
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
-    EXPECT_EQ(err.str(), "Error reading threads: " + std::make_error_code(std::errc::is_a_directory).message() + "\n");
+    EXPECT_EQ(err.str(), "Error reading threads of process 200: " +
+                         std::make_error_code(std::errc::is_a_directory).message() + "\n");
     EXPECT_FALSE(out.str().contains("\nThreads:\n"));
 }
 
@@ -1101,8 +1105,8 @@ TEST_F(SectionErrorTest, ReportsDeniedAccessWhenCheckingTheProcessAgain) {
     });
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("OWNER=worker"));
-    EXPECT_EQ(err.str(), "Error reading environment: Permission denied\n"
-                         "Error reading performance: Permission denied\n");
+    EXPECT_EQ(err.str(), "Error reading environment of process 200: Permission denied\n"
+                         "Error reading performance of process 200: Permission denied\n");
 }
 
 using ShowSectionOwnerTest = CliCommandsTest;
@@ -1124,7 +1128,7 @@ TEST_F(ShowSectionOwnerTest, RejectsEnvironmentWhenPidIsReusedDuringRead) {
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_TRUE(out.str().contains("worker\n"));
     EXPECT_FALSE(out.str().contains("OWNER=replacement"));
-    EXPECT_EQ(err.str(), "Error reading environment: Analyzer: Process not found\n");
+    EXPECT_EQ(err.str(), "Error reading environment of process 200: Process not found\n");
 }
 
 TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendants) {
@@ -1144,8 +1148,8 @@ TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendan
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("No children found."));
     EXPECT_FALSE(out.str().contains("No descendants found."));
-    EXPECT_EQ(err.str(), "Error reading children: Analyzer: Process not found\n"
-                         "Error reading descendants: Analyzer: Process not found\n");
+    EXPECT_EQ(err.str(), "Error reading children of process 200: Process not found\n"
+                         "Error reading descendants of process 200: Process not found\n");
 }
 
 TEST_F(CliCommandsTest, PortsAreShown) {
@@ -1368,13 +1372,17 @@ TEST_F(CliCommandsTest, ControlCommandsExitNoMatchForAbsentPid) {
     args.signalNumber = 0;
     args.niceValue = 0;
     args.affinityCpus = {0};
-    for (const auto* command : {"signal", "renice", "affinity"}) {
+    for (const auto& [command, action] : {
+             std::pair{"signal", "sending signal 0 to"},
+             std::pair{"renice", "setting nice value 0 on"},
+             std::pair{"affinity", "setting CPU affinity on"},
+         }) {
         SCOPED_TRACE(command);
         args.command = command;
         err.str("");
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
         EXPECT_EQ(out.str(), "");
-        EXPECT_FALSE(err.str().empty());
+        EXPECT_EQ(err.str(), std::format("Error {} process {}: Process not found\n", action, absentPid));
     }
 }
 

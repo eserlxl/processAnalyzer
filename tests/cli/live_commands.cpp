@@ -108,7 +108,7 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
     });
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("Performance"));
-    EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
+    EXPECT_EQ(err.str(), "Error reading performance of process 200: Process not found\n");
 }
 
 // The first reads of the file get another text. None of them can finish before the file for the next one is in place.
