@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 
+using namespace process_analyzer;
+
 namespace fs = std::filesystem;
 
 class UtilsTest : public TempDirTest {

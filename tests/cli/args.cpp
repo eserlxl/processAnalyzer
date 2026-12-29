@@ -21,6 +21,8 @@
 #include <sstream>
 #include <utility>
 
+using namespace process_analyzer;
+
 // Define a test fixture to manage argument buffers and ensure thread-safety.
 class ArgsTestFixture : public ::testing::Test {
 protected:

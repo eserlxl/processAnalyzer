@@ -10,6 +10,8 @@
 #include <memory>
 #include <string>
 
+using namespace process_analyzer;
+
 class GetProcessCgroupInfoTest : public ::testing::Test {
 protected:
     std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_cgroup_test")};

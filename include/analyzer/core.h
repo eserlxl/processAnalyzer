@@ -25,6 +25,8 @@
 #include "analyzer/system_model.h"
 #include "analyzer/network_model.h"
 
+namespace process_analyzer {
+
 namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 struct ProcessRecordContext;
 }
@@ -110,3 +112,4 @@ private:
     std::filesystem::path procPath;
 };
 
+} // namespace process_analyzer

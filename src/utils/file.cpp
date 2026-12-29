@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace utils {
+namespace process_analyzer::utils {
 
 namespace {
 
@@ -91,5 +91,5 @@ Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::p
   return content;
 }
 
-} // namespace utils
+} // namespace process_analyzer::utils
 

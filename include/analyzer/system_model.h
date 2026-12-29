@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdint>
 
+namespace process_analyzer {
+
 struct SystemMemoryInfo {
     unsigned long totalKB = 0;
     unsigned long freeKB = 0;
@@ -131,5 +133,7 @@ struct SystemCpuUsage {
     double ioWaitPercentage = 0.0; // Idle time in which a process waited for a disk
     double stealPercentage = 0.0;  // Time that the host of a virtual machine used for others, part of cpuPercentage
 };
+
+} // namespace process_analyzer
 
 #endif // ANALYZER_SYSTEM_MODEL_H

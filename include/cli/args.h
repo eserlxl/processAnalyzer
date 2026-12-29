@@ -13,6 +13,8 @@
 #include <span>
 #include "analyzer/process_model.h" // For ProcessSortField, SortOrder
 
+namespace process_analyzer {
+
 struct ParsedArguments {
     std::string command;
     std::optional<int> pid;
@@ -89,5 +91,7 @@ void printUsage();
 // ProcessFilter populated in makeProcessFilter, so a newly added filter can never be silently
 // omitted from the gate (as the name/cmdline regex filters once were).
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);
+
+} // namespace process_analyzer
 
 #endif // CLI_ARGS_H

@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <utility>
 
+namespace process_analyzer {
+
 namespace {
     constexpr std::string_view listingCommands = " list name user ";
     constexpr std::string_view filterCommands = " list name user top summary ";
@@ -895,3 +897,5 @@ bool hasStaticProcessFilter(const ParsedArguments& args) {
            args.minVmKb || args.maxVmKb || args.minThreads || args.maxThreads ||
            args.minPriority || args.maxPriority;
 }
+
+} // namespace process_analyzer

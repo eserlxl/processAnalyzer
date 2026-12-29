@@ -10,6 +10,8 @@
 #include <cmath>
 #include <string>
 
+using namespace process_analyzer;
+
 class GetSystemDiskIoStatsTest : public ::testing::Test {
 protected:
     MockProc mockProc{"mock_proc_diskio_test"};

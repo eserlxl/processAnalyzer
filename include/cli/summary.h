@@ -10,6 +10,8 @@
 #include <vector>
 #include "analyzer/process_model.h"
 
+namespace process_analyzer {
+
 // Aggregate view of a process population — the one-glance triage numbers that
 // neither `system` (system-wide metrics) nor `top` (per-process ranking) report.
 struct ProcessSummary {
@@ -28,5 +30,7 @@ struct ProcessSummary {
 // Render the summary: a labelled human report, or a single-line JSON object
 // when asJson is true (for piping into automation).
 void printProcessSummary(const ProcessSummary& summary, bool asJson);
+
+} // namespace process_analyzer
 
 #endif // CLI_SUMMARY_H

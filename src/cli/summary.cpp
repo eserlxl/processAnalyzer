@@ -8,6 +8,8 @@
 #include <iomanip>
 #include <sstream>
 
+namespace process_analyzer {
+
 ProcessSummary summarizeProcesses(const std::vector<ProcessInfo>& processes) {
     ProcessSummary summary;
     summary.processCount = processes.size();
@@ -65,3 +67,5 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
               << summary.totalVirtualMemoryKB / static_cast<long long>(kbPerMib) << " MiB)\n";
     std::cout.flags(savedFlags);
 }
+
+} // namespace process_analyzer

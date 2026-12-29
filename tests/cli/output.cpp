@@ -18,6 +18,8 @@
 #include <optional>
 #include <utility>
 
+using namespace process_analyzer;
+
 namespace {
 constexpr pid_t kPid = 1234;
 constexpr pid_t kPpid = 1;

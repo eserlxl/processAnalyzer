@@ -7,7 +7,7 @@
 #include "analyzer/network_model.h"
 #include <vector>
 
-namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
+namespace process_analyzer::Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
 struct SocketTableCache;
 
@@ -23,4 +23,4 @@ struct SocketTableCache;
     const std::vector<NetworkConnection>& conns
 );
 
-} // namespace Internal
+} // namespace process_analyzer::Internal

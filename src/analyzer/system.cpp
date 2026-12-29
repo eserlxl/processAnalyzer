@@ -24,6 +24,8 @@
 #include <set>
 #include <utility>
 
+namespace process_analyzer {
+
 using Internal::parseField;
 
 // Anonymous namespace for helper functions
@@ -509,3 +511,5 @@ utils::Result<PerCpuUsage> ProcessAnalyzer::getPerCpuUsage(std::chrono::millisec
     }
     return result;
 }
+
+} // namespace process_analyzer

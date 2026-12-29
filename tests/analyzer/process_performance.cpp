@@ -21,6 +21,8 @@
 #include <unistd.h>
 #include <vector>
 
+using namespace process_analyzer;
+
 TEST(SetProcessNiceValueTest, SetsNiceValueOnChild) {
     ChildProcess child;
     const ProcessAnalyzer analyzer;

@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 inline constexpr int parentPid = 100;
 inline constexpr int workerPid = 200;
 inline constexpr int absentPid = 999;

@@ -17,6 +17,8 @@
 #include <utility>
 #include <string_view>
 
+namespace process_analyzer {
+
 namespace {
     constexpr unsigned char firstNonAsciiByte = 0x80U;
 
@@ -541,3 +543,5 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts) {
                                  formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
     }
 }
+
+} // namespace process_analyzer

@@ -23,8 +23,8 @@ This page states what stays the same across all `1.x` releases of `processAnalyz
 
 **Stays the same in 1.x:**
 
-- Source compatibility of the public headers `analyzer/core.h`, `analyzer/process_model.h`, `analyzer/system_model.h`, and `analyzer/network_model.h`, used by name in the global namespace.
-- Source compatibility of `utils::Result` and the errors in `utils/types.h` (`utils::UtilsError`, `utils::utilsErrorCategory()`, `utils::make_error_code()`), used by name in the namespace `utils`.
+- Source compatibility of the public headers `analyzer/core.h`, `analyzer/process_model.h`, `analyzer/system_model.h`, and `analyzer/network_model.h`. Their names are in the namespace `process_analyzer`.
+- Source compatibility of `Result` and the errors in `utils/types.h` (`UtilsError`, `utilsErrorCategory()`, `make_error_code()`). Their names are in the namespace `process_analyzer::utils`.
 
 **Not promised:**
 
@@ -32,7 +32,8 @@ This page states what stays the same across all `1.x` releases of `processAnalyz
 - The number and order of members in structs and records. Do not use structured bindings or positional initializers for them.
 - That enumerations do not grow. Add a `default` branch to every `switch` on a library enumeration.
 - The numeric values behind error codes. Compare against the error names or against `std::errc`, not against integers.
-- Anything in the namespace `Internal`.
+- Anything in the namespace `process_analyzer::Internal`.
+- That `process_analyzer` gets no new names. After `using namespace process_analyzer;`, one of them can clash with a name of yours.
 - The headers in `include/cli/` and the other headers in `include/utils/`, which exist for the program itself.
 
 ## Build and systems

@@ -14,6 +14,8 @@
 #include <string_view>
 #include <utility>
 
+using namespace process_analyzer;
+
 class GetSystemInfoTest : public ::testing::Test {
 protected:
     static constexpr double kUptimeSecs = 7200.0;

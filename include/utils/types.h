@@ -8,7 +8,7 @@
 #include <string>
 #include <type_traits> // Required for std::true_type
 
-namespace utils {
+namespace process_analyzer::utils {
 
 // Define the Result type for consistent error handling
 template <typename T>
@@ -98,10 +98,10 @@ inline ::std::error_code make_error_code(UtilsError e) { // NOLINT(readability-i
     return {static_cast<int>(e), utilsErrorCategory()};
 }
 
-} // namespace utils
+} // namespace process_analyzer::utils
 
 // Specializations must be in namespace std
 namespace std {
 template <>
-struct is_error_code_enum<utils::UtilsError> : ::std::true_type {};
+struct is_error_code_enum<process_analyzer::utils::UtilsError> : ::std::true_type {};
 } // namespace std

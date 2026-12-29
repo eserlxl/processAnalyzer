@@ -10,6 +10,8 @@
 #include <sys/statvfs.h>
 #include <vector>
 
+using namespace process_analyzer;
+
 class GetSystemDiskUsageTest : public ::testing::Test {
 protected:
     MockProc mockProc{"mock_proc_diskusage_test"};

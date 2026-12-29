@@ -11,6 +11,8 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+namespace process_analyzer {
+
 // An older C library does not name these calls of Linux 5.1 and 5.3. The kernel answers the number -1 with ENOSYS.
 #ifndef SYS_pidfd_send_signal
 #define SYS_pidfd_send_signal (-1)
@@ -41,3 +43,5 @@ utils::Result<void> ProcessAnalyzer::sendSignal(int pid, int signal) const {
             return std::unexpected(std::error_code(openError, std::generic_category()));
     }
 }
+
+} // namespace process_analyzer

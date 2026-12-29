@@ -27,6 +27,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 
 void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError reason,

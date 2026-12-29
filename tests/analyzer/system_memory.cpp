@@ -6,6 +6,8 @@
 #include "analyzer/system_model.h"
 #include "utils/testing_framework.h" // For MockProc
 
+using namespace process_analyzer;
+
 class GetSystemMemoryInfoTest : public ::testing::Test {
 protected:
     static constexpr unsigned long kMemTotal = 16384;

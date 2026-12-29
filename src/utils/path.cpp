@@ -3,10 +3,10 @@
 
 #include "utils/path.h"
 
-namespace utils {
+namespace process_analyzer::utils {
 
 bool hasEmbeddedNul(const std::filesystem::path& path) {
     return path.native().contains(static_cast<std::filesystem::path::value_type>('\0'));
 }
 
-} // namespace utils
+} // namespace process_analyzer::utils

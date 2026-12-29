@@ -8,6 +8,8 @@
 #include "analyzer/system_model.h"
 #include "utils/types.h"
 
+namespace process_analyzer {
+
 struct ParsedArguments;
 class ProcessAnalyzer;
 
@@ -43,5 +45,7 @@ int printSystemReport(const SystemReport& report, bool asJson);
 // Show help if requested or execute the parsed command.
 // Return the command's exit code, or ExitStatus::error if writing to standard output fails.
 int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer);
+
+} // namespace process_analyzer
 
 #endif // CLI_COMMANDS_H

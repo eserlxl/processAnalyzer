@@ -5,6 +5,8 @@
 #include "utils/string.h"
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 
 // --- split(char) ---

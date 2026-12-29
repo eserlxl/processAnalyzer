@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <string>
 
-namespace utils {
+namespace process_analyzer::utils {
 
 // File I/O
 /**
@@ -22,4 +22,4 @@ Result<std::string> readTextFile(const std::filesystem::path& path);
 Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name,
                                    std::size_t limit = std::string::npos);
 
-} // namespace utils
+} // namespace process_analyzer::utils

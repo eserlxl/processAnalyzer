@@ -14,6 +14,8 @@
 #include <string>
 #include <thread>
 
+namespace process_analyzer {
+
 namespace {
 
 // Adds the CPUs of a range-list token such as "0-3" or "2"; false when it is broken.
@@ -186,3 +188,5 @@ utils::Result<std::vector<ProcessUsage>> ProcessAnalyzer::getProcessUsage(
     }
     return result;
 }
+
+} // namespace process_analyzer

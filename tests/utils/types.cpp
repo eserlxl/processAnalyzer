@@ -13,6 +13,8 @@
 #include <system_error>
 #include <tuple>
 
+using namespace process_analyzer;
+
 // --- Test Cases ---
 
 TEST(ParseIntegerNoThrowTest, BasicFunctionality) {

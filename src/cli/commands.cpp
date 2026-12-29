@@ -32,6 +32,8 @@
 #include "utils/string.h"
 #include "utils/time.h"
 
+namespace process_analyzer {
+
 namespace {
 
 int processErrorStatus(const std::error_code& error) {
@@ -1238,3 +1240,5 @@ int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
     }
     return result;
 }
+
+} // namespace process_analyzer

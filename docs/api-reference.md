@@ -12,6 +12,8 @@ If reading a process fails with `std::errc::too_many_files_open`, `std::errc::to
 -   [`include/analyzer/network_model.h`](../include/analyzer/network_model.h): Defines data structures for network information (`NetworkConnection`, etc.).
 -   [`include/utils/`](../include/utils/) defines `Result` and the error codes in `utils/types.h`. Its other helpers exist for the program itself and can change in any version.
 
+Everything is in the namespace `process_analyzer`. This page leaves it out: `ProcessAnalyzer` stands for `process_analyzer::ProcessAnalyzer`, and `utils::Result` for `process_analyzer::utils::Result`.
+
 The headers in [`include/cli/`](../include/cli/) belong to the command-line program and can change without notice. See [Compatibility](compatibility.md) for what stays stable in 1.x.
 
 ---
@@ -21,7 +23,7 @@ The headers in [`include/cli/`](../include/cli/) belong to the command-line prog
 Include `analyzer/core.h` to use `ProcessAnalyzer`.
 
 ```cpp
-ProcessAnalyzer analyzer;
+process_analyzer::ProcessAnalyzer analyzer;
 ```
 
 -   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. It follows links in that directory, so pass only a trusted path. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
@@ -168,4 +170,4 @@ The `_model.h` headers define the process, system and network records.
 
 ## `utils` Namespace
 
-See [utils.md](utils.md) for `Result`, the error codes, and the internal helpers.
+See [utils.md](utils.md) for `Result`, the error codes, and the internal helpers in `process_analyzer::utils`.

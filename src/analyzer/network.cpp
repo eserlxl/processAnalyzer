@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+namespace process_analyzer {
+
 namespace {
     constexpr int hexBase = 16;
 
@@ -285,3 +287,5 @@ utils::Result<std::vector<NetworkInterfaceRates>> ProcessAnalyzer::getNetworkInt
     }
     return rates;
 }
+
+} // namespace process_analyzer

@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 ProcessInfo makeProc(const std::string& state, long threads, long long rss, long long vm) {
     ProcessInfo info;

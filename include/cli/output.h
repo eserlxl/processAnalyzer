@@ -11,6 +11,8 @@
 #include "analyzer/process_model.h"
 #include "analyzer/system_model.h"
 
+namespace process_analyzer {
+
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7).
 // Preserve valid UTF-8 and replace each invalid byte with U+FFFD.
 std::string jsonEscape(std::string_view value);
@@ -42,5 +44,7 @@ void printVerticalProcessDetails(const ProcessInfo& info);
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline, bool asTable = false);
 // The disk table of `system`. As in df, available is what ordinary users can still write.
 void printDiskTable(const std::vector<MountPointInfo>& mounts);
+
+} // namespace process_analyzer
 
 #endif // CLI_OUTPUT_H

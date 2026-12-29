@@ -5,6 +5,8 @@
 #include "analyzer/core.h"
 #include "utils/testing_framework.h"
 
+using namespace process_analyzer;
+
 class GetSystemBootTimeTest : public ::testing::Test {
 protected:
     static constexpr long long kBootTime = 1700000000LL;

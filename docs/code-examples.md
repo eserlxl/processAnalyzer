@@ -11,13 +11,13 @@ This query finds processes with "bash" in their name and lists them by decreasin
 #include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
 
-    ProcessFilter filter;
+    process_analyzer::ProcessFilter filter;
     filter.nameContains = "bash";
 
     auto processStream = analyzer.streamQueryProcesses(
-        filter, ProcessSortField::rss, SortOrder::desc
+        filter, process_analyzer::ProcessSortField::rss, process_analyzer::SortOrder::desc
     );
 
     std::cout << "--- Finding 'bash' processes, sorted by memory usage ---\n";
@@ -39,7 +39,7 @@ int main() {
 #include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
     auto result = analyzer.snapshot();
 
     if (!result) {
@@ -65,7 +65,7 @@ This example shows how to retrieve and display system-wide metrics like memory u
 #include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
 
     auto mem = analyzer.getSystemMemoryInfo();
     if (!mem) {
@@ -102,7 +102,7 @@ For more details on the API, refer to the [API Reference](api-reference.md).
 #include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
     const int pid = static_cast<int>(::getpid());
 
     auto result = analyzer.getProcessUsage({pid}, std::chrono::milliseconds(500));
@@ -143,7 +143,7 @@ Use `getNetworkInterfaceStats()` for cumulative byte/packet counters, or
 #include <iostream>
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
 
     // Counters accumulate until the interface resets.
     auto statsResult = analyzer.getNetworkInterfaceStats();
@@ -184,7 +184,7 @@ Use `getSystemDiskIoStats()` for cumulative block-device counters, or
 #include <iostream>
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
 
     // Counters accumulate until the device resets.
     auto statsResult = analyzer.getSystemDiskIoStats();
@@ -224,7 +224,7 @@ int main() {
 #include <iostream>
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
 
     // Live activity rates over 200 ms
     auto ratesResult = analyzer.getSystemActivityRates(std::chrono::milliseconds(200));
@@ -251,7 +251,7 @@ Link `processAnalyzerLib` by adding this repository as a CMake subdirectory. Che
 #include "analyzer/core.h"
 
 int main() {
-    ProcessAnalyzer analyzer;
+    process_analyzer::ProcessAnalyzer analyzer;
     auto result = analyzer.queryProcesses();
     if (!result) {
         std::cerr << "Error: " << result.error().message() << '\n';

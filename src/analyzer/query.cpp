@@ -11,6 +11,8 @@
 #include "analyzer/internal/helpers.h"
 #include "utils/types.h"
 
+namespace process_analyzer {
+
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
     const ProcessFilter& filter,
     ProcessSortField sortBy,
@@ -98,3 +100,5 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
 
     return filteredProcesses;
 }
+
+} // namespace process_analyzer

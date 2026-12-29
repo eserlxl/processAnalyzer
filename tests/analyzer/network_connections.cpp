@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 
 constexpr bool littleEndian = std::endian::native == std::endian::little;

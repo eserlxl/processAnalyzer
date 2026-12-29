@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 
+namespace process_analyzer {
+
 namespace {
 
 bool applyContainsFilter(const std::optional<std::string>& contains, const std::string& target) {
@@ -80,3 +82,5 @@ bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
 }
 
 } // namespace Internal
+
+} // namespace process_analyzer

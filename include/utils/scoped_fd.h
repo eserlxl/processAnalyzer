@@ -6,7 +6,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace utils {
+namespace process_analyzer::utils {
 
 class ScopedFd {
 public:
@@ -29,4 +29,4 @@ private:
   int fd;
 };
 
-} // namespace utils
+} // namespace process_analyzer::utils

@@ -9,6 +9,8 @@
 #include <chrono>
 #include <locale>
 
+using namespace process_analyzer;
+
 class GetSystemLoadAverageTest : public ::testing::Test {
 protected:
     MockProc mockProc{"mock_proc_loadavg_test"};

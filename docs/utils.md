@@ -1,6 +1,6 @@
 # Utilities
 
-The helpers in [`include/utils/`](../include/utils/) exist for the program itself and can change in any version, except `Result` and the errors in `utils/types.h`.
+The helpers in [`include/utils/`](../include/utils/) are in the namespace `process_analyzer::utils`. They exist for the program itself and can change in any version, except `Result` and the errors in `utils/types.h`.
 
 ## Errors (`utils/types.h`)
 

@@ -7,6 +7,8 @@
 #include <latch>
 #include <string>
 #include <thread>
+
+using namespace process_analyzer;
 // #include <stdexcept> // Required for std::runtime_error if using custom Result
 
 // Define constants for clarity and maintainability using camelCase for global scope, ensuring long long arithmetic

@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+using namespace process_analyzer;
+
 // Real-/proc smoke test: non-empty result, all rates finite and non-negative.
 TEST(NetworkInterfaceRatesTest, ZeroDurationReturnsFiniteRates) {
     ProcessAnalyzer analyzer("/proc");

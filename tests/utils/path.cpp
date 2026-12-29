@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <string>
 
+using namespace process_analyzer;
+
 namespace fs = std::filesystem;
 
 TEST(PathCoreTest, HasEmbeddedNul) {

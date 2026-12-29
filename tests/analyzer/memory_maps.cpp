@@ -11,6 +11,8 @@
 #include <memory>
 #include <vector>
 
+using namespace process_analyzer;
+
 class GetProcessMemoryMapsTest : public ::testing::Test {
 protected:
     std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_maps_test")};

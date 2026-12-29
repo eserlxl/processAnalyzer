@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <utility>
 
+namespace process_analyzer {
+
 namespace {
 
 constexpr int kilobyteSize = 1024;
@@ -429,3 +431,5 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
     }
     return maps;
 }
+
+} // namespace process_analyzer

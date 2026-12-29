@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 
 constexpr pid_t kProcPid = 100;

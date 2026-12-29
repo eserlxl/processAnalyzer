@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
+namespace process_analyzer::Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
 class ProcessDirectory {
 public:
@@ -100,4 +100,4 @@ uint64_t counterDelta(uint64_t before, uint64_t after) noexcept;
 // The same per second of the time that passed between the samples.
 double counterRate(uint64_t before, uint64_t after, std::chrono::steady_clock::duration elapsed) noexcept;
 
-} // namespace Internal
+} // namespace process_analyzer::Internal

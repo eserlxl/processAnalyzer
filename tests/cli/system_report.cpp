@@ -11,6 +11,8 @@
 #include <string_view>
 #include <system_error>
 
+using namespace process_analyzer;
+
 namespace {
 
 struct Printed {

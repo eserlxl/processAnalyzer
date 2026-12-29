@@ -13,6 +13,8 @@
 #include <utility> // For std::move
 #include <vector>
 
+namespace process_analyzer {
+
 namespace {
 
 utils::Result<std::vector<ProcessInfo>> queryForParent(const ProcessAnalyzer& analyzer, int pid, const ProcessFilter& filter) {
@@ -186,3 +188,4 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     return streamQueryProcessesFrom(*this, std::move(filter), sortBy, sortOrder);
 }
 
+} // namespace process_analyzer

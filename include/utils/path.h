@@ -6,10 +6,10 @@
 
 #include <filesystem>
 
-namespace utils {
+namespace process_analyzer::utils {
 
 bool hasEmbeddedNul(const std::filesystem::path& path);
 
-} // namespace utils
+} // namespace process_analyzer::utils
 
 #endif // UTILS_PATH_H

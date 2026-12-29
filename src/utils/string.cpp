@@ -7,6 +7,8 @@
 #include <charconv> // For std::from_chars
 #include <cmath>    // For std::isfinite
 
+namespace process_analyzer {
+
 namespace {
 
 inline unsigned char toLowerAscii(unsigned char c) {
@@ -208,3 +210,5 @@ Result<double> toDouble(std::string_view s) {
 }
 
 } // namespace utils
+
+} // namespace process_analyzer

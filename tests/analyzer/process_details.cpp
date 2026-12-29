@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 
 constexpr uid_t mockUid = 424242;

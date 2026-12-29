@@ -12,7 +12,7 @@
 #include <charconv> // For std::from_chars
 #include <cmath> // Not used here, but a program may get its functions through this header
 
-namespace utils {
+namespace process_analyzer::utils {
 
 
 
@@ -146,6 +146,6 @@ template <typename TInt>
  */
 [[nodiscard]] Result<double> toDouble(std::string_view s);
 
-} // namespace utils
+} // namespace process_analyzer::utils
 
 #endif // UTILS_STRING_H

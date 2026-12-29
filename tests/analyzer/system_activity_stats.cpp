@@ -19,6 +19,8 @@
 #include <thread>
 #include <unistd.h>
 
+using namespace process_analyzer;
+
 class GetSystemActivityStatsTest : public ::testing::Test {
 protected:
     static constexpr unsigned long long kCtxt = 54321;

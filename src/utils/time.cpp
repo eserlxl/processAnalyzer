@@ -9,7 +9,7 @@
 #include <chrono> // Ensure chrono is included for time_point
 #include <utility>
 
-namespace utils {
+namespace process_analyzer::utils {
 
 // Define constants for clarity and maintainability, ensuring long long arithmetic
 constexpr long long secondsPerMinute = 60LL;
@@ -95,4 +95,4 @@ Result<::std::string> formatTimestamp(long long unixTimestamp) {
     return formatUtcTimestamp(unixTimestamp, "%Y-%m-%d %H:%M:%S");
 }
 
-} // namespace utils
+} // namespace process_analyzer::utils

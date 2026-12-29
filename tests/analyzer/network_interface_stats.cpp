@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <unistd.h>
 
+using namespace process_analyzer;
+
 // Test suite for ProcessAnalyzer::getNetworkInterfaceStats
 class GetNetworkInterfaceStatsTest : public ::testing::Test {
 protected:

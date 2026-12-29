@@ -6,6 +6,6 @@
 
 int main() {
     [[maybe_unused]] const OwnType own;
-    const ProcessAnalyzer analyzer("proc");
+    const process_analyzer::ProcessAnalyzer analyzer("proc");
     return analyzer.getProcPath() == "proc" ? 0 : 1;
 }

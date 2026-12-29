@@ -20,6 +20,8 @@
 #include <unistd.h>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 constexpr int kPid = 5000;
 constexpr int kWorkerTid = 5001;

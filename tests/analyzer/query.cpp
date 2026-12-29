@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+using namespace process_analyzer;
+
 // Test suite for ProcessAnalyzer::queryProcesses (filtering + sorting).
 class QueryProcessesTest : public ::testing::Test {
 protected:

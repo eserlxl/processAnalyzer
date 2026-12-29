@@ -13,6 +13,8 @@
 #include <sys/types.h>
 #include "analyzer/network_model.h"
 
+namespace process_analyzer {
+
 struct ProcessInfo {
     pid_t pid = 0;
     pid_t ppid = 0;
@@ -180,5 +182,7 @@ enum class SortOrder : std::uint8_t {
     asc,
     desc,
 };
+
+} // namespace process_analyzer
 
 #endif // ANALYZER_PROCESS_MODEL_H

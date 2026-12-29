@@ -7,6 +7,8 @@
 #include <string>
 #include <cstdint>
 
+namespace process_analyzer {
+
 // Enum for network protocol families
 enum class AddressFamily : std::uint8_t {
     iPv4,
@@ -32,5 +34,7 @@ struct NetworkConnection {
     AddressFamily addressFamily = AddressFamily::unknown; // IPv4 or IPv6
     SocketType socketType = SocketType::unknown;     // TCP or UDP only
 };
+
+} // namespace process_analyzer
 
 #endif // ANALYZER_NETWORK_MODEL_H

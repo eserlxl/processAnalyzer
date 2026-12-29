@@ -8,7 +8,7 @@
 #include <string>
 #include <chrono>
 
-namespace utils {
+namespace process_analyzer::utils {
 
     // Time Utilities
     /// @brief Formats a time_point as UTC text according to a specified format.
@@ -31,6 +31,6 @@ namespace utils {
     /// @return The formatted string, or `UtilsError::invalidArgument` for a negative number.
     Result<std::string> formatElapsedTime(long long seconds);
 
-} // namespace utils
+} // namespace process_analyzer::utils
 
 #endif // UTILS_TIME_H

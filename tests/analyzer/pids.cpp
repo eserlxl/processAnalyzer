@@ -17,6 +17,8 @@
 #include <unistd.h>
 #include <vector>
 
+using namespace process_analyzer;
+
 namespace {
 constexpr int kPidA = 101;
 constexpr int kPidB = 202;

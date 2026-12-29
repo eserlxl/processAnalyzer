@@ -4,6 +4,8 @@
 #include "gtest/gtest.h"
 #include "utils/string.h"
 
+using namespace process_analyzer;
+
 namespace {
 
 // --- containsIgnoreCase ---

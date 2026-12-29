@@ -12,6 +12,8 @@
 #include <filesystem>
 #include <fstream>
 
+using namespace process_analyzer;
+
 namespace fs = std::filesystem;
 
 namespace {

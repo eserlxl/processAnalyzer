@@ -19,7 +19,7 @@
 
 namespace fs = std::filesystem;
 
-namespace Internal {
+namespace process_analyzer::Internal {
 
 namespace {
 
@@ -233,4 +233,4 @@ double counterRate(uint64_t before, uint64_t after, std::chrono::steady_clock::d
     return seconds > 0.0 ? static_cast<double>(counterDelta(before, after)) / seconds : 0.0;
 }
 
-} // namespace Internal
+} // namespace process_analyzer::Internal

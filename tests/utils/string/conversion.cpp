@@ -7,6 +7,8 @@
 #include <string>
 #include <limits>
 
+using namespace process_analyzer;
+
 namespace { // Anonymous namespace to avoid name collisions for helper functions and tests
 
 // Helper to check if Result contains a specific error
