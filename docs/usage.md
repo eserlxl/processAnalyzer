@@ -447,7 +447,7 @@ header use the machine key.
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
 | `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
 | `threads` | `threads` | integer | Thread count. |
-| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
+| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Holds at most the first 128 KiB, like `ps`. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
 | `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
 | `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the start time is unknown. |
 | `exec-path` | `exec_path` | string or `null` | Path to the executable. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
