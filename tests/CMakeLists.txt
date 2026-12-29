@@ -75,10 +75,10 @@ if(NOT CMAKE_CONFIGURATION_TYPES)
     add_build_type_test(KeepsBuildType Debug Debug)
 endif()
 
-add_test(NAME Program.InstallsOnlyExecutable
+add_test(NAME Program.InstallsOnlyProgramAndManPage
     COMMAND "${CMAKE_COMMAND}" "-Dbuild=${CMAKE_BINARY_DIR}" "-Dbindir=${CMAKE_INSTALL_BINDIR}"
         "-Dmandir=${CMAKE_INSTALL_MANDIR}" "-Dconfig=$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/install.cmake")
-set_tests_properties(Program.InstallsOnlyExecutable PROPERTIES TIMEOUT 120)
+set_tests_properties(Program.InstallsOnlyProgramAndManPage PROPERTIES TIMEOUT 120)
 
 add_test(NAME Program.ManPageListsOptions
     COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"

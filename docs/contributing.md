@@ -48,7 +48,7 @@ mockProc->buildProcess(300)
     .withCmdline({"/bin/fluent", "--mode=fast"})
     .withMap({.addressRange="1000-2000", .perms="r-xp", .pathname="/lib/libc.so"})
     .create();
-ProcessAnalyzer analyzer(mockProc->getPath());
+process_analyzer::ProcessAnalyzer analyzer(mockProc->getPath());
 ```
 
 #### High-Level `addProcess`
