@@ -412,7 +412,7 @@ with status 1 in this case and add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
-had to skip processes that only root can inspect. With `top --watch`, the note
+had to skip processes that only root can inspect. With `top --watch`, each note
 appears in every empty frame on a terminal and once elsewhere. `show` and `pid`
 report a missing process on standard error and exit with status 1.
 

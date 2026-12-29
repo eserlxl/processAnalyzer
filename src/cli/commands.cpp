@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <iostream>
 #include <pwd.h>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -194,7 +195,8 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
 
 // An empty search does not prove that there is no such process.
 // To be called behind the output, because `top --watch` clears the terminal just before it.
-void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
+void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer,
+                    std::ostream& notes = std::cerr) {
     for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
              {"--name", &args.name},
              {"--user", &args.user},
@@ -207,15 +209,15 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
              {"--remote-addr-regex", &args.networkRemoteAddrRegexPattern},
          })) {
         if (*text && isKnownOption(**text)) {
-            std::cerr << "Note: '" << **text << "' was taken as the text of " << option << ".\n";
+            notes << "Note: '" << **text << "' was taken as the text of " << option << ".\n";
         }
     }
     if (filter.userFilter && !filter.uidFilter) {
-        std::cerr << "Note: no account named '" << *filter.userFilter << "' was found.\n";
+        notes << "Note: no account named '" << *filter.userFilter << "' was found.\n";
     }
     constexpr std::size_t kernelNameBytes = 15;
     if (args.name && args.name->size() > kernelNameBytes) {
-        std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+        notes << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
     if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
         const std::string protocol = *args.networkProtocol + "6";
@@ -223,7 +225,7 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         ipv6.networkConnectionFilter->addressFamily = AddressFamily::iPv6;
         const auto matches = analyzer.queryProcesses(ipv6);
         if (matches && !matches->empty()) {
-            std::cerr << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
+            notes << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
                          "Look for it with --net-protocol " << protocol << ".\n";
         }
     }
@@ -239,7 +241,7 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         // Without CAP_DAC_READ_SEARCH or CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
         const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
         if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
-            std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
+            notes << "Note: some processes were skipped. Reading their executable paths and connections "
                          "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_READ_SEARCH).\n";
             return;
         }
@@ -748,7 +750,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                       : topTableFields(columns, fieldWidth, &info, args.noTruncateCmdline);
     };
     bool noteShown = false;
-    bool noMatchNoteShown = false;
+    std::set<std::string> notesShown;
 
     const auto runTopOnce = [&](bool firstFrame) {
         const StreamFormatGuard formatGuard(std::cout);
@@ -774,7 +776,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                         << fields(p) << '}';
                 }
                 out << "]";
-                std::cout << out.str() << "\n";
+                std::cout << out.view() << "\n";
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
             if (watchMode) beginWatchFrame(firstFrame);
@@ -921,9 +923,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
         const int rc = runTopOnce(firstFrame);
-        if (rc == ExitStatus::noMatch && (!noMatchNoteShown || ::isatty(STDOUT_FILENO) != 0)) {
-            noMatchNoteShown = true;
-            explainNoMatch(args, filter, analyzer);
+        if (rc == ExitStatus::noMatch) {
+            std::stringstream notes;
+            explainNoMatch(args, filter, analyzer, notes);
+            for (std::string note; std::getline(notes, note);) {
+                if (notesShown.insert(note).second || ::isatty(STDOUT_FILENO) != 0) std::cerr << note << "\n";
+            }
         }
         return rc;
     });

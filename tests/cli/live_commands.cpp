@@ -941,6 +941,45 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     EXPECT_EQ(screen("\n\n", false), ranking + nameNote + "\n" + ranking + "\n");
 }
 
+TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed";
+    class FrameBuffer : public std::stringbuf {
+    public:
+        int sync() override {
+            if (++frames == 1) {
+                std::vector<unsigned> calls{SYS_readlinkat};
+#ifdef SYS_readlink
+                calls.push_back(SYS_readlink);
+#endif
+                if (!refuseSystemCalls(calls, EACCES)) ::_exit(2);
+            }
+            return frames < 3 ? 0 : -1;
+        }
+
+    private:
+        int frames = 0;
+    };
+    args.command = "top";
+    args.topByMem = true;
+    args.name = "worker";
+    for (const auto& [path, firstNote] : {
+             std::pair{"/bin/worker", ""}, {"--brief", "Note: '--brief' was taken as the text of --exec-path.\n"},
+         }) {
+        SCOPED_TRACE(path);
+        args.executablePathFilter = path;
+        EXPECT_EXIT({
+            FrameBuffer frames;
+            const ScopedCoutBuf redirect(&frames);
+            std::cerr.tie(nullptr); // Only the end of a frame should flush stdout.
+            err.str("");
+            const int result = runInFile();
+            const auto notes = err.view().substr(0, err.view().find("Error:"));
+            ::_exit(result == ExitStatus::error && notes.starts_with(std::string(firstNote) + "Note: some processes were skipped.")
+                    && std::ranges::count(notes, '\n') == (*firstNote ? 2 : 1) ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
+}
+
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     args.command = "top";
     ProcessAnalyzer missing(analyzer.getProcPath() / "absent");
