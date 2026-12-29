@@ -120,6 +120,15 @@ TEST_F(FileResultTest, StopsAtALimitWithinABlock) {
     EXPECT_EQ(*text, std::string(limit, 'a'));
 }
 
+TEST_F(FileResultTest, LimitsReservationForLargeFiles) {
+    constexpr size_t limit = 128 * 1024;
+    writeFixtureFile(testDir / "large", std::string(1024 * 1024, 'x'));
+    const auto text = utils::readTextFileAt(AT_FDCWD, testDir / "large", limit);
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(text->size(), limit);
+    EXPECT_LE(text->capacity(), limit);
+}
+
 TEST_F(FileResultTest, LargeFilesFitInMemoryOnce) {
     constexpr size_t size = 5'000'000;
     writeFixtureFile(testDir / "large", std::string(size, 'x'));

@@ -82,7 +82,7 @@ Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::p
     // One more chunk leaves room for a log that gets longer in the meantime.
     struct stat status{};
     if (content.empty() && count == chunk.size() && ::fstat(fd.get(), &status) == 0 && S_ISREG(status.st_mode)) {
-      content.reserve(static_cast<size_t>(status.st_size) + chunk.size());
+      content.reserve(::std::min(limit, static_cast<size_t>(status.st_size) + chunk.size()));
     }
 
     content.append(chunk.data(), count);
