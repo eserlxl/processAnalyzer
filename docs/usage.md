@@ -392,11 +392,13 @@ line and no enclosing array.
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
 that no processes matched. `list`, `name`, `user`, `top`, and `summary` exit
-with status 1 in this case. `list`, `name`, and `user` add a note on standard
-error if the name was longer than 15 bytes, if only an IPv6 socket matches a
-search for `tcp` or `udp`, or if a filter for executable paths or connections
-had to skip processes that only root can inspect. `show` and `pid` report a
-missing process on standard error and exit with status 1.
+with status 1 in this case and add a note on standard error if an account name
+was not found, if the searched name was longer than 15 bytes, if only an IPv6
+socket matches a search for `tcp` or `udp`, or if a filter for executable paths
+or connections had to skip processes that only root can inspect. With
+`top --watch`, the note appears in every empty frame on a terminal and once
+elsewhere. `show` and `pid` report a missing process on standard error and exit
+with status 1.
 
 Unknown UIDs, usernames, start times, elapsed times, executable paths, working
 directories, and unreadable I/O counters appear as `N/A` in tables, vertical

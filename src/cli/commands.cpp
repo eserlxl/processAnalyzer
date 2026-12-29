@@ -178,10 +178,42 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     return filter;
 }
 
+// An empty search does not prove that there is no such process.
 // To be called behind the output, because `top --watch` clears the terminal just before it.
-void noteUnknownUser(const ProcessFilter& filter) {
+void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
     if (filter.userFilter && !filter.uidFilter) {
         std::cerr << "Note: no account named '" << *filter.userFilter << "' was found.\n";
+    }
+    constexpr std::size_t kernelNameBytes = 15;
+    if (args.name && args.name->size() > kernelNameBytes) {
+        std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+    }
+    if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
+        const std::string protocol = *args.networkProtocol + "6";
+        ProcessFilter ipv6 = filter;
+        ipv6.networkConnectionFilter->protocol = protocol;
+        const auto matches = analyzer.queryProcesses(ipv6);
+        if (matches && !matches->empty()) {
+            std::cerr << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
+                         "Look for it with --net-protocol " << protocol << ".\n";
+        }
+    }
+    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
+    ProcessFilter remaining = filter;
+    remaining.networkConnectionFilter.reset();
+    remaining.executablePathContains.reset();
+    remaining.executablePathRegex.reset();
+    for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
+        const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
+        char firstLetter = 0;
+        const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
+        // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
+        const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
+        if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
+            std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
+                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
+            return;
+        }
     }
 }
 
@@ -193,11 +225,13 @@ public:
     explicit StreamFormatGuard(std::ostream& target)
         : stream(target),
           savedFlags(target.flags()),
-          savedPrecision(target.precision()) {}
+          savedPrecision(target.precision()),
+          savedWidth(target.width()) {}
 
     ~StreamFormatGuard() {
         stream.flags(savedFlags);
         stream.precision(savedPrecision);
+        stream.width(savedWidth);
     }
 
     StreamFormatGuard(const StreamFormatGuard&) = delete;
@@ -209,6 +243,7 @@ private:
     std::ostream& stream;
     std::ios_base::fmtflags savedFlags;
     std::streamsize savedPrecision;
+    std::streamsize savedWidth;
 };
 
 void beginWatchFrame(bool firstFrame) {
@@ -626,8 +661,11 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return ExitStatus::error;
     }
     printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
-    noteUnknownUser(filter);
-    return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
+    if (processes->empty()) {
+        explainNoMatch(args, filter, analyzer);
+        return ExitStatus::noMatch;
+    }
+    return ExitStatus::ok;
 }
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -643,6 +681,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool topFiltering = hasStaticProcessFilter(args);
     const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
     bool noteShown = false;
+    bool noMatchNoteShown = false;
 
     const auto runTopOnce = [&](bool firstFrame) {
         const StreamFormatGuard formatGuard(std::cout);
@@ -802,7 +841,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
         const int rc = runTopOnce(firstFrame);
-        if (rc == ExitStatus::noMatch && (firstFrame || ::isatty(STDOUT_FILENO) != 0)) noteUnknownUser(filter);
+        if (rc == ExitStatus::noMatch && (!noMatchNoteShown || ::isatty(STDOUT_FILENO) != 0)) {
+            noMatchNoteShown = true;
+            explainNoMatch(args, filter, analyzer);
+        }
         return rc;
     });
 }
@@ -838,42 +880,6 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
         printProcessForest(processesToDisplay, args.noTruncateCmdline);
     } else {
         printProcessTable(processesToDisplay, columns, args.noTruncateCmdline);
-    }
-}
-
-// An empty listing does not prove that there is no such process.
-void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
-    noteUnknownUser(filter);
-    constexpr std::size_t kernelNameBytes = 15;
-    if (args.name && args.name->size() > kernelNameBytes) {
-        std::cerr << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
-    }
-    if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
-        const std::string protocol = *args.networkProtocol + "6";
-        ProcessFilter ipv6 = filter;
-        ipv6.networkConnectionFilter->protocol = protocol;
-        const auto matches = analyzer.queryProcesses(ipv6);
-        if (matches && !matches->empty()) {
-            std::cerr << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
-                         "Look for it with --net-protocol " << protocol << ".\n";
-        }
-    }
-    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
-    ProcessFilter remaining = filter;
-    remaining.networkConnectionFilter.reset();
-    remaining.executablePathContains.reset();
-    remaining.executablePathRegex.reset();
-    for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
-        const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
-        char firstLetter = 0;
-        const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
-        // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
-        const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
-        if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
-            std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
-                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
-            return;
-        }
     }
 }
 

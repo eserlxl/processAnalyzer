@@ -488,10 +488,26 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.name = "fifteen-letters";
     EXPECT_EQ(note(), "");
     args.name = "sixteen-letters!";
-    for (const auto* command : {"name", "list"}) {
+    for (const auto* command : {"name", "list", "summary", "top"}) {
+        SCOPED_TRACE(command);
         args.command = command;
         EXPECT_TRUE(note().contains("15 bytes")) << command << err.str();
     }
+    args.command = "top";
+    args.topByMem = true;
+    args.outputFormat = "json";
+    EXPECT_TRUE(note().contains("15 bytes")) << err.str();
+    EXPECT_EQ(out.str(), "[]\n");
+    args.topByMem = false;
+    args.topByIo = true;
+    EXPECT_TRUE(note().contains("15 bytes")) << err.str();
+    EXPECT_EQ(out.str(), "[]\n");
+    args.topByIo = false;
+    args.command = "summary";
+    EXPECT_TRUE(note().contains("15 bytes")) << err.str();
+    EXPECT_TRUE(out.str().starts_with("{\"process_count\": 0, ")) << out.str();
+    args.outputFormat.reset();
+    args.command = "list";
     // The kernel gives its own threads longer names.
     mockProc.buildProcess(workerPid).withName("kworker/u64:1-events_unbound").create();
     args.name = "u64:1-events_unbound";
@@ -535,7 +551,14 @@ TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
     expectNote(::getpid(), false);
     args.networkPortFilter.reset();
     args.executablePathFilter = "/no such program";
-    expectNote(1, true);
+    for (const auto* command : {"list", "summary", "top"}) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        args.topByMem = (args.command == "top");
+        expectNote(1, true);
+    }
+    args.command = "list";
+    args.topByMem = false;
     args.executablePathFilter.reset();
     args.executablePathRegexPattern = "^no such program";
     expectNote(1, true);

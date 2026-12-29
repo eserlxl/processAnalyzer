@@ -596,6 +596,12 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     // The third frame ends the command.
     EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + note + clear + ranking + note + "\033[2J");
     EXPECT_EQ(screen("\n\n", false), ranking + note + "\n" + ranking + "\n");
+
+    args.user.reset();
+    args.name = "sixteen-letters!";
+    const std::string nameNote = "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+    EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + nameNote + clear + ranking + nameNote + "\033[2J");
+    EXPECT_EQ(screen("\n\n", false), ranking + nameNote + "\n" + ranking + "\n");
 }
 
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
