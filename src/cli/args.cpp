@@ -14,6 +14,7 @@
 #include <sched.h>
 #include <csignal>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -22,38 +23,72 @@ namespace {
     constexpr std::string_view inspectionCommands = " show pid ";
     constexpr std::string_view processOutputCommands = " list name user show pid ";
 
-    constexpr auto optionScopes = std::to_array<std::pair<std::string_view, std::string_view>>({
-        {"--pid", " list name user show top summary "}, {"-p", " list name user show top summary "},
-        {"--name", " list user top summary "}, {"--user", " list name top summary "}, {"-u", " list name top summary "},
-        {"--state", filterCommands}, {"-s", filterCommands}, {"--ppid", filterCommands},
-        {"--uid", filterCommands}, {"--min-rss", filterCommands}, {"--max-rss", filterCommands},
-        {"--min-threads", filterCommands}, {"--max-threads", filterCommands},
-        {"--cmdline", filterCommands}, {"--exec-path", filterCommands},
-        {"--name-regex", filterCommands}, {"--cmdline-regex", filterCommands},
-        {"--exec-path-regex", filterCommands}, {"--min-vm", filterCommands}, {"--max-vm", filterCommands},
-        {"--min-priority", filterCommands}, {"--max-priority", filterCommands},
-        {"--network <port>", listingCommands}, {"--remote-port", listingCommands},
-        {"--remote-addr", listingCommands}, {"--remote-addr-regex", listingCommands},
-        {"--net-protocol", listingCommands}, {"--net-state", listingCommands},
-        {"--sort-by", listingCommands}, {"--sort-order", listingCommands},
-        {"--brief", listingCommands}, {"-b", listingCommands},
-        {"--columns", processOutputCommands}, {"--field", processOutputCommands},
-        {"--no-truncate-cmdline", processOutputCommands},
-        {"--output", processOutputCommands}, {"-o", processOutputCommands},
-        {"--output json", " list name user show pid top system summary "},
-        {"--children", inspectionCommands}, {"--descendants", inspectionCommands},
-        {"--threads", inspectionCommands}, {"--open-files", inspectionCommands},
-        {"--network", inspectionCommands}, {"--env", inspectionCommands},
-        {"--environment", inspectionCommands}, {"--maps", inspectionCommands},
-        {"--limits", inspectionCommands}, {"--cgroup", inspectionCommands},
-        {"--affinity", inspectionCommands}, {"--perf", inspectionCommands},
-        {"--watch", " system top "},
-        {"--count", " top "}, {"--io", " top "}, {"--mem", " top "},
+    struct OptionScope {
+        std::string_view name;
+        std::string_view commands;
+        std::string_view filter = {}; // the long name of a filter, which is allowed once
+    };
+
+    constexpr auto optionScopes = std::to_array<OptionScope>({
+        {.name = "--pid", .commands = " list name user show pid top summary ", .filter = "--pid"},
+        {.name = "-p", .commands = " list name user show pid top summary ", .filter = "--pid"},
+        {.name = "--name", .commands = filterCommands, .filter = "--name"},
+        {.name = "--user", .commands = filterCommands, .filter = "--user"},
+        {.name = "-u", .commands = filterCommands, .filter = "--user"},
+        {.name = "--state", .commands = filterCommands, .filter = "--state"},
+        {.name = "-s", .commands = filterCommands, .filter = "--state"},
+        {.name = "--ppid", .commands = filterCommands, .filter = "--ppid"},
+        {.name = "--uid", .commands = filterCommands, .filter = "--uid"},
+        {.name = "--min-rss", .commands = filterCommands, .filter = "--min-rss"},
+        {.name = "--max-rss", .commands = filterCommands, .filter = "--max-rss"},
+        {.name = "--min-threads", .commands = filterCommands, .filter = "--min-threads"},
+        {.name = "--max-threads", .commands = filterCommands, .filter = "--max-threads"},
+        {.name = "--cmdline", .commands = filterCommands, .filter = "--cmdline"},
+        {.name = "--exec-path", .commands = filterCommands, .filter = "--exec-path"},
+        {.name = "--name-regex", .commands = filterCommands, .filter = "--name-regex"},
+        {.name = "--cmdline-regex", .commands = filterCommands, .filter = "--cmdline-regex"},
+        {.name = "--exec-path-regex", .commands = filterCommands, .filter = "--exec-path-regex"},
+        {.name = "--min-vm", .commands = filterCommands, .filter = "--min-vm"},
+        {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
+        {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
+        {.name = "--max-priority", .commands = filterCommands, .filter = "--max-priority"},
+        {.name = "--network <port>", .commands = listingCommands, .filter = "--network"},
+        {.name = "--remote-port", .commands = listingCommands, .filter = "--remote-port"},
+        {.name = "--remote-addr", .commands = listingCommands, .filter = "--remote-addr"},
+        {.name = "--remote-addr-regex", .commands = listingCommands, .filter = "--remote-addr-regex"},
+        {.name = "--net-protocol", .commands = listingCommands, .filter = "--net-protocol"},
+        {.name = "--net-state", .commands = listingCommands, .filter = "--net-state"},
+        {.name = "--sort-by", .commands = listingCommands},
+        {.name = "--sort-order", .commands = listingCommands},
+        {.name = "--brief", .commands = listingCommands},
+        {.name = "-b", .commands = listingCommands},
+        {.name = "--columns", .commands = processOutputCommands},
+        {.name = "--field", .commands = processOutputCommands},
+        {.name = "--no-truncate-cmdline", .commands = processOutputCommands},
+        {.name = "--output", .commands = processOutputCommands},
+        {.name = "-o", .commands = processOutputCommands},
+        {.name = "--output json", .commands = " list name user show pid top system summary "},
+        {.name = "--children", .commands = inspectionCommands},
+        {.name = "--descendants", .commands = inspectionCommands},
+        {.name = "--threads", .commands = inspectionCommands},
+        {.name = "--open-files", .commands = inspectionCommands},
+        {.name = "--network", .commands = inspectionCommands},
+        {.name = "--env", .commands = inspectionCommands},
+        {.name = "--environment", .commands = inspectionCommands},
+        {.name = "--maps", .commands = inspectionCommands},
+        {.name = "--limits", .commands = inspectionCommands},
+        {.name = "--cgroup", .commands = inspectionCommands},
+        {.name = "--affinity", .commands = inspectionCommands},
+        {.name = "--perf", .commands = inspectionCommands},
+        {.name = "--watch", .commands = " system top "},
+        {.name = "--count", .commands = " top "},
+        {.name = "--io", .commands = " top "},
+        {.name = "--mem", .commands = " top "},
     });
 
     auto findOptionScope(std::string_view option) {
         return std::ranges::find_if(optionScopes, [option](const auto& entry) {
-            return entry.first == option;
+            return entry.name == option;
         });
     }
 
@@ -319,6 +354,10 @@ namespace {
     bool validateOptions(const ParsedArguments& args, std::string_view paddedCommand,
                          std::span<const std::string_view> options) {
         std::string_view inspectionOption;
+        std::unordered_set<std::string_view> seenFilters;
+        if (args.command == "pid") seenFilters.insert("--pid");
+        if (args.command == "name") seenFilters.insert("--name");
+        if (args.command == "user") seenFilters.insert("--user");
         for (const auto option : options) {
             const bool isOutput = option == "--output" || option == "-o";
             std::string_view scopeOption = option;
@@ -326,7 +365,7 @@ namespace {
                 scopeOption = "--output json";
             }
             const auto scope = findOptionScope(scopeOption);
-            if (scope == optionScopes.end() || !scope->second.contains(paddedCommand)) {
+            if (scope == optionScopes.end() || !scope->commands.contains(paddedCommand)) {
                 std::cerr << "Error: " << option;
                 if (isOutput) {
                     std::cerr << ' ' << *args.outputFormat;
@@ -334,7 +373,11 @@ namespace {
                 std::cerr << " cannot be used with the '" << args.command << "' command.\n";
                 return false;
             }
-            if (scope->second == inspectionCommands) {
+            if (!scope->filter.empty() && !seenFilters.insert(scope->filter).second) {
+                std::cerr << "Error: " << scope->filter << " was given more than once.\n";
+                return false;
+            }
+            if (scope->commands == inspectionCommands) {
                 inspectionOption = option;
             }
         }
@@ -713,7 +756,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             }
             if (arg == "--perf") {
                 args.showPerf = true;
-                args.perfDurationMs = interval.value_or(args.perfDurationMs);
+                args.perfDurationMs = interval.value_or(ParsedArguments::kDefaultPerfDurationMs);
             } else {
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }

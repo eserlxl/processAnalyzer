@@ -264,6 +264,8 @@ between the check and the operation, the new process can be affected.
 A long option can also take its value as `--option=VALUE`.
 Use that form when a text filter value matches an option name, as in
 `list --name=--user`.
+Each filter option, including `-p`/`--pid`, can be given at most once; for all
+other options, the last value counts.
 
 ### Filtering Options
 

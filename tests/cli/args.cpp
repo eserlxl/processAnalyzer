@@ -554,7 +554,6 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"show", "--pid", "1", "--name", "other"}, .refusedOption = "--name"},
         {.args = {"show", "--pid", "1", "--network", "8080"}, .refusedOption = "--network"},
         {.args = {"pid", "1", "--ppid", "2"}, .refusedOption = "--ppid"},
-        {.args = {"pid", "1", "-p", "2"}, .refusedOption = "-p"},
         {.args = {"list", "--watch"}, .refusedOption = "--watch"},
         {.args = {"name", "worker", "--io"}, .refusedOption = "--io"},
         {.args = {"user", "root", "--threads"}, .refusedOption = "--threads"},
@@ -586,12 +585,106 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
 }
 
 TEST_F(OptionScopeTest, RejectsFiltersThatReplaceOperands) {
-    for (const auto& [command, option] : std::to_array<std::pair<std::string, std::string>>({
-             {"name", "--name"}, {"user", "--user"}, {"user", "-u"},
+    struct Case {
+        std::vector<std::string> args;
+        std::string_view filter;
+    };
+    for (const auto& [args, filter] : std::to_array<Case>({
+             {.args = {"pid", "1", "--pid", "2"}, .filter = "--pid"},
+             {.args = {"pid", "1", "-p", "2"}, .filter = "--pid"},
+             {.args = {"name", "worker", "--name", "other"}, .filter = "--name"},
+             {.args = {"user", "worker", "--user", "other"}, .filter = "--user"},
+             {.args = {"user", "worker", "-u", "other"}, .filter = "--user"},
          })) {
-        expectParse({command, "worker", option, "other"},
-                    {option, "cannot be used with the '" + command + "' command."});
+        expectParse(args, {std::string(filter) + " was given more than once."});
     }
+}
+
+TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
+    struct FilterCase {
+        std::string first;
+        std::string second;
+        std::string value;
+        std::string canonical;
+    };
+    const auto cases = std::to_array<FilterCase>({
+        {.first = "--pid", .second = "--pid", .value = "1", .canonical = "--pid"},
+        {.first = "-p", .second = "-p", .value = "1", .canonical = "--pid"},
+        {.first = "--pid", .second = "-p", .value = "1", .canonical = "--pid"},
+        {.first = "-p", .second = "--pid", .value = "1", .canonical = "--pid"},
+        {.first = "--name", .second = "--name", .value = "foo", .canonical = "--name"},
+        {.first = "--user", .second = "--user", .value = "root", .canonical = "--user"},
+        {.first = "-u", .second = "-u", .value = "root", .canonical = "--user"},
+        {.first = "--user", .second = "-u", .value = "root", .canonical = "--user"},
+        {.first = "-u", .second = "--user", .value = "root", .canonical = "--user"},
+        {.first = "--state", .second = "--state", .value = "R", .canonical = "--state"},
+        {.first = "-s", .second = "-s", .value = "R", .canonical = "--state"},
+        {.first = "--state", .second = "-s", .value = "R", .canonical = "--state"},
+        {.first = "-s", .second = "--state", .value = "R", .canonical = "--state"},
+        {.first = "--ppid", .second = "--ppid", .value = "1", .canonical = "--ppid"},
+        {.first = "--uid", .second = "--uid", .value = "0", .canonical = "--uid"},
+        {.first = "--min-rss", .second = "--min-rss", .value = "10", .canonical = "--min-rss"},
+        {.first = "--max-rss", .second = "--max-rss", .value = "20", .canonical = "--max-rss"},
+        {.first = "--min-threads", .second = "--min-threads", .value = "1", .canonical = "--min-threads"},
+        {.first = "--max-threads", .second = "--max-threads", .value = "2", .canonical = "--max-threads"},
+        {.first = "--cmdline", .second = "--cmdline", .value = "a", .canonical = "--cmdline"},
+        {.first = "--exec-path", .second = "--exec-path", .value = "/bin", .canonical = "--exec-path"},
+        {.first = "--name-regex", .second = "--name-regex", .value = "a", .canonical = "--name-regex"},
+        {.first = "--cmdline-regex", .second = "--cmdline-regex", .value = "a", .canonical = "--cmdline-regex"},
+        {.first = "--exec-path-regex", .second = "--exec-path-regex", .value = "a", .canonical = "--exec-path-regex"},
+        {.first = "--min-vm", .second = "--min-vm", .value = "10", .canonical = "--min-vm"},
+        {.first = "--max-vm", .second = "--max-vm", .value = "20", .canonical = "--max-vm"},
+        {.first = "--min-priority", .second = "--min-priority", .value = "0", .canonical = "--min-priority"},
+        {.first = "--max-priority", .second = "--max-priority", .value = "19", .canonical = "--max-priority"},
+        {.first = "--network", .second = "--network", .value = "8080", .canonical = "--network"},
+        {.first = "--remote-port", .second = "--remote-port", .value = "443", .canonical = "--remote-port"},
+        {.first = "--remote-addr", .second = "--remote-addr", .value = "10.0.0.1", .canonical = "--remote-addr"},
+        {.first = "--remote-addr-regex", .second = "--remote-addr-regex", .value = "^10\\.", .canonical = "--remote-addr-regex"},
+        {.first = "--net-protocol", .second = "--net-protocol", .value = "tcp", .canonical = "--net-protocol"},
+        {.first = "--net-state", .second = "--net-state", .value = "listen", .canonical = "--net-state"},
+    });
+    for (const auto& [first, second, value, canonical] : cases) {
+        expectParse({"list", first, value, second, value}, {canonical + " was given more than once."});
+    }
+    expectParse({"show", "--pid", "1", "-p", "2"}, {"--pid was given more than once."});
+
+    // Non-filter options keep the last value.
+    auto listArgv = makeArgv({
+        "processAnalyzer", "list",
+        "--sort-by", "pid", "--sort-by", "rss",
+        "--sort-order", "asc", "--sort-order", "desc",
+        "--columns", "pid", "--columns", "name",
+        "-o", "csv", "--output", "json",
+        "--brief", "-b", "--no-truncate-cmdline", "--no-truncate-cmdline",
+    });
+    const auto list = parseCommandLine(static_cast<int>(listArgv.size()), listArgv);
+    ASSERT_TRUE(list);
+    EXPECT_EQ(list->sortBy, ProcessSortField::rss);
+    EXPECT_EQ(list->sortOrder, SortOrder::desc);
+    EXPECT_EQ(list->selectedColumns, std::vector<std::string>{"name"});
+    EXPECT_EQ(list->outputFormat, "json");
+
+    auto fieldArgv = makeArgv({"processAnalyzer", "list", "--field", "pid", "--field", "name"});
+    const auto field = parseCommandLine(static_cast<int>(fieldArgv.size()), fieldArgv);
+    ASSERT_TRUE(field);
+    EXPECT_EQ(field->singleField, "name");
+
+    auto topArgv = makeArgv({"processAnalyzer", "top", "--count", "5", "--count", "10", "--watch", "1", "--watch", "3"});
+    const auto top = parseCommandLine(static_cast<int>(topArgv.size()), topArgv);
+    ASSERT_TRUE(top);
+    EXPECT_EQ(top->topCount, 10);
+    EXPECT_EQ(top->watchIntervalSeconds, 3);
+
+    auto showArgv = makeArgv({"processAnalyzer", "show", "--pid", "1", "--network", "--network", "--perf", "100", "--perf", "300"});
+    const auto show = parseCommandLine(static_cast<int>(showArgv.size()), showArgv);
+    ASSERT_TRUE(show);
+    EXPECT_TRUE(show->showNetworkConnections);
+    EXPECT_EQ(show->perfDurationMs, 300);
+
+    auto perfResetArgv = makeArgv({"processAnalyzer", "show", "--pid", "1", "--perf", "100", "--perf"});
+    const auto perfReset = parseCommandLine(static_cast<int>(perfResetArgv.size()), perfResetArgv);
+    ASSERT_TRUE(perfReset);
+    EXPECT_EQ(perfReset->perfDurationMs, ParsedArguments::kDefaultPerfDurationMs);
 }
 
 TEST_F(OptionScopeTest, ChecksConflictingOptions) {
