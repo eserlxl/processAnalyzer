@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `summary`, `top`, and `system` follow the rule that the last `--output` counts, so `summary -o table -o json` prints JSON. An unknown format is still an error.
 - Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
-- `top` reads the list of processes, the boot time, and each account name once per frame. `top --mem --output json` needs less memory for large results.
+- For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. `top --mem --output json` needs less memory for large results.
 
 ### Fixed
 

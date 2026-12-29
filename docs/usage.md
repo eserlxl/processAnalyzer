@@ -45,7 +45,7 @@ processAnalyzer [command] [options]
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
 The CLI reports unsupported options and conflicting combinations on standard error and exits with status 2.
-Use `help`, `--help`, or `-h` to display help, and `--version` or `-V` to print the program version. The flags also work after a command.
+Use `help`, `--help`, or `-h` to display help, and `--version` or `-V` to print the program version. The flags also work after a command other than `help`.
 Run examples that start with `./processAnalyzer` from the build directory.
 
 **Common Commands:**
@@ -668,7 +668,7 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
-| `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command it prints only the version, and the command does not run, as with `--help`. |
+| `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command other than `help` it prints only the version, and the command does not run, as with `--help`. |
 | `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
 `show <PID>` and `pid <PID>` already set the PID, so adding `--pid` or `-p` is rejected.
@@ -754,9 +754,8 @@ If `/proc` contains no process directories at all (for example when it is not mo
 9.  **Investigate a web server process**:
     ```bash
     # Inspect the first matching process if one is running
-    NGINX_PID=$(./processAnalyzer list --name nginx --field pid | head -n 1)
-    if [ -n "$NGINX_PID" ]; then
-        ./processAnalyzer show --pid "$NGINX_PID" --network
+    if NGINX_PIDS=$(./processAnalyzer list --name nginx --field pid); then
+        ./processAnalyzer show --pid "${NGINX_PIDS%%$'\n'*}" --network
     fi
     ```
 
@@ -773,6 +772,7 @@ If `/proc` contains no process directories at all (for example when it is not mo
     # List processes using more than 100 MiB of RSS
     jq '.[] | select(.rss_kb > 102400) | {pid, name, rss_kb}' myuser_processes.json
     ```
+    If the user has no processes, the file contains `[]` and the first command ends with status 1. With a higher status the export failed.
 
 11. **Export specific columns to CSV**:
     ```bash
