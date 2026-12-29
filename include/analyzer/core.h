@@ -33,7 +33,8 @@ struct ProcessRecordContext;
 
 class ProcessAnalyzer {
 public:
-    explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc");
+    ProcessAnalyzer() : ProcessAnalyzer("/proc") {}
+    explicit ProcessAnalyzer(std::filesystem::path procPath);
 
     [[nodiscard]] const std::filesystem::path& getProcPath() const;
 
