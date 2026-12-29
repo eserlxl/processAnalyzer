@@ -125,13 +125,6 @@ For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#t
 ./processAnalyzer system --watch 1
 ```
 
-On a terminal, each frame is shortened to the size of the window. Each section
-gets a heading if there is room. In very short windows only the first headings
-fit. The remaining rows go to the sections in turn, starting at the top.
-`(+3 lines)` behind a heading says how many lines of its section are missing, and
-a `~` at the end of a line that it was cut. For the complete report, run `system`
-without `--watch`, or send the output of `system --watch` to a file or a pipe.
-
 ---
 
 ### `top` Command
@@ -182,7 +175,22 @@ Select `cmdline` only when it is safe to display arguments. They can include
 passwords. An empty or unreadable command line gives an empty field. The table
 cuts the command line to at most 40 terminal columns, less when space is tight
 on an 80-column screen, unless you add `--no-truncate-cmdline`. A trailing `~`
-marks a cut. Many columns or long command lines can still wrap.
+marks a cut. In a complete report, many columns or long command lines can
+still wrap.
+
+**Watch frames**
+
+On a terminal, `top --watch` and `system --watch` check the window size after
+each sample. They leave room for the cursor and for messages on the terminal.
+`top` shows the heading, the table header and as many of the highest-ranked
+processes as fit. In `system`, each section gets a heading if there is room.
+The sections then take turns using the remaining rows, starting at the top.
+In very short windows only the first headings fit.
+
+`(+3 lines)` after a heading means three lines are missing. A final `~` marks
+a cut line. For a complete report, run either command without `--watch` or
+send its output to a file or pipe. Frames also stay complete when the window
+size is unknown or you use `top --no-truncate-cmdline`.
 
 ### `summary` Command
 

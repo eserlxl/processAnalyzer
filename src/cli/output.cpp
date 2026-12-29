@@ -643,7 +643,7 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
     }
 }
 
-std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns) {
+std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns, bool processTable) {
     struct Part {
         std::vector<std::string> lines; // the heading first, then the header of a table
         bool isTable = false;
@@ -663,6 +663,12 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
             continue;
         }
         auto& part = parts.back();
+        if (processTable) {
+            // A colon in a command line belongs to the row.
+            part.lines.emplace_back(line);
+            part.isTable = part.lines.size() > 2;
+            continue;
+        }
         const auto colon = line.find(':');
         if (line.find_first_not_of('-') == std::string_view::npos) {
             part.isTable = part.lines.size() == 2; // the line between heading and rule is the header
@@ -698,7 +704,15 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
     std::string out;
     for (auto& part : parts) {
         const std::size_t hidden = part.lines.size() - part.shown - (part.isTable && part.shown == 1 ? 1 : 0);
-        if (hidden > 0) part.lines.front() += std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");
+        if (hidden > 0) {
+            auto& heading = part.lines.front();
+            auto note = std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");
+            if (processTable && columns > note.size() && displayWidth(heading) + note.size() > columns) {
+                heading.resize(fittingPrefix(heading, columns - note.size() - 1).bytes);
+                note += '~';
+            }
+            heading += note;
+        }
         for (const auto& line : part.lines | std::views::take(part.shown)) {
             appendText(out, line, columns, true);
             out += '\n';

@@ -13,6 +13,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <pwd.h>
 #include <ranges>
 #include <set>
@@ -278,17 +279,26 @@ private:
     std::streamsize savedWidth;
 };
 
-// Returns true when stdout is a terminal.
-bool beginWatchFrame(bool firstFrame) {
+std::optional<winsize> beginWatchFrame(bool firstFrame) {
     if (::isatty(STDOUT_FILENO) != 0) {
         // Clear the screen and go home now, before a message on stderr can appear.
         std::cout << "\033[2J\033[H" << std::flush;
-        return true;
-    }
-    if (!firstFrame) {
+        winsize size{};
+        if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0 && size.ws_col > 0) return size;
+    } else if (!firstFrame) {
         std::cout << "\n";
     }
-    return false;
+    return std::nullopt;
+}
+
+std::size_t availableRows(const winsize& size, std::string_view messages) {
+    std::size_t used = 1; // The last newline moves the cursor down one more row.
+    if (::isatty(STDERR_FILENO) != 0) {
+        for (const auto line : messages | std::views::split('\n')) {
+            used += (displayWidth(std::string_view(line)) + size.ws_col - 1) / size.ws_col;
+        }
+    }
+    return size.ws_row > used ? size.ws_row - used : 0;
 }
 
 // Prints one frame, or with an interval (--watch) one after the other until one fails or the output closes.
@@ -683,23 +693,13 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
         const auto report = readSystemReport(analyzer);
-        if (args.watchIntervalSeconds && beginWatchFrame(firstFrame)) {
-            winsize size{};
-            if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0 && size.ws_col > 0) {
-                std::ostringstream text;
-                std::ostringstream errors;
-                const int status = printSystemText(report, text, errors);
-                std::cerr << errors.view();
-                std::size_t used = 1; // The last newline moves the cursor down one more row.
-                if (::isatty(STDERR_FILENO) != 0) {
-                    for (const auto line : errors.view() | std::views::split('\n')) {
-                        used += (displayWidth(std::string_view(line)) + size.ws_col - 1) / size.ws_col;
-                    }
-                }
-                const auto rows = size.ws_row > used ? size.ws_row - used : 0;
-                std::cout << fitReport(text.view(), rows, size.ws_col);
-                return status;
-            }
+        if (const auto size = args.watchIntervalSeconds ? beginWatchFrame(firstFrame) : std::nullopt) {
+            std::ostringstream text;
+            std::ostringstream errors;
+            const int status = printSystemText(report, text, errors);
+            std::cerr << errors.view();
+            std::cout << fitReport(text.view(), availableRows(*size, errors.view()), size->ws_col);
+            return status;
         }
         return printSystemReport(report, /*asJson=*/false);
     });
@@ -757,8 +757,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     bool noteShown = false;
     std::set<std::string> notesShown;
 
-    const auto runTopOnce = [&](bool firstFrame) {
-        const StreamFormatGuard formatGuard(std::cout);
+    const auto runTopOnce = [&](std::ostream& out, std::string& messages) {
         if (args.topByMem) {
             const auto query = analyzer.queryProcesses(filter, ProcessSortField::rss, SortOrder::desc);
             if (!query) {
@@ -771,7 +770,6 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
-                std::ostringstream out;
                 out << "[";
                 for (std::size_t i = 0; i < count; ++i) {
                     const auto& p = procs[i];
@@ -780,20 +778,18 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                         << R"(, "rss_kb": )" << p.residentMemoryKB
                         << fields(p) << '}';
                 }
-                out << "]";
-                std::cout << out.view() << "\n";
+                out << "]\n";
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
-            if (watchMode) beginWatchFrame(firstFrame);
-            std::cout << "=== Top processes by resident memory ===\n";
-            std::cout << std::left << std::setw(pidWidth) << "PID"
-                      << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
-                      << header << "\n";
+            out << "=== Top processes by resident memory ===\n"
+                << std::left << std::setw(pidWidth) << "PID"
+                << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
+                << header << "\n";
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& p = procs[i];
-                std::cout << std::left << std::setw(pidWidth) << p.pid
-                          << ' ' << std::right << std::setw(ioWidth) << p.residentMemoryKB
-                          << fields(p) << "\n";
+                out << std::left << std::setw(pidWidth) << p.pid
+                    << ' ' << std::right << std::setw(ioWidth) << p.residentMemoryKB
+                    << fields(p) << "\n";
             }
             return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
         }
@@ -865,7 +861,6 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return info;
         };
 
-        std::ostringstream out;
         if (asJson) {
             out << "[";
         } else {
@@ -914,27 +909,35 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             ++shown;
         }
         if (asJson) out << "]\n";
-        if (watchMode) beginWatchFrame(firstFrame);
-        std::cout << out.view();
         // On a terminal, the next frame clears the note as well.
         if (args.topByIo && (!noteShown || ::isatty(STDOUT_FILENO) != 0)
             && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
             noteShown = true;
-            std::cerr << "Note: some processes come last because their disk I/O cannot be read. "
-                         "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
+            messages = "Note: some processes come last because their disk I/O cannot be read. "
+                       "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
         }
         return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
-        const int rc = runTopOnce(firstFrame);
+        std::ostringstream out;
+        std::string messages;
+        const int rc = runTopOnce(out, messages);
+        if (rc == ExitStatus::error) return rc;
         if (rc == ExitStatus::noMatch) {
             std::stringstream notes;
             explainNoMatch(args, filter, analyzer, notes);
             for (std::string note; std::getline(notes, note);) {
-                if (notesShown.insert(note).second || ::isatty(STDOUT_FILENO) != 0) std::cerr << note << "\n";
+                if (notesShown.insert(note).second || ::isatty(STDOUT_FILENO) != 0) messages += note + '\n';
             }
         }
+        const auto size = watchMode ? beginWatchFrame(firstFrame) : std::nullopt;
+        if (size && !args.noTruncateCmdline) {
+            std::cout << fitReport(out.view(), availableRows(*size, messages), size->ws_col, /*processTable=*/true);
+        } else {
+            std::cout << out.view();
+        }
+        if (!messages.empty()) std::cerr << messages;
         return rc;
     });
 }

@@ -633,6 +633,26 @@ class WatchFrameTest : public CliCommandsTest {
     }
 
 protected:
+    class ScopedStderrFd {
+    public:
+        explicit ScopedStderrFd(int targetFd) : saved(::dup(STDERR_FILENO)) {
+            EXPECT_GE(saved.get(), 0);
+            EXPECT_EQ(::dup2(targetFd, STDERR_FILENO), STDERR_FILENO);
+        }
+        ~ScopedStderrFd() {
+            if (saved.get() >= 0) {
+                EXPECT_EQ(::dup2(saved.get(), STDERR_FILENO), STDERR_FILENO);
+            }
+        }
+        ScopedStderrFd(const ScopedStderrFd&) = delete;
+        ScopedStderrFd& operator=(const ScopedStderrFd&) = delete;
+        ScopedStderrFd(ScopedStderrFd&&) = delete;
+        ScopedStderrFd& operator=(ScopedStderrFd&&) = delete;
+
+    private:
+        utils::ScopedFd saved;
+    };
+
     [[nodiscard]] int terminalFd() const { return terminal.get(); }
 
     void setWindow(unsigned short rows, unsigned short cols) {
@@ -734,6 +754,127 @@ TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
     EXPECT_EQ(runOnTerminal(), ExitStatus::error);
     EXPECT_TRUE(frames.str().contains("USER") && frames.str().contains("CMDLINE")) << frames.str();
     EXPECT_TRUE(frames.str().contains("python3 worker.py")) << frames.str();
+}
+
+TEST_F(WatchFrameTest, TopFitsEveryRankingAfterSampling) {
+    constexpr int processes = 30;
+    for (int pid = parentPid; pid < parentPid + processes - 1; ++pid) {
+        mockProc.buildProcess(pid).withName("idle").withIoStats({}).create();
+    }
+    mockProc.buildProcess(workerPid).withName("busy").withCmdline({"task:  busy"})
+        .withStat({.pid = workerPid, .comm = "busy", .utime = hoursOfTicks})
+        .withStatusField("VmRSS", "1000 kB").withIoStats({.readBytes = 10000}).create();
+    args.command = "top";
+    args.topCount = processes;
+    args.selectedColumns = {"cmdline"};
+
+    const auto check = [&](unsigned short rows, unsigned short cols, int noteRows) {
+        SCOPED_TRACE(std::format("{}x{} {}", rows, cols, args.topByMem ? "memory" : args.topByIo ? "disk" : "CPU"));
+        setWindow(rows, cols);
+        const auto dir = analyzer.getProcPath() / std::to_string(workerPid);
+        std::jthread change;
+        if (args.topByIo) {
+            change = serveFirstReads(dir / "io", MockProc::ProcIoStats{}.toString());
+        } else if (!args.topByMem) {
+            const auto idle = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
+            if (rows == 10) {
+                setWindow(24, 80);
+                change = serveFirstReads(dir / "stat", idle, 1, [] {
+                    const winsize small{.ws_row = 10, .ws_col = 40, .ws_xpixel = 0, .ws_ypixel = 0};
+                    EXPECT_EQ(::ioctl(STDOUT_FILENO, TIOCSWINSZ, &small), 0);
+                });
+            } else {
+                change = serveFirstReads(dir / "stat", idle);
+            }
+        }
+        const std::string clear = "\033[2J\033[H";
+        StopOnSecondMarkerBuf screen(clear);
+        const ScopedCoutBuf redirect(&screen);
+        err.str("");
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        ASSERT_TRUE(screen.str().starts_with(clear) && screen.str().ends_with(clear));
+        const auto frame = screen.str().substr(clear.size(), screen.str().size() - 2 * clear.size());
+        const int lines = rows - 1 - noteRows;
+        EXPECT_EQ(std::ranges::count(frame, '\n'), lines) << frame;
+        std::istringstream input(frame);
+        std::string line;
+        ASSERT_TRUE(std::getline(input, line));
+        EXPECT_TRUE(line.starts_with("=== Top processes by ")) << frame;
+        EXPECT_TRUE(line.contains(std::format("(+{} lines)", processes - (lines - 2)))) << frame;
+        EXPECT_LE(line.size(), cols);
+        ASSERT_TRUE(std::getline(input, line));
+        EXPECT_TRUE(line.starts_with("PID ")) << frame;
+        EXPECT_LE(line.size(), cols);
+        ASSERT_TRUE(std::getline(input, line));
+        EXPECT_TRUE(line.starts_with("200 ")) << frame;
+        if (cols == 80) { EXPECT_TRUE(line.contains("task:  busy")) << frame; }
+        do {
+            EXPECT_LE(line.size(), cols) << line;
+            if (cols == 40) { EXPECT_TRUE(line.ends_with('~')) << line; }
+        } while (std::getline(input, line));
+    };
+
+    for (const auto& [byMemory, byIo] : {std::pair{false, false}, {false, true}, {true, false}}) {
+        args.topByMem = byMemory;
+        args.topByIo = byIo;
+        check(10, 40, 0);
+        check(24, 80, 0);
+    }
+
+    args.topByMem = false;
+    args.topByIo = true;
+    fs::remove(analyzer.getProcPath() / std::to_string(parentPid) / "io");
+    {
+        const ScopedStderrFd stderrFd(terminalFd());
+        check(10, 40, 4);
+        EXPECT_TRUE(err.view().starts_with("Note: some processes come last")) << err.str();
+    }
+    const utils::ScopedFd devNull(::open("/dev/null", O_WRONLY));
+    ASSERT_GE(devNull.get(), 0);
+    const ScopedStderrFd stderrFd(devNull.get());
+    check(10, 40, 0);
+    EXPECT_TRUE(err.view().starts_with("Note: some processes come last")) << err.str();
+}
+
+TEST_F(WatchFrameTest, TopKeepsFullTableOutsideSizedWatchAndWithWholeCommands) {
+    setWindow(3, 20);
+    args.command = "top";
+    args.topByMem = true;
+    args.selectedColumns = {"cmdline"};
+    const std::string command(90, 'x');
+    mockProc.createCmdline(workerPid, {command});
+    const std::string clear = "\033[2J\033[H";
+    const std::string heading = "=== Top processes by resident memory ===\n";
+    const auto table = [&](const std::string& cmdline) {
+        return heading + "PID           RSS (KB)  CMDLINE" + std::string(33, ' ') + "\n"
+            "200                300  " + cmdline + "\n"
+            "100                120  parent" + std::string(34, ' ') + "\n";
+    };
+    const auto full = table(std::string(39, 'x') + "~");
+    args.watchIntervalSeconds.reset();
+    EXPECT_EQ(runOnTerminal(), ExitStatus::ok);
+    EXPECT_EQ(out.str(), full);
+
+    args.watchIntervalSeconds = 0;
+    {
+        StopOnSecondMarkerBuf file("=== Top");
+        const ScopedCoutBuf redirect(&file);
+        EXPECT_EQ(runInFile(), ExitStatus::error);
+        EXPECT_EQ(file.str(), full + "\n=== Top");
+    }
+    setWindow(0, 0);
+    {
+        StopOnSecondMarkerBuf unknown(clear);
+        const ScopedCoutBuf redirect(&unknown);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        EXPECT_EQ(unknown.str(), clear + full + clear);
+    }
+    setWindow(3, 20);
+    args.noTruncateCmdline = true;
+    StopOnSecondMarkerBuf screen(clear);
+    const ScopedCoutBuf redirect(&screen);
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    EXPECT_EQ(screen.str(), clear + table(command) + clear);
 }
 
 TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
@@ -853,26 +994,6 @@ TEST_F(WatchFrameTest, SystemReservesRowsForTerminalStderrErrors) {
     mockProc.createNetDev(makeInterfaces(interfaceCount));
     args.command = "system";
     setWindow(smallRows, smallCols);
-
-    class ScopedStderrFd {
-    public:
-        explicit ScopedStderrFd(int targetFd) : saved(::dup(STDERR_FILENO)) {
-            EXPECT_GE(saved.get(), 0);
-            EXPECT_EQ(::dup2(targetFd, STDERR_FILENO), STDERR_FILENO);
-        }
-        ~ScopedStderrFd() {
-            if (saved.get() >= 0) {
-                EXPECT_EQ(::dup2(saved.get(), STDERR_FILENO), STDERR_FILENO);
-            }
-        }
-        ScopedStderrFd(const ScopedStderrFd&) = delete;
-        ScopedStderrFd& operator=(const ScopedStderrFd&) = delete;
-        ScopedStderrFd(ScopedStderrFd&&) = delete;
-        ScopedStderrFd& operator=(ScopedStderrFd&&) = delete;
-
-    private:
-        utils::ScopedFd saved;
-    };
 
     const std::string clear = "\033[2J\033[H";
     const auto checkRows = [&](int errorFd, int expected) {

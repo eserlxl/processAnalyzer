@@ -1165,6 +1165,15 @@ TEST(OutputTest, FitReportSharesRowsAndJoinsPairsAcrossSizes) {
     EXPECT_TRUE(at100x200.contains("sdd ")) << at100x200;
 }
 
+TEST(OutputTest, FitReportKeepsProcessRowsSeparate) {
+    const std::string table = "Top\nPID  CMDLINE\n1    a:  b\n2    :abc\n3    x:y\n";
+    EXPECT_EQ(fitReport(table, 5, 80, /*processTable=*/true), table);
+    EXPECT_EQ(fitReport(table, 4, 80, /*processTable=*/true),
+              "Top (+1 line)\nPID  CMDLINE\n1    a:  b\n2    :abc\n");
+    EXPECT_EQ(fitReport(table, 2, 80, /*processTable=*/true), "Top (+3 lines)\n");
+    EXPECT_EQ(fitReport(table, 0, 80, /*processTable=*/true), "");
+}
+
 TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
     // A small report that fits completely keeps every part without omissions or cuts.
     const std::string small =

@@ -58,8 +58,8 @@ void printVerticalProcessDetails(const ProcessInfo& info);
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline, bool asTable = false);
 // The disk table of `system`. As in df, available is what ordinary users can still write.
 void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out);
-// Shortens a text of parts with a heading each, like that of `system`, to the size of a window.
-std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns);
+// Fit the sections of system or the process table of top into a window.
+std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns, bool processTable = false);
 
 } // namespace process_analyzer
 

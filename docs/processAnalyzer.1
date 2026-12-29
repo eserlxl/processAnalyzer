@@ -58,7 +58,11 @@ Show the help text and exit with status 0.
 .IP "\fB\-V\fR, \fB\-\-version\fR"
 Print the program name and version and exit with status 0, even without \fI/proc\fR.
 .IP "\fB\-\-watch\fR [\fISECONDS\fR]"
-Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames. On a terminal, \fBsystem \-\-watch\fR shortens each frame to fit the window. Cannot be combined with \fB\-\-output json\fR.
+Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
+Both commands fit each frame to the terminal window when its size is known.
+\fBtop\fR keeps the highest-ranked processes in view.
+Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.
+Cannot be combined with \fB\-\-output json\fR.
 .IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
 Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.
 .SS Listing options (list, name, user)
