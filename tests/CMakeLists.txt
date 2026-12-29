@@ -34,8 +34,15 @@ function(add_program_test name arguments status output)
 endfunction()
 add_program_test(HelpSucceeds --help 0 "^Usage: processAnalyzer")
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
-add_program_test(UnknownCommandFails unknown-command 1 "^$" "Error: Unknown command 'unknown-command'.\n")
+add_program_test(NoMatchExitsOne "list;--pid;2147483647;--field;pid" 1 "^$")
+add_program_test(UnknownCommandFails unknown-command 2 "^$" "Error: Unknown command 'unknown-command'.\n")
 add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: Analyzer: Process not found\n")
+add_test(NAME Program.OutputFailureExitsThree
+    COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"
+        "-Darguments=--help" -Dexpected_status=3 "-Dexpected_output=^$"
+        "-Dexpected_error=Error: cannot write the output: No space left on device\n"
+        "-Doutput_file=/dev/full" -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+set_tests_properties(Program.OutputFailureExitsThree PROPERTIES TIMEOUT 120)
 
 set(THIS_COMPILER
     "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"

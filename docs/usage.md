@@ -23,6 +23,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [Command JSON Formats](#command-json-formats)
   - [Inspection Options](#inspection-options)
   - [General Options](#general-options)
+- [Exit Status](#exit-status)
 - [Practical Examples](#-practical-examples)
   - [Basic Process Listing](#basic-process-listing)
   - [Advanced Filtering and Sorting](#advanced-filtering-and-sorting)
@@ -43,7 +44,7 @@ processAnalyzer [command] [options]
 -   **`[command]`**: The action to perform, such as `list` or `show`. If no command is provided, `list` is used by default.
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
-The CLI reports unsupported options and conflicting combinations on standard error and exits with status 1.
+The CLI reports unsupported options and conflicting combinations on standard error and exits with status 2.
 Use `help`, `--help`, or `-h` to display help. The flags also work after a command.
 Run examples that start with `./processAnalyzer` from the build directory.
 
@@ -128,7 +129,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 The figures of `system` are those of the machine, not the limits of a container.
 If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
-exits with status 1 only when no section could be read. When swap is disabled,
+exits with status 3 only when no section could be read. When swap is disabled,
 the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0.
 JSON gives memory in KB, filesystem space in bytes, and rates that can have a
 fraction. See [`system` JSON](#system-json) for every key.
@@ -388,7 +389,8 @@ line and no enclosing array.
 
 When no processes match, JSON emits `[]`, CSV emits only the header, and
 NDJSON and `--field` emit nothing. Table, vertical, and tree output report
-that no processes matched. `list`, `name`, and `user` add a note on standard
+that no processes matched. `list`, `name`, `user`, `top`, and `summary` exit
+with status 1 in this case. `list`, `name`, and `user` add a note on standard
 error if the name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
 had to skip processes that only root can inspect. `show` and `pid` report a
@@ -417,7 +419,7 @@ direction control appears as `\xNN`. `--field` and CSV print the raw
 bytes. JSON and NDJSON preserve valid UTF-8 and replace each invalid byte in
 text with U+FFFD. A one-column CSV writes an empty value as `""`, so the row
 can be read as one field. At command completion, an output write failure
-produces a diagnostic on standard error and exit status 1.
+produces a diagnostic on standard error and exit status 3.
 If a reader such as `head` closes the pipe early, `SIGPIPE` can end the
 program without a diagnostic.
 
@@ -587,7 +589,7 @@ Use these options with the default detailed report from `show` or `pid`, which
 is also `--output vertical`, to include additional sections. Some sections may
 require `sudo`. If a section cannot be read, the process has exited, or the PID
 now belongs to another process, the command skips that section and reports the
-error on standard error. It prints the other sections and exits with status 1.
+error on standard error. It prints the other sections and exits with status 3.
 Inspection options conflict with `--columns`, `--field`, and explicit table,
 CSV, JSON, NDJSON, or tree output.
 
@@ -615,6 +617,21 @@ CSV, JSON, NDJSON, or tree output.
 `pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
 `system` also rejects these options.
 The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help flags only.
+
+---
+
+## Exit Status
+
+The exit status follows `pgrep`:
+
+| Status | Meaning |
+| :--- | :--- |
+| `0` | Done. For `list`, `name`, `user`, `top`, `summary`, `show`, and `pid`, at least one process matched. For `system`, at least one section was read. |
+| `1` | No process matched, or no process has the given PID (`show`, `pid`, `signal`, `renice`, `affinity`). Searches still print their normal empty output. |
+| `2` | Invalid command line: unknown command, option, or column, missing or invalid value, conflicting options, or invalid regular expression. |
+| `3` | Runtime failure: unreadable data, a refused operation, a missing requested section in `show`, failed output write, or an unhandled exception. |
+
+A runtime failure outweighs "no match". With `--watch`, a frame without a match keeps the command running; a failure ends it with status `3`.
 
 ---
 

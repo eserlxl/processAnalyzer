@@ -33,17 +33,21 @@
 
 namespace {
 
+int processErrorStatus(const std::error_code& error) {
+    return error == std::errc::no_such_process ? ExitStatus::noMatch : ExitStatus::error;
+}
+
 int runSignal(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value() || !args.signalNumber.has_value()) {
         std::cerr << "Internal error: signal command requires a PID and a signal.\n";
-        return 1;
+        return ExitStatus::error;
     }
     auto result = analyzer.sendSignal(*args.pid, *args.signalNumber);
     if (!result) {
         std::cerr << "Error sending signal " << *args.signalNumber
                   << " to process " << *args.pid << ": "
                   << result.error().message() << "\n";
-        return 1;
+        return processErrorStatus(result.error());
     }
     if (*args.signalNumber == 0) {
         std::cout << "Process " << *args.pid << " exists and can be signaled.\n";
@@ -51,51 +55,51 @@ int runSignal(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::cout << "Sent signal " << *args.signalNumber
                   << " to process " << *args.pid << ".\n";
     }
-    return 0;
+    return ExitStatus::ok;
 }
 
 int runRenice(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value() || !args.niceValue.has_value()) {
         std::cerr << "Internal error: renice command requires a PID and a nice value.\n";
-        return 1;
+        return ExitStatus::error;
     }
     auto result = analyzer.setProcessPriority(*args.pid, *args.niceValue);
     if (!result) {
         std::cerr << "Error setting nice value " << *args.niceValue
                   << " on process " << *args.pid << ": "
                   << result.error().message() << "\n";
-        return 1;
+        return processErrorStatus(result.error());
     }
     std::cout << "Set nice value of the main thread of process " << *args.pid
               << " to " << *args.niceValue << ".\n";
-    return 0;
+    return ExitStatus::ok;
 }
 
 int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value() || !args.affinityCpus.has_value()) {
         std::cerr << "Internal error: affinity command requires a PID and a CPU list.\n";
-        return 1;
+        return ExitStatus::error;
     }
     CpuSet desired{*args.affinityCpus};
     auto result = analyzer.setProcessCpuAffinity(*args.pid, desired);
     if (!result) {
         std::cerr << "Error setting CPU affinity on process " << *args.pid
                   << ": " << result.error().message() << "\n";
-        return 1;
+        return processErrorStatus(result.error());
     }
     // The kernel leaves out CPUs that do not exist or that the process may not use.
     const auto effective = analyzer.getProcessCpuAffinity(*args.pid);
     if (!effective) {
         std::cerr << "Error reading back the new CPU affinity of process " << *args.pid
                   << ": " << effective.error().message() << "\n";
-        return 1;
+        return ExitStatus::error;
     }
     std::cout << "Set CPU affinity of the main thread of process " << *args.pid << " to";
     for (int cpu : effective->cpus) {
         std::cout << " " << cpu;
     }
     std::cout << ".\n";
-    return 0;
+    return ExitStatus::ok;
 }
 
 ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -201,9 +205,9 @@ void beginWatchFrame(bool firstFrame) {
 int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
     for (bool firstFrame = true;; firstFrame = false) {
         const int rc = printFrame(firstFrame);
-        if (rc != 0 || !seconds) return rc;
+        if (!seconds || (rc != ExitStatus::ok && rc != ExitStatus::noMatch)) return rc;
         std::cout.flush();
-        if (!std::cout) return 1;
+        if (!std::cout) return ExitStatus::error;
         std::this_thread::sleep_for(std::chrono::seconds(*seconds));
     }
 }
@@ -402,10 +406,10 @@ int printSystemJson(const SystemReport& report) {
     }
 
     if (!check.anySucceeded) {
-        return 1;
+        return ExitStatus::error;
     }
     std::cout << "{\n  " << utils::join(members, ",\n  ") << "\n}\n";
-    return 0;
+    return ExitStatus::ok;
 }
 
 int printSystemText(const SystemReport& report) {
@@ -573,7 +577,7 @@ int printSystemText(const SystemReport& report) {
         std::cout << std::left << std::setw(labelWidth) << "Forks/s:"
                   << std::fixed << std::setprecision(1) << rates.processForkRate << "\n";
     }
-    return check.anySucceeded ? 0 : 1;
+    return check.anySucceeded ? ExitStatus::ok : ExitStatus::error;
 }
 
 int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -597,11 +601,11 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const auto processes = analyzer.queryProcesses(filter);
     if (!processes) {
         std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
-        return 1;
+        return ExitStatus::error;
     }
     printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
     noteUnknownUser(filter);
-    return 0;
+    return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
 }
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -624,7 +628,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             const auto query = analyzer.queryProcesses(filter, ProcessSortField::rss, SortOrder::desc);
             if (!query) {
                 std::cerr << "Error reading process snapshot: " << query.error().message() << "\n";
-                return 1;
+                return ExitStatus::error;
             }
             const auto& procs = *query;
             const std::size_t count = std::min(topCount, procs.size());
@@ -640,7 +644,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 }
                 out << "]";
                 std::cout << out.str() << "\n";
-                return 0;
+                return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
             if (watchMode) beginWatchFrame(firstFrame);
             std::cout << "=== Top processes by resident memory ===\n";
@@ -653,13 +657,13 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                           << ' ' << std::right << std::setw(ioWidth) << p.residentMemory
                           << "  " << std::left << escapeForTerminal(p.name) << "\n";
             }
-            return 0;
+            return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
         }
 
         const auto samplingError = [&](const std::error_code& error) {
             std::cerr << "Error sampling process " << (args.topByIo ? "disk I/O" : "CPU usage")
                       << ": " << error.message() << "\n";
-            return 1;
+            return ExitStatus::error;
         };
         std::vector<std::pair<int, long long>> matches;
         std::vector<int> pids;
@@ -760,7 +764,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::cerr << "Note: some processes come last because their disk I/O cannot be read. "
                          "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
         }
-        return 0;
+        return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
@@ -845,11 +849,14 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
     if (!processesResult) {
         std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
-        return 1;
+        return ExitStatus::error;
     }
     printProcesses(args, *processesResult);
-    if (processesResult->empty()) explainNoMatch(args, filter, analyzer);
-    return 0;
+    if (processesResult->empty()) {
+        explainNoMatch(args, filter, analyzer);
+        return ExitStatus::noMatch;
+    }
+    return ExitStatus::ok;
 }
 
 void printChildren(const std::vector<ProcessInfo>& children) {
@@ -1043,14 +1050,14 @@ bool printPerformance(const ProcessAnalyzer& analyzer, const ProcessInfo& proces
 int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value()) {
         std::cerr << "Internal error: PID expected.\n";
-        return 1;
+        return ExitStatus::error;
     }
     int targetPid = *args.pid;
 
     auto infoResult = analyzer.getProcessDetails(targetPid);
     if (!infoResult) {
         std::cerr << "Error: " << infoResult.error().message() << "\n";
-        return 1;
+        return processErrorStatus(infoResult.error());
     }
 
     // The vertical report is the default and the only output with sections.
@@ -1078,25 +1085,25 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         // The other sections do not have to wait for the sample.
         if (args.showPerf) std::cout.flush();
         const bool perfOk = !args.showPerf || printPerformance(analyzer, *infoResult, args.perfDurationMs);
-        return perfOk && !check.anyFailed ? 0 : 1;
+        return perfOk && !check.anyFailed ? ExitStatus::ok : ExitStatus::error;
     }
     // Otherwise, add to list for table/csv/json output
     std::vector<ProcessInfo> processesToDisplay;
     processesToDisplay.push_back(std::move(*infoResult));
     printProcesses(args, processesToDisplay);
-    return 0;
+    return ExitStatus::ok;
 }
 
 int runUnknownCommand(const ParsedArguments& args) {
     std::cerr << "Error: Unknown command '" << args.command << "'.\n";
     printUsage();
-    return 1;
+    return ExitStatus::usage;
 }
 
 int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (args.showHelp) {
         printUsage();
-        return 0;
+        return ExitStatus::ok;
     }
     if (args.command == "signal") {
         return runSignal(args, analyzer);
@@ -1147,7 +1154,7 @@ int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {
             std::cerr << ": " << std::generic_category().message(writeError);
         }
         std::cerr << '\n';
-        return 1;
+        return ExitStatus::error;
     }
     return result;
 }

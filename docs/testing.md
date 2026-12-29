@@ -2,7 +2,7 @@
 
 The project uses **GoogleTest** for unit testing. Tests are automatically discovered and built when you follow the standard build instructions.
 
-CTest also runs `processAnalyzer` to check that `--help` prints usage and exits with status 0, while an unknown command and a lookup for a nonexistent PID both exit with status 1. It also builds a small project that embeds the libraries, and it checks the default build type and that an installation consists of the program only.
+CTest also runs `processAnalyzer` to check each exit status: 0 for `--help` and `list`, 1 when no process matches or a PID is absent, 2 for an unknown command, and 3 when writing output fails. It also builds a small project that embeds the libraries, and it checks the default build type and that an installation consists of the program only.
 
 ## Running the Test Suite
 

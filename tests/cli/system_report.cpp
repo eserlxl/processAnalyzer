@@ -92,7 +92,7 @@ TEST(SystemReportTest, ShowsEveryValue) {
     };
 
     const auto text = print(report, /*asJson=*/false);
-    EXPECT_EQ(text.exitCode, 0);
+    EXPECT_EQ(text.exitCode, ExitStatus::ok);
     EXPECT_EQ(text.err, "");
     EXPECT_EQ(text.out, R"(=== System Information ===
 Hostname:           host
@@ -162,7 +162,7 @@ Interrupts/s:       906.2
 Forks/s:            907.2
 )");
     const auto json = print(report, /*asJson=*/true);
-    EXPECT_EQ(json.exitCode, 0);
+    EXPECT_EQ(json.exitCode, ExitStatus::ok);
     EXPECT_EQ(json.err, "");
     EXPECT_EQ(json.out,
         "{\n"
@@ -205,7 +205,7 @@ TEST(SystemReportTest, NamesUnreadableParts) {
     const auto report = unreadableReport();
     for (const bool asJson : {false, true}) {
         const auto printed = print(report, asJson);
-        EXPECT_EQ(printed.exitCode, 1);
+        EXPECT_EQ(printed.exitCode, ExitStatus::error);
         EXPECT_EQ(printed.out, "");
         const std::string_view countersError = asJson ? "Error reading CPU time counters: Permission denied\n" : "";
         EXPECT_EQ(printed.err, std::format(
@@ -238,7 +238,7 @@ TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
     report.diskIo.emplace();
     report.diskIoRates.emplace();
     const auto text = print(report, /*asJson=*/false);
-    EXPECT_EQ(text.exitCode, 0);
+    EXPECT_EQ(text.exitCode, ExitStatus::ok);
     EXPECT_EQ(text.out,
         "\n=== Memory (MiB) ===\n"
         "Total:              5\n"
@@ -247,7 +247,7 @@ TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
         "Buffers:            2\n"
         "Cached:             1\n");
     const auto json = print(report, /*asJson=*/true);
-    EXPECT_EQ(json.exitCode, 0);
+    EXPECT_EQ(json.exitCode, ExitStatus::ok);
     EXPECT_EQ(json.out,
         "{\n"
         R"(  "per_cpu": [],)" "\n"

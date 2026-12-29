@@ -102,8 +102,8 @@ TEST_F(CliCommandsTest, ListFieldWithNoMatches) {
     args.singleField = "pid";
     args.name = "absent";
 
-    expectSuccess();
-
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
 }
 
@@ -120,7 +120,16 @@ TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {
     const int result = runCommand(args, analyzer);
     std::cout.rdbuf(original);
 
-    EXPECT_EQ(result, 1);
+    EXPECT_EQ(result, ExitStatus::error);
+    EXPECT_EQ(err.str(), "Error: cannot write the output: " + std::generic_category().message(ENOSPC) + '\n');
+
+    err.str("");
+    args.name = "absent";
+    original = std::cout.rdbuf(&buffer);
+    const int noMatchFlushFailure = runCommand(args, analyzer);
+    std::cout.rdbuf(original);
+
+    EXPECT_EQ(noMatchFlushFailure, ExitStatus::error);
     EXPECT_EQ(err.str(), "Error: cannot write the output: " + std::generic_category().message(ENOSPC) + '\n');
 }
 
@@ -142,7 +151,7 @@ TEST_F(HelpOutputTest, ReportsWriteFailure) {
     StopOnSecondMarkerBuf buffer("\n");
     const ScopedCoutBuf redirect(&buffer);
 
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_TRUE(buffer.str().starts_with("Usage: processAnalyzer"));
     EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
 }
@@ -168,14 +177,16 @@ TEST_F(MachineOutputTest, ListWithNoMatchesUsesSelectedFormat) {
     for (const auto& [format, expected] : formats) {
         SCOPED_TRACE(format);
         args.outputFormat = format;
-        expectSuccess();
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+        EXPECT_TRUE(err.str().empty()) << err.str();
         EXPECT_EQ(out.str(), expected);
         out.str("");
     }
 
     args.outputFormat.reset();
     args.singleField = "pid";
-    expectSuccess();
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
 }
 
@@ -385,8 +396,8 @@ TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
     args.pid = absentPid;
     args.singleField = "pid";
 
-    expectSuccess();
-
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
 }
 
@@ -423,10 +434,10 @@ TEST_F(CliCommandsTest, NameFiltersList) {
 
 TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.singleField = "pid";
-    const auto note = [&] {
+    const auto note = [&](int expectedStatus = ExitStatus::noMatch) {
         out.str("");
         err.str("");
-        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(runCommand(args, analyzer), expectedStatus);
         return err.str();
     };
     args.user = "alice";
@@ -448,7 +459,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     // The kernel gives its own threads longer names.
     mockProc.buildProcess(workerPid).withName("kworker/u64:1-events_unbound").create();
     args.name = "u64:1-events_unbound";
-    EXPECT_EQ(note(), "");
+    EXPECT_EQ(note(ExitStatus::ok), "");
     EXPECT_EQ(out.str(), "200\n");
 
     args.name.reset();
@@ -480,7 +491,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
     const auto expectNote = [&](int pid, bool expected) {
         err.str("");
         args.pid = pid;
-        EXPECT_EQ(runCommand(args, live), 0);
+        EXPECT_EQ(runCommand(args, live), ExitStatus::noMatch);
         EXPECT_EQ(err.str().contains("some processes were skipped"), expected) << err.str();
     };
     args.networkPortFilter = 1;
@@ -539,7 +550,8 @@ TEST_F(RegexFilterTest, PreservesSearchMatches) {
         SCOPED_TRACE(pattern);
         args.cmdlineRegexPattern = pattern;
         out.str({});
-        expectSuccess();
+        EXPECT_EQ(runCommand(args, analyzer), matches ? ExitStatus::ok : ExitStatus::noMatch);
+        EXPECT_TRUE(err.str().empty()) << err.str();
         EXPECT_EQ(out.str(), matches ? "200\n" : "");
     }
 }
@@ -589,9 +601,10 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     const auto expectInTime = [&](const std::string& pattern, const std::string& text, const std::string& expected) {
         mockProc.createCmdline(workerPid, {text});
         args.cmdlineRegexPattern = pattern;
+        const int expectedStatus = expected.empty() ? ExitStatus::noMatch : ExitStatus::ok;
         EXPECT_EXIT({
             ::setrlimit(RLIMIT_CPU, &cpuSeconds);
-            ::_exit(runCommand(args, analyzer) == 0 && out.str() == expected ? 0 : 1);
+            ::_exit(runCommand(args, analyzer) == expectedStatus && out.str() == expected ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
     };
 
@@ -663,7 +676,7 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
         args.networkProtocol = protocol;
         args.networkState = state;
         err.str("");
-        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
         EXPECT_EQ(out.str(), "") << protocol << state;
         EXPECT_EQ(err.str().empty(), std::string_view(advice).empty()) << protocol << state << err.str();
         EXPECT_TRUE(err.str().contains(advice)) << protocol << state << err.str();
@@ -677,11 +690,12 @@ TEST_F(CliCommandsTest, UserListsProcesses) {
     mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}});
     args.command = "user";
     args.singleField = "pid";
-    const auto pids = [&](const char* user, std::optional<uint32_t> uid) {
+    const auto pids = [&](const char* user, std::optional<uint32_t> uid, int expectedStatus = ExitStatus::ok) {
         args.user = user;
         args.uidFilter = uid;
         out.str("");
-        expectSuccess();
+        EXPECT_EQ(runCommand(args, analyzer), expectedStatus);
+        EXPECT_TRUE(err.str().empty()) << err.str();
         return out.str();
     };
     for (const auto* user : {"alice", "backup", "300", "100", "0100"}) {
@@ -689,7 +703,7 @@ TEST_F(CliCommandsTest, UserListsProcesses) {
         EXPECT_EQ(pids(user, 100), "100\n200\n") << user;
     }
     for (const auto* user : {"alice", "100"}) {
-        EXPECT_EQ(pids(user, otherUid), "") << user;
+        EXPECT_EQ(pids(user, otherUid, ExitStatus::noMatch), "") << user;
     }
 }
 
@@ -755,7 +769,7 @@ TEST_F(CliCommandsTest, ShowPrintsAffinityAfterEnvironmentError) {
         {"processAnalyzer", "show", "--pid", std::to_string(workerPid), "--env", "--affinity"});
     ASSERT_TRUE(parsed);
 
-    EXPECT_EQ(runCommand(*parsed, analyzer), 1);
+    EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
     EXPECT_EQ(err.str(), "Error reading environment: File or directory not found\n");
     EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  1, 3\n")) << out.str();
 }
@@ -802,9 +816,19 @@ TEST_F(CliCommandsTest, ShowMissingPidReportsError) {
     args.command = "show";
     args.pid = absentPid;
 
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(out.str().empty());
     EXPECT_EQ(err.str(), "Error: Analyzer: Process not found\n");
+}
+
+TEST_F(CliCommandsTest, ShowMalformedStatExitsWithError) {
+    mockProc.createProcFile(workerPid, "stat", "broken stat\n");
+    args.command = "show";
+    args.pid = workerPid;
+
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_FALSE(err.str().empty());
 }
 
 TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
@@ -820,7 +844,7 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
     args.showOpenFiles = true;
     args.showNetworkConnections = true;
 
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_TRUE(err.str().starts_with("Error reading open files: Analyzer: Permission denied\n"));
     EXPECT_NE(err.str().find("Error reading network connections:"), std::string::npos);
     EXPECT_EQ(out.str().find("No open files found."), std::string::npos);
@@ -876,7 +900,7 @@ TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
     EXPECT_EQ(out.str(), byDefault);
 }
 
-TEST_F(CliCommandsTest, UnreadableProcFolderExitsOne) {
+TEST_F(CliCommandsTest, UnreadableProcFolderExitsWithError) {
     analyzer.setProcPath(analyzer.getProcPath() / "absent");
     for (const auto& words : std::to_array<std::vector<std::string>>({
              {"processAnalyzer", "list"}, {"processAnalyzer", "summary"}, {"processAnalyzer", "top"},
@@ -886,13 +910,13 @@ TEST_F(CliCommandsTest, UnreadableProcFolderExitsOne) {
         err.str("");
         const auto parsed = parseCommand(words);
         ASSERT_TRUE(parsed);
-        EXPECT_EQ(runCommand(*parsed, analyzer), 1);
+        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with("Error ")) << err.str();
         EXPECT_EQ(out.str(), "");
     }
 }
 
-TEST_F(CliCommandsTest, FailedSectionExitsOne) {
+TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
     // The mock process has none of the files that these sections read.
     const auto sections = std::to_array<std::pair<bool ParsedArguments::*, std::string_view>>({
         {&ParsedArguments::showOpenFiles, "Error reading open files: "},
@@ -915,7 +939,7 @@ TEST_F(CliCommandsTest, FailedSectionExitsOne) {
         out.str("");
         err.str("");
         args.*section = true;
-        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with(message)) << err.str();
         EXPECT_TRUE(out.str().contains("\nNo descendants found.\n")) << out.str();
         args.*section = false;
@@ -931,7 +955,7 @@ TEST_F(SectionErrorTest, UnreadableThreadStatFailsTheSection) {
     args.selectedColumns.clear();
     args.showThreads = true;
 
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_EQ(err.str(), "Error reading threads: " + std::make_error_code(std::errc::is_a_directory).message() + "\n");
     EXPECT_FALSE(out.str().contains("\nThreads:\n"));
 }
@@ -952,7 +976,7 @@ TEST_F(SectionErrorTest, ReportsDeniedAccessWhenCheckingTheProcessAgain) {
         fs::permissions(dir / "stat", fs::perms::none);
         env << "OWNER=worker";
     });
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("OWNER=worker"));
     EXPECT_EQ(err.str(), "Error reading environment: Permission denied\n"
                          "Error reading performance: Permission denied\n");
@@ -974,7 +998,7 @@ TEST_F(ShowSectionOwnerTest, RejectsEnvironmentWhenPidIsReusedDuringRead) {
         mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .starttime = 1});
         env << "OWNER=replacement";
     });
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_TRUE(out.str().contains("worker\n"));
     EXPECT_FALSE(out.str().contains("OWNER=replacement"));
     EXPECT_EQ(err.str(), "Error reading environment: Analyzer: Process not found\n");
@@ -994,7 +1018,7 @@ TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendan
         const std::ofstream io(dir / "io");
         fs::rename(dir, analyzer.getProcPath() / "old");
     });
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("No children found."));
     EXPECT_FALSE(out.str().contains("No descendants found."));
     EXPECT_EQ(err.str(), "Error reading children: Analyzer: Process not found\n"
@@ -1063,7 +1087,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
         mockProc.createStat(pid, {.pid = pid, .comm = "child", .ppid = parentPid});
         mockProc.createSymlinkAt(std::to_string(pid) + "/cmdline", "../cmdline");
     }
-    const auto expectFits = [&](rlim_t commandLines, const std::string& end) {
+    const auto expectFits = [&](rlim_t commandLines, const std::string& end, int expectedStatus) {
         // Allow 8 MiB for everything else.
         rlim_t pages = 0;
         ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
@@ -1071,7 +1095,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
         const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
         EXPECT_EXIT({
             if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
-            const bool fits = runCommand(args, analyzer) == 0 && out.str().ends_with(end);
+            const bool fits = runCommand(args, analyzer) == expectedStatus && out.str().ends_with(end);
             // The new process has a proc tree of its own, and no destructor runs.
             std::error_code ignored;
             fs::remove_all(analyzer.getProcPath(), ignored);
@@ -1080,18 +1104,18 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
     };
 
     args.networkPortFilter = 1;
-    expectFits(0, "No processes found matching criteria.\n");
+    expectFits(0, "No processes found matching criteria.\n", ExitStatus::noMatch);
 
     args = {};
     args.command = "show";
     args.pid = workerPid;
     args.showChildren = true;
-    expectFits(0, "\nNo children found.\n");
+    expectFits(0, "\nNo children found.\n", ExitStatus::ok);
 
     args.showChildren = false;
     args.pid = parentPid;
     args.showDescendants = true;
-    expectFits(children, "\n216      N/A             R            0            child\n");
+    expectFits(children, "\n216      N/A             R            0            child\n", ExitStatus::ok);
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {
@@ -1102,6 +1126,13 @@ TEST_F(CliCommandsTest, SummaryJson) {
 
     EXPECT_EQ(out.str(), "{\"process_count\": 2, \"by_state\": {\"R\": 2}, \"zombie_count\": 0, "
                          "\"total_threads\": 2, \"total_rss_kb\": 420, \"total_vm_kb\": 4200}\n");
+
+    out.str("");
+    args.name = "absent";
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
+    EXPECT_EQ(out.str(), "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
+                         "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
 }
 
 TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
@@ -1142,7 +1173,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
 TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {
     args.command = "unknown";
 
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::usage);
     EXPECT_EQ(err.str(), "Error: Unknown command 'unknown'.\n");
     EXPECT_TRUE(out.str().starts_with("Usage: processAnalyzer"));
 }
@@ -1202,9 +1233,25 @@ TEST_F(CliCommandsTest, ControlCommandsReportARefusedProcess) {
         SCOPED_TRACE(command);
         args.command = command;
         err.str("");
-        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_EQ(out.str(), "");
         EXPECT_TRUE(err.str().starts_with(std::format("Error {} process {}: ", action, child.pid()))) << err.str();
+    }
+}
+
+TEST_F(CliCommandsTest, ControlCommandsExitNoMatchForAbsentPid) {
+    mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
+    args.pid = absentPid;
+    args.signalNumber = 0;
+    args.niceValue = 0;
+    args.affinityCpus = {0};
+    for (const auto* command : {"signal", "renice", "affinity"}) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_FALSE(err.str().empty());
     }
 }
 

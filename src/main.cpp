@@ -14,13 +14,13 @@ int main(int argc, char* argv[]) {
     try {
         auto argsOpt = parseCommandLine(argc, std::span(argv, argc));
         if (!argsOpt) {
-            return 1;
+            return ExitStatus::usage;
         }
 
         ProcessAnalyzer analyzer(std::filesystem::path("/proc"));
         return runCommand(*argsOpt, analyzer);
     } catch (const std::exception& e) {
         std::cerr << "Unhandled exception: " << e.what() << "\n";
-        return 1;
+        return ExitStatus::error;
     }
 }

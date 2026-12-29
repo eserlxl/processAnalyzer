@@ -169,7 +169,7 @@ protected:
     }
 
     void expectSuccess() {
-        EXPECT_EQ(runCommand(args, analyzer), 0);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::ok);
         EXPECT_TRUE(err.str().empty()) << err.str();
     }
 
@@ -189,6 +189,6 @@ inline std::string commandOutput(const fs::path& procPath, const ParsedArguments
     ProcessAnalyzer analyzer(procPath);
     std::ostringstream out;
     const ScopedCoutBuf redirect(out.rdbuf());
-    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::ok);
     return out.str();
 }

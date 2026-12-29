@@ -106,7 +106,7 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
         fs::rename(dir / "stat.next", dir / "stat");
         fs::rename(dir / "io.next", dir / "io");
     });
-    EXPECT_EQ(runCommand(args, analyzer), 1);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_FALSE(out.str().contains("Performance"));
     EXPECT_TRUE(err.str().starts_with("Error reading performance: ")) << err.str();
 }
@@ -284,7 +284,7 @@ TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
         const ScopedCoutBuf redirect(out.rdbuf());
         const int result = runCommand(*args, analyzer);
         ::_exit(out.view().empty() ? result : 2);
-    }, testing::ExitedWithCode(1), std::format("Error sampling process CPU usage: {}", std::strerror(EMFILE)));
+    }, testing::ExitedWithCode(ExitStatus::error), std::format("Error sampling process CPU usage: {}", std::strerror(EMFILE)));
 }
 
 TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
@@ -440,7 +440,7 @@ TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
     err.str("");
     err.clear();
     args.outputFormat.reset();
-    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), ExitStatus::error);
     EXPECT_TRUE(out.str().empty());
     EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
     EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
@@ -450,7 +450,7 @@ TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
     err.str("");
     err.clear();
     args.outputFormat = "json";
-    EXPECT_EQ(runCommand(args, emptyAnalyzer), 1);
+    EXPECT_EQ(runCommand(args, emptyAnalyzer), ExitStatus::error);
     EXPECT_TRUE(out.str().empty());
     EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
     EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
@@ -530,7 +530,7 @@ TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
         err.str("");
         FrameBuffer buffer(analyzer.getProcPath() / "stat");
         const ScopedCoutBuf redirect(&buffer);
-        EXPECT_EQ(runOnTerminal(), 1);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
         EXPECT_TRUE(buffer.str().starts_with("\033[2J\033[H=== ")) << buffer.str();
         EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
     }
@@ -542,7 +542,7 @@ TEST_F(WatchFrameTest, ClearsTheTerminalBeforeEveryFrame) {
     const std::string start = "=== Top processes by resident memory ===\n";
     StopOnSecondMarkerBuf frames(start);
     const ScopedCoutBuf redirect(&frames);
-    EXPECT_EQ(runOnTerminal(), 1);
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
     EXPECT_TRUE(frames.str().starts_with("\033[2J\033[H" + start)) << frames.str();
     EXPECT_TRUE(frames.str().ends_with("\n\033[2J\033[H" + start)) << frames.str();
 }
@@ -571,7 +571,7 @@ TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
         {
             FrameBuffer frames(analyzer.getProcPath() / std::to_string(workerPid) / "io");
             const ScopedCoutBuf redirect(&frames);
-            EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), 1);
+            EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), ExitStatus::error);
         }
         EXPECT_TRUE(err.str().starts_with("Note: ")) << err.str();
         EXPECT_EQ(std::ranges::count(err.str(), '\n'), notes + 1) << err.str(); // The last line names the full output.
@@ -589,7 +589,7 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
         StopOnSecondMarkerBuf text(betweenFrames);
         const ScopedCoutBuf redirect(&text);
         std::cerr.rdbuf(&text);
-        EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), 1);
+        EXPECT_EQ(onTerminal ? runOnTerminal() : runInFile(), ExitStatus::error);
         std::cerr.rdbuf(err.rdbuf()); // also clears the error
         return text.str();
     };
@@ -600,9 +600,34 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
 
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     args.command = "top";
-    EXPECT_EQ(runOnTerminal(), 1);
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
     EXPECT_TRUE(err.str().starts_with("Error sampling process CPU usage: ")) << err.str();
     EXPECT_TRUE(out.str().empty()) << out.str();
+}
+
+TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
+    // Frame 1 has no match, then the proc folder disappears so frame 2 fails.
+    class BreakProcOnFlushBuf : public std::stringbuf {
+    public:
+        explicit BreakProcOnFlushBuf(ProcessAnalyzer& target) : analyzer(target) {}
+
+    protected:
+        int sync() override {
+            analyzer.setProcPath(analyzer.getProcPath() / "absent");
+            return 0;
+        }
+
+    private:
+        ProcessAnalyzer& analyzer;
+    };
+    args.command = "top";
+    args.topByMem = true;
+    args.name = "absent";
+    BreakProcOnFlushBuf buffer(analyzer);
+    const ScopedCoutBuf redirect(&buffer);
+    EXPECT_EQ(runInFile(), ExitStatus::error);
+    EXPECT_TRUE(buffer.str().starts_with("=== Top processes by resident memory ===\n")) << buffer.str();
+    EXPECT_TRUE(err.str().starts_with("Error reading process snapshot: ")) << err.str();
 }
 
 TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
@@ -649,7 +674,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
         const ScopedCoutBuf redirect(&buffer);
         result = runCommand(args, analyzer);
     }
-    EXPECT_EQ(result, 1);
+    EXPECT_EQ(result, ExitStatus::error);
 
     ASSERT_TRUE(buffer.pause);
     EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
@@ -688,7 +713,7 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
         if (*name != '\0') args.name = name;
         FrameBuffer frames(mockProc);
         const ScopedCoutBuf redirect(&frames);
-        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(frames.str().contains(value)) << frames.str();
     }
 }
@@ -707,7 +732,7 @@ TEST_F(CliCommandsTest, NoScreenCodesInFiles) {
         err.str("");
         StopOnSecondMarkerBuf frames(title);
         const ScopedCoutBuf redirect(&frames);
-        EXPECT_EQ(runCommand(args, analyzer), 1);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
         EXPECT_FALSE(frames.str().contains('\033')) << frames.str();
         EXPECT_TRUE(frames.str().starts_with(title)) << frames.str();
@@ -792,6 +817,30 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     err.str("");
     mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     expectSuccess(); // no note
+}
+
+TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
+    args.command = "top";
+    args.name = "absent";
+    for (const auto& [byMem, byIo, asJson, expected] : {
+             std::tuple{true, false, false, "=== Top processes by resident memory ===\nPID           RSS (KB)  NAME\n"},
+             std::tuple{true, false, true, "[]\n"},
+             std::tuple{false, false, false, "=== Top processes by CPU (500 ms sample) ===\nPID         CPU%  NAME\n"},
+             std::tuple{false, false, true, "[]\n"},
+             std::tuple{false, true, false, "=== Top processes by disk I/O (500 ms sample) ===\nPID           Read B/s     Write B/s  NAME\n"},
+             std::tuple{false, true, true, "[]\n"},
+         }) {
+        SCOPED_TRACE(expected);
+        args.topByMem = byMem;
+        args.topByIo = byIo;
+        if (asJson) args.outputFormat = "json";
+        else args.outputFormat.reset();
+        out.str("");
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+        EXPECT_EQ(out.str(), expected);
+        EXPECT_TRUE(err.str().empty()) << err.str();
+    }
 }
 
 } // namespace
