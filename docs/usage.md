@@ -113,7 +113,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%). By contrast, `top` and `show --perf` report each process as a share of one CPU, so four busy threads show 400% there while `system` shows 100% total on a four-CPU machine. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — device, mount point, and total, free, and available space (in GiB, or MiB below 0.05 GiB) for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
@@ -155,8 +155,11 @@ view. `watch ./processAnalyzer system` shows its beginning instead.
 
 ### `top` Command
 
-By default, `top` ranks processes by their share of the whole machine's CPU
-capacity. One fully busy CPU on a four-CPU machine accounts for 25%.
+By default, `top` ranks processes by their share of one CPU, as in `ps` and
+`top(1)`. 100% means one CPU was busy the whole time, and a process with four
+busy threads shows 400%. There is no upper limit. By contrast, `system` reports
+the whole machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU
+machine, 400% in `top` matches 100% total in `system`.
 For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
 scans and measures the time between reads for each process. It skips a process
 if its directory in `/proc` disappears or now belongs to another process.
@@ -616,7 +619,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of the whole machine over the time between `stat` reads. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of one CPU over the time between `stat` reads, with no upper limit (100% per busy CPU, 400% for four busy threads), unlike `system`'s 0–100% total for the whole machine. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
 
 ### General Options
 

@@ -129,10 +129,9 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
     });
 }
 
-constexpr unsigned long hoursOfTicks = 1'000'000; // more than any sample can last, so a share ends at 100%
+constexpr unsigned long hoursOfTicks = 1'000'000;
 
 TEST_F(UsageSamplingTest, PerfShowsUsage) {
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     constexpr unsigned long written = 1'000'000;
     const auto busy = MockProc::ProcStatData{.pid = workerPid, .comm = "worker", .utime = hoursOfTicks};
     mockProc->buildProcess(workerPid).withStat(busy).withIoStats({.writeBytes = written}).create();
@@ -143,25 +142,31 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
     const auto io = serveFirstReads(dir / "io", MockProc::ProcIoStats{}.toString(), 2);
     const auto stat = serveFirstReads(dir / "stat", MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString(), 2);
     const auto output = commandOutput(mockRootPath, *args);
-    EXPECT_TRUE(std::regex_search(output, std::regex(
-        "\nPerformance \\(20 ms sample\\):\n  CPU:         100\\.0%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(output, match, std::regex(
+        "\nPerformance \\(20 ms sample\\):\n  CPU:         ([0-9]+\\.[0-9])%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
+    EXPECT_GT(std::stod(match[1]), 100.0) << output;
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
-    mockProc->createFileAt("stat", "cpu 0 0 0 0\ncpu0 0 0 0 0\ncpu1 0 0 0 0\ncpu2 0 0 0 0\ncpu3 0 0 0 0\n");
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
+    const auto busyTicks = static_cast<unsigned long>(ProcessAnalyzer::getSystemClockTicksPerSecond().value()) * 10;
     auto args = parseCommand({"processAnalyzer", "top", "--count", "1"});
     ASSERT_TRUE(args);
-    for (const auto& [ticks, expected] : {
-             std::pair{hoursOfTicks, R"(=== Top processes by CPU \(500 ms sample\) ===\nPID         CPU%  NAME\n200        100\.0  busy\n)"},
-             // One tick is less than 1% of four CPUs, but more than none.
-             {1UL, R"(\[\{"pid": 200, "cpu_percent": 0\.[0-9]+, "name": "busy"\}\]\n)"},
+    for (const auto& [withSystemStat, expected] : {
+             std::pair{false, R"(=== Top processes by CPU \(500 ms sample\) ===\nPID         CPU%  NAME\n200 +([0-9]+\.[0-9])  busy\n)"},
+             {true, R"(\[\{"pid": 200, "cpu_percent": ([0-9]+(?:\.[0-9]+)?), "name": "busy"\}\]\n)"},
          }) {
-        mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = ticks});
+        if (withSystemStat) {
+            mockProc->createFileAt("stat", "cpu 0 0 0 0\ncpu0 0 0 0 0\ncpu1 0 0 0 0\ncpu2 0 0 0 0\ncpu3 0 0 0 0\n");
+        }
+        mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = busyTicks});
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
         const auto output = commandOutput(mockRootPath, *args);
-        EXPECT_TRUE(std::regex_match(output, std::regex(expected))) << output;
+        std::smatch match;
+        ASSERT_TRUE(std::regex_match(output, match, std::regex(expected))) << output;
+        EXPECT_GT(std::stod(match[1]), 100.0) << output;
         args->outputFormat = "json";
     }
 }
@@ -496,11 +501,13 @@ class WatchFrameTest : public CliCommandsTest {
 
 protected:
     // Gives stdout back before the assertions, so that the terminal does not swallow their messages.
-    int runOnTerminal() {
+    int runOnTerminal(ProcessAnalyzer& target) {
         const StdoutFdCapture captureFd;
         EXPECT_EQ(::dup2(terminal.get(), STDOUT_FILENO), STDOUT_FILENO);
-        return runCommand(args, analyzer);
+        return runCommand(args, target);
     }
+
+    int runOnTerminal() { return runOnTerminal(analyzer); }
 
     int runInFile() {
         const StdoutFdCapture captureFd;
@@ -509,18 +516,35 @@ protected:
 };
 
 TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
-    // An early clear would take stat away from the sample still to come.
+    // An early clear would take the sampled entry away from the sample still to come.
     class FrameBuffer : public StopOnSecondMarkerBuf {
     public:
-        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("\n"), stat(std::move(path)) {}
+        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("\n"), entry(std::move(path)) {}
+
+        ~FrameBuffer() override {
+            if (!moved.empty()) {
+                std::error_code ec;
+                fs::rename(moved, entry, ec);
+            }
+        }
+
+        FrameBuffer(const FrameBuffer&) = delete;
+        FrameBuffer& operator=(const FrameBuffer&) = delete;
+        FrameBuffer(FrameBuffer&&) = delete;
+        FrameBuffer& operator=(FrameBuffer&&) = delete;
 
         int_type overflow(int_type ch) override {
-            if (str().empty()) fs::remove(stat);
+            if (str().empty()) {
+                moved = entry;
+                moved += ".moved";
+                fs::rename(entry, moved);
+            }
             return StopOnSecondMarkerBuf::overflow(ch);
         }
 
     private:
-        fs::path stat;
+        fs::path entry;
+        fs::path moved;
     };
 
     for (const auto* command : {"top", "system"}) {
@@ -528,7 +552,10 @@ TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
         populateSystemTree();
         args.command = command;
         err.str("");
-        FrameBuffer buffer(analyzer.getProcPath() / "stat");
+        const fs::path sampled = std::string_view(command) == "top"
+            ? analyzer.getProcPath()
+            : analyzer.getProcPath() / "stat";
+        FrameBuffer buffer(sampled);
         const ScopedCoutBuf redirect(&buffer);
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
         EXPECT_TRUE(buffer.str().starts_with("\033[2J\033[H=== ")) << buffer.str();
@@ -606,7 +633,8 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
 
 TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     args.command = "top";
-    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    ProcessAnalyzer missing(analyzer.getProcPath() / "absent");
+    EXPECT_EQ(runOnTerminal(missing), ExitStatus::error);
     EXPECT_TRUE(err.str().starts_with("Error sampling process CPU usage: ")) << err.str();
     EXPECT_TRUE(out.str().empty()) << out.str();
 }

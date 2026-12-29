@@ -162,7 +162,6 @@ TEST(ProcessUsageTest, ReturnsUsageInRangeForSelf) {
     ASSERT_EQ(result->size(), 1U);
     EXPECT_EQ(result->front().pid, selfPid);
     EXPECT_GE(result->front().cpuPercentage, 0.0);
-    EXPECT_LE(result->front().cpuPercentage, 100.0);
     EXPECT_GE(result->front().readBytesPerSec, 0LL);
     EXPECT_GE(result->front().writeBytesPerSec, 0LL);
 }
@@ -176,7 +175,6 @@ TEST(ProcessUsageTest, ReturnsUsageForAllPids) {
     EXPECT_FALSE(result->empty());
     for (const auto& entry : *result) {
         EXPECT_GE(entry.cpuPercentage, 0.0);
-        EXPECT_LE(entry.cpuPercentage, 100.0);
         EXPECT_GE(entry.readBytesPerSec, 0LL);
         EXPECT_GE(entry.writeBytesPerSec, 0LL);
     }
@@ -326,8 +324,7 @@ TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
 
 TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    constexpr unsigned int cpuCount = 2;
-    mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // CPUs 1 to 9 are offline.
+    mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // Multiple CPUs do not divide a process's share.
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
     mockProc->createStat(samplePid, stat);
     stat.utime += 1;
@@ -367,7 +364,7 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const auto& usage = usages->front();
     EXPECT_EQ(usage.startTimeTicks, stat.starttime);
     const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
-    const double percentPerTick = 100.0 / (static_cast<double>(ticks) * cpuCount);
+    const double percentPerTick = 100.0 / static_cast<double>(ticks);
     EXPECT_GE(usage.cpuPercentage, 3 * percentPerTick / maxCpuTime.count());
     EXPECT_LE(usage.cpuPercentage, 3 * percentPerTick / std::chrono::duration<double>(firstDelay).count());
     ASSERT_TRUE(usage.ioAvailable);
@@ -398,9 +395,8 @@ TEST_F(UsageSamplingTest, FallingCountersGiveZeroAndLargeRatesStayNonNegative) {
     EXPECT_GT(usages->front().writeBytesPerSec, 0);
 }
 
-TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
+TEST_F(UsageSamplingTest, CpuShareIsPerCoreWithoutUpperLimitAndSkipsSystemStat) {
     const ProcessAnalyzer analyzer(mockRootPath);
-    mockProc->createSystemStat(MockProc::SystemStatData{});
     const auto dir = mockRootPath / std::to_string(samplePid);
     const auto sample = [&](auto read) {
         MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker"};
@@ -413,16 +409,28 @@ TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
     const auto cpu = sample([&] {
         return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);
     });
-    ASSERT_TRUE(cpu);
+    ASSERT_TRUE(cpu) << cpu.error().message();
     ASSERT_EQ(cpu->size(), 1U);
     EXPECT_EQ(cpu->front().pid, samplePid);
-    EXPECT_EQ(cpu->front().cpuPercentage, 100.0);
+    EXPECT_GT(cpu->front().cpuPercentage, 400.0);
+
+    if (::geteuid() != 0) {
+        mockProc->createFileAt("stat", "cpu 0 0 0 0\n");
+        const ScopedPermissionsGuard hiddenStat(mockRootPath / "stat", fs::perms::none);
+        const auto withHiddenStat = sample([&] {
+            return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);
+        });
+        ASSERT_TRUE(withHiddenStat) << withHiddenStat.error().message();
+        ASSERT_EQ(withHiddenStat->size(), 1U);
+        EXPECT_GT(withHiddenStat->front().cpuPercentage, 400.0);
+    }
+
     const auto disk = sample([&] {
         return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo);
     });
     ASSERT_TRUE(disk);
     ASSERT_EQ(disk->size(), 1U);
-    EXPECT_EQ(disk->front().cpuPercentage, 0.0); // This mode does not count the CPUs.
+    EXPECT_EQ(disk->front().cpuPercentage, 0.0);
 }
 
 TEST_F(UsageSamplingTest, DiskUsageReportsReadsAndWritesSeparately) {
@@ -457,15 +465,20 @@ TEST_F(UsageSamplingTest, DiskUsageReportsReadsAndWritesSeparately) {
 
 TEST_F(UsageSamplingTest, IoReadableOnlyOnSecondReadIsUnavailable) {
     const ProcessAnalyzer analyzer(mockRootPath);
+    constexpr int helperPid = samplePid + 1;
     mockProc->buildProcess(samplePid).create();
-    mockProc->createSystemStat(MockProc::SystemStatData{});
-    // The system stat read falls between the two process samples.
-    const auto usages = sampleWithChange(mockRootPath / "stat", [&] {
+    mockProc->buildProcess(helperPid).create();
+    const auto helperDir = mockRootPath / std::to_string(helperPid);
+    fs::copy_file(helperDir / "stat", helperDir / "next");
+    // Reading helperPid's stat falls between samplePid's first and second I/O reads.
+    const auto usages = sampleWithChange(helperDir / "stat", [&] {
+        fs::rename(helperDir / "next", helperDir / "stat");
         mockProc->createIo(samplePid, {.readBytes = 1, .writeBytes = 2});
-    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+    }, [&] { return analyzer.getProcessUsage({samplePid, helperPid}, sampleWait); });
 
     ASSERT_TRUE(usages);
-    ASSERT_EQ(usages->size(), 1U);
+    ASSERT_EQ(usages->size(), 2U);
+    EXPECT_EQ(usages->front().pid, samplePid);
     EXPECT_FALSE(usages->front().ioAvailable);
     EXPECT_EQ(usages->front().readBytesPerSec, 0);
     EXPECT_EQ(usages->front().writeBytesPerSec, 0);

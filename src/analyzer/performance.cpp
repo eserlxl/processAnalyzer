@@ -3,7 +3,7 @@
 
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
-#include "utils/core.h"
+#include "utils/string.h"
 #include "utils/types.h"
 
 #include <sched.h>
@@ -71,22 +71,6 @@ utils::Result<ProcessSample> readSample(const std::filesystem::path& procPath, i
     };
 }
 
-utils::Result<double> cpuTicksPerSecond(const std::filesystem::path& procPath) {
-    const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond();
-    if (!ticks) return std::unexpected(ticks.error());
-    auto stat = utils::readTextFile(procPath / "stat");
-    if (!stat) return std::unexpected(stat.error());
-
-    std::istringstream lines(std::move(*stat));
-    unsigned int cpus = 0;
-    std::string line;
-    while (std::getline(lines, line)) {
-        const auto label = std::string_view(line).substr(0, line.find_first_of(" \t"));
-        if (label.starts_with("cpu") && utils::parseInteger<unsigned int>(label.substr(3))) ++cpus;
-    }
-    return static_cast<double>(*ticks) * std::max(1U, cpus);
-}
-
 long long byteRate(long long before, long long after, std::chrono::steady_clock::duration elapsed) {
     const double rate = Internal::counterRate(before, after, elapsed);
     constexpr auto maxRate = std::numeric_limits<long long>::max();
@@ -100,7 +84,7 @@ ProcessUsage usageBetween(const ProcessSample& before, const ProcessSample& afte
         const auto ticks = Internal::counterRate(before.userTicks, after.userTicks, elapsed)
                          + Internal::counterRate(before.kernelTicks, after.kernelTicks, elapsed);
         constexpr double percent = 100.0;
-        usage.cpuPercentage = std::clamp(ticks / ticksPerSecond * percent, 0.0, percent);
+        usage.cpuPercentage = std::max(0.0, ticks / ticksPerSecond * percent);
     }
     usage.ioAvailable = before.ioAvailable && after.ioAvailable;
     if (usage.ioAvailable) {
@@ -181,8 +165,12 @@ utils::Result<std::vector<ProcessUsage>> ProcessAnalyzer::getProcessUsage(
     }
     if (before.empty()) return result;
 
-    const auto capacity = mode == ProcessUsageMode::diskIo ? utils::Result<double>{0.0} : cpuTicksPerSecond(procPath);
-    if (!capacity) return std::unexpected(capacity.error());
+    double ticksPerSecond = 0.0;
+    if (mode != ProcessUsageMode::diskIo) {
+        const auto ticks = getSystemClockTicksPerSecond();
+        if (!ticks) return std::unexpected(ticks.error());
+        ticksPerSecond = static_cast<double>(*ticks);
+    }
 
     std::this_thread::sleep_for(duration);
 
@@ -194,7 +182,7 @@ utils::Result<std::vector<ProcessUsage>> ProcessAnalyzer::getProcessUsage(
             continue;
         }
         if (after->startTimeTicks != sample.startTimeTicks) continue;
-        result.push_back(usageBetween(sample, *after, *capacity));
+        result.push_back(usageBetween(sample, *after, ticksPerSecond));
     }
     return result;
 }

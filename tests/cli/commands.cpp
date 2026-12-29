@@ -1052,13 +1052,11 @@ TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
         {&ParsedArguments::showLimits, "Error reading resource limits of process 200: "},
         {&ParsedArguments::showCgroupInfo, "Error reading cgroup info of process 200: "},
         {&ParsedArguments::showAffinity, "Error reading CPU affinity of process 200: "},
-        {&ParsedArguments::showPerf, "Error reading performance of process 200: "},
     });
     args.command = "show";
     args.pid = workerPid;
     args.selectedColumns.clear();
     args.showDescendants = true;
-    args.perfDurationMs = 1;
     for (const auto& [section, message] : sections) {
         SCOPED_TRACE(message);
         out.str("");
