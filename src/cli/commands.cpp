@@ -928,8 +928,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
         std::ostringstream out;
+        out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
         std::string messages;
-        const int rc = runTopOnce(out, messages);
+        // A single table by memory needs no sample, and it can list every process with its whole command line.
+        const int rc = runTopOnce(args.topByMem && !watchMode && !asJson ? std::cout : out, messages);
         if (rc == ExitStatus::error) return rc;
         if (rc == ExitStatus::noMatch) {
             std::stringstream notes;

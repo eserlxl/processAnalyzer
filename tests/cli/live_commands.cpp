@@ -15,12 +15,14 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <optional>
 #include <regex>
 #include <sstream>
@@ -448,6 +450,47 @@ TEST_F(UsageSamplingTest, TopUsesTheTimeOfEachRow) {
     ASSERT_TRUE(std::regex_search(output, times, std::regex(
         R"("elapsed_time_seconds": (\d+).*"elapsed_time_seconds": (\d+))"))) << output;
     EXPECT_GT(std::stoll(times[2]), std::stoll(times[1]));
+}
+
+TEST_F(UsageSamplingTest, TopByMemoryStreamsOneReportAndRejectsAnIncompleteFrame) {
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
+    __has_feature(memory_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+    GTEST_SKIP() << "Sanitizers need more address space";
+#endif
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    constexpr int processes = 40;
+    constexpr std::size_t length = 128UZ * 1024;
+    mockProc->createFileAt("cmdline", std::string(length, 'x'));
+    for (int pid = 1; pid <= processes; ++pid) {
+        mockProc->createStat(pid, {.pid = pid, .comm = "worker"});
+        mockProc->createSymlinkAt(std::to_string(pid) + "/cmdline", "../cmdline");
+    }
+    ProcessAnalyzer analyzer(mockRootPath);
+    auto args = parseCommand({"top", "--mem", "--count", std::to_string(processes), "--columns", "cmdline",
+                              "--no-truncate-cmdline"});
+    ASSERT_TRUE(args);
+
+    // Allow room for the command lines and a row at a time.
+    rlim_t pages = 0;
+    ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
+    const auto limit = pages * ::sysconf(_SC_PAGESIZE) + 2 * processes * length;
+    const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
+    const auto check = [&] {
+        ASSERT_EQ(::setrlimit(RLIMIT_AS, &memory), 0);
+        std::ofstream table(mockRootPath / "table");
+        const ScopedCoutBuf redirect(table.rdbuf());
+        EXPECT_EQ(runCommand(*args, analyzer), ExitStatus::ok);
+        EXPECT_GT(table.tellp(), static_cast<std::streamoff>(processes * length));
+
+        table.close(); // Stop the watch if it tries to print a partial frame.
+        args->watchIntervalSeconds = 0;
+        EXPECT_THROW(runCommand(*args, analyzer), std::bad_alloc);
+    };
+    EXPECT_EXIT({
+        check();
+        mockProc.reset();
+        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(UsageSamplingTest, TopReportsDescriptorExhaustionWhenReadingNames) {
