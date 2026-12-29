@@ -723,8 +723,8 @@ TEST_F(CliCommandsTest, TopByMemoryRanksAndLimitsResults) {
 
     expectSuccess();
 
-    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"resident_kb\": 300, \"name\": \"worker\"}, "
-                         "{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"rss_kb\": 120, \"name\": \"parent\"}]\n");
 
     out.str("");
     args.outputFormat.reset();
@@ -745,7 +745,7 @@ TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
 
     expectSuccess();
 
-    EXPECT_EQ(out.str(), "[{\"pid\": 100, \"resident_kb\": 120, \"name\": \"parent\"}]\n");
+    EXPECT_EQ(out.str(), "[{\"pid\": 100, \"rss_kb\": 120, \"name\": \"parent\"}]\n");
 }
 
 TEST_F(CliCommandsTest, TopByMemoryDoesNotOpenOtherProcesses) {

@@ -38,8 +38,8 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
                   << ", \"by_state\": " << byState.str()
                   << ", \"zombie_count\": " << summary.zombieCount
                   << ", \"total_threads\": " << summary.totalThreads
-                  << ", \"total_resident_kb\": " << summary.totalResidentMemoryKB
-                  << ", \"total_virtual_kb\": " << summary.totalVirtualMemoryKB
+                  << ", \"total_rss_kb\": " << summary.totalResidentMemoryKB
+                  << ", \"total_vm_kb\": " << summary.totalVirtualMemoryKB
                   << "}\n";
         return;
     }

@@ -318,7 +318,7 @@ int printSystemJson(const SystemReport& report) {
         for (std::size_t i = 0; i < r->size(); ++i) {
             const auto& m = (*r)[i];
             if (i != 0) { s << ", "; }
-            s << "{\"device\": " << quote(m.device) << ", \"mount_point\": " << quote(m.mountPoint)
+            s << "{\"mount_source\": " << quote(m.device) << ", \"mount_point\": " << quote(m.mountPoint)
               << ", \"filesystem_type\": " << quote(m.filesystemType)
               << ", \"total_bytes\": " << m.totalSpaceBytes
               << ", \"free_bytes\": " << m.freeSpaceBytes
@@ -634,7 +634,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     const auto& p = procs[i];
                     if (i != 0) { out << ", "; }
                     out << R"({"pid": )" << p.pid
-                        << R"(, "resident_kb": )" << p.residentMemory
+                        << R"(, "rss_kb": )" << p.residentMemory
                         << R"(, "name": ")" << jsonEscape(p.name) << "\"}";
                 }
                 out << "]";

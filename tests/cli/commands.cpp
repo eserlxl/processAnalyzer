@@ -514,7 +514,7 @@ TEST_F(CliCommandsTest, NameFiltersIgnoreAsciiCase) {
     args.topByMem = true;
     out.str({});
     expectSuccess();
-    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"resident_kb\": 400, \"name\": \"NGINX\"}]\n");
+    EXPECT_EQ(out.str(), "[{\"pid\": 300, \"rss_kb\": 400, \"name\": \"NGINX\"}]\n");
 }
 
 TEST_F(RegexFilterTest, PreservesSearchMatches) {
@@ -1101,7 +1101,7 @@ TEST_F(CliCommandsTest, SummaryJson) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "{\"process_count\": 2, \"by_state\": {\"R\": 2}, \"zombie_count\": 0, "
-                         "\"total_threads\": 2, \"total_resident_kb\": 420, \"total_virtual_kb\": 4200}\n");
+                         "\"total_threads\": 2, \"total_rss_kb\": 420, \"total_vm_kb\": 4200}\n");
 }
 
 TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
@@ -1124,7 +1124,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
     args.topCount = 1;
 
     for (const auto& [byMem, byIo, metric] : {
-             std::tuple{true, false, R"("resident_kb": 400)"},
+             std::tuple{true, false, R"("rss_kb": 400)"},
              std::tuple{false, false, R"("cpu_percent": 0)"},
              std::tuple{false, true, R"("read_bytes_per_sec": null, "write_bytes_per_sec": null)"},
          }) {

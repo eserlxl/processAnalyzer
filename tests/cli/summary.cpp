@@ -77,7 +77,7 @@ TEST(SummaryTest, PrintsCompleteJsonForTwoStates) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_EQ(out, "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"Z\": 1}, \"zombie_count\": 1, "
-                   "\"total_threads\": 3, \"total_resident_kb\": 150, \"total_virtual_kb\": 1500}\n");
+                   "\"total_threads\": 3, \"total_rss_kb\": 150, \"total_vm_kb\": 1500}\n");
 }
 
 TEST(SummaryTest, MemoryTotalsExceedSigned32Bits) {
@@ -92,7 +92,7 @@ TEST(SummaryTest, MemoryTotalsExceedSigned32Bits) {
     printProcessSummary(summary, /*asJson=*/true);
     printProcessSummary(summary, /*asJson=*/false);
     const auto out = testing::internal::GetCapturedStdout();
-    EXPECT_TRUE(out.contains("\"total_resident_kb\": 2200000000, \"total_virtual_kb\": 2400000000}\n")) << out;
+    EXPECT_TRUE(out.contains("\"total_rss_kb\": 2200000000, \"total_vm_kb\": 2400000000}\n")) << out;
     EXPECT_TRUE(out.ends_with("Total RSS:        2200000000 KB (2148437 MiB)\nTotal VM:         2400000000 KB (2343750 MiB)\n")) << out;
 }
 
@@ -103,7 +103,7 @@ TEST(SummaryTest, JsonRepairsInvalidUtf8InStateKeys) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_EQ(out, "{\"process_count\": 1, \"by_state\": {\"\uFFFD\": 1}, \"zombie_count\": 0, "
-                   "\"total_threads\": 1, \"total_resident_kb\": 0, \"total_virtual_kb\": 0}\n");
+                   "\"total_threads\": 1, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
 }
 
 TEST(SummaryTest, PrintsCompleteTextReport) {
