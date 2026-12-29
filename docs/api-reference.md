@@ -2,7 +2,7 @@
 
 Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. A process that has ended stays visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
-If the configured proc directory cannot be opened, every function that lists or reads processes reports the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file. So `analyzerProcessNotFound` always means that the directory is readable and has no such process. Only `getProcessUsage()` with an empty list reads nothing.
+If the configured proc directory cannot be opened, every function that lists or reads processes reports the cause. A missing directory gives `fileNotFound`, a regular file `notADirectory`, and denied access `analyzerPermissionDenied`. Other errors keep their system code. So `analyzerProcessNotFound` always means that the directory is readable and has no such process. Only `getProcessUsage()` with an empty list reads nothing.
 
 If reading a process fails with `std::errc::too_many_files_open`, `std::errc::too_many_files_open_in_system` or `std::errc::not_enough_memory`, queries, snapshots and usage scans stop and return that error.
 

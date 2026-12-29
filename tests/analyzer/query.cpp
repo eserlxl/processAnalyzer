@@ -174,7 +174,7 @@ void expectProcError(const fs::path& path, auto cause) {
 TEST_F(UnusableProcTest, MissingDirectoryOrFileReportsCause) {
     mockProc->createFileAt("file", "x");
     expectProcError(mockRootPath / "missing", utils::UtilsError::fileNotFound);
-    expectProcError(mockRootPath / "file", std::errc::not_a_directory);
+    expectProcError(mockRootPath / "file", utils::UtilsError::notADirectory);
 }
 
 TEST_F(UnusableProcTest, SkipsLockedPidButReportsUnlistableProcDirectory) {

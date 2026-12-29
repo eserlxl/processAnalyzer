@@ -139,7 +139,7 @@ TEST(ProcRootErrorTest, PidFunctionsReportProcDirectoryErrorInsteadOfProcessNotF
         SCOPED_TRACE("regular file as proc directory");
         mockProc.createFileAt("regular_file", "x");
         expectAllFailWith(ProcessAnalyzer(root / "regular_file"),
-                          std::make_error_code(std::errc::not_a_directory));
+                          utils::make_error_code(utils::UtilsError::notADirectory));
     }
     if (::geteuid() != 0) {
         for (const auto& [name, perms] : {

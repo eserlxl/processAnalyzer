@@ -98,6 +98,7 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
     if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted) {
         return utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
     }
+    if (ec == std::errc::not_a_directory) return utils::make_error_code(utils::UtilsError::notADirectory);
     return ec;
 }
 
