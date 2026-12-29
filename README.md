@@ -94,7 +94,7 @@ The [Code Examples](docs/code-examples.md) are complete programs, and the [API R
 | [Build Guide](docs/build.md) | Requirements, build, tests, installation, and use from another CMake project |
 | [Code Examples](docs/code-examples.md) | Programs that use the library |
 | [API Reference](docs/api-reference.md) | Classes, functions, and data types of the library |
-| [Utility Library](docs/utils.md) | File, path, string, number and time functions |
+| [Utilities](docs/utils.md) | `Result`, errors, and internal helpers |
 | [Changelog](docs/changelog.md) | What changed in each version |
 
 **Maintainer docs**
