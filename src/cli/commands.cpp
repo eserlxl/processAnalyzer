@@ -281,11 +281,12 @@ void beginWatchFrame(bool firstFrame) {
 // Prints one frame, or with an interval (--watch) one after the other until one fails or the output closes.
 int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
     for (bool firstFrame = true;; firstFrame = false) {
+        const auto start = std::chrono::steady_clock::now();
         const int rc = printFrame(firstFrame);
         if (!seconds || (rc != ExitStatus::ok && rc != ExitStatus::noMatch)) return rc;
         std::cout.flush();
         if (!std::cout) return ExitStatus::error;
-        std::this_thread::sleep_for(std::chrono::seconds(*seconds));
+        std::this_thread::sleep_until(start + std::chrono::seconds(*seconds));
     }
 }
 

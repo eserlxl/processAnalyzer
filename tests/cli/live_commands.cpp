@@ -695,7 +695,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     public:
         using StopOnSecondMarkerBuf::StopOnSecondMarkerBuf;
         std::optional<Clock::time_point> flushed;
-        std::optional<Clock::duration> pause;
+        std::optional<Clock::time_point> nextFrame;
 
         int sync() override {
             flushed = Clock::now();
@@ -703,7 +703,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
         }
 
         int_type overflow(int_type ch) override {
-            if (flushed && !pause) pause = Clock::now() - *flushed;
+            if (flushed && !nextFrame) nextFrame = Clock::now();
             return StopOnSecondMarkerBuf::overflow(ch);
         }
     };
@@ -711,6 +711,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     args.topByMem = true;
     args.watchIntervalSeconds = 1;
     FrameBuffer buffer("=== Top processes by resident memory ===\n");
+    const auto start = Clock::now();
     int result = 0;
     {
         // On a terminal every frame starts with a flush of its own.
@@ -720,8 +721,46 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     }
     EXPECT_EQ(result, ExitStatus::error);
 
-    ASSERT_TRUE(buffer.pause);
-    EXPECT_GE(*buffer.pause, std::chrono::seconds(1));
+    ASSERT_TRUE(buffer.flushed);
+    ASSERT_TRUE(buffer.nextFrame);
+    EXPECT_GE(*buffer.nextFrame - start, std::chrono::seconds(1));
+    EXPECT_GT(*buffer.nextFrame - *buffer.flushed, std::chrono::milliseconds(100));
+}
+
+TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
+    using Clock = std::chrono::steady_clock;
+    // The first frame takes longer than two intervals, and the third is the last.
+    class SlowFirstFrameBuf : public std::stringbuf {
+    public:
+        std::vector<Clock::time_point> flushes;
+
+    protected:
+        int sync() override {
+            if (flushes.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+            flushes.push_back(Clock::now());
+            return flushes.size() < 3 ? 0 : -1;
+        }
+    };
+    args.command = "top";
+    args.topByMem = true;
+    args.watchIntervalSeconds = 1;
+    const auto isPaced = [&] {
+        SlowFirstFrameBuf frames;
+        int result = 0;
+        {
+            const StdoutFdCapture captureFd;
+            const ScopedCoutBuf redirect(&frames);
+            result = runCommand(args, analyzer);
+        }
+        EXPECT_EQ(result, ExitStatus::error);
+        EXPECT_GE(frames.flushes.size(), 3U);
+        // The second frame starts at once, and the third does not make up for the lost time.
+        return frames.flushes.size() >= 3
+            && frames.flushes[1] - frames.flushes[0] < std::chrono::seconds(1)
+            && frames.flushes[2] - frames.flushes[1] > std::chrono::milliseconds(500);
+    };
+    // A busy machine can delay a frame.
+    EXPECT_TRUE(isPaced() || isPaced() || isPaced());
 }
 
 TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
