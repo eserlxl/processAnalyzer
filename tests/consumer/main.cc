@@ -4,6 +4,13 @@
 #include "utils/types.h" // the header of the application
 #include "analyzer/core.h"
 
+static_assert(requires(process_analyzer::NetworkConnection connection) {
+    process_analyzer::ProcessInfo{};
+    process_analyzer::SystemInfo{};
+    connection.socketType = process_analyzer::SocketType::tcp;
+    connection.addressFamily = process_analyzer::AddressFamily::iPv6;
+});
+
 struct Monitor {
     process_analyzer::ProcessAnalyzer analyzer;
     int seconds = 1;

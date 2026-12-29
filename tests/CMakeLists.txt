@@ -33,7 +33,7 @@ function(add_program_test name arguments status output)
     set_tests_properties(Program.${name} PROPERTIES TIMEOUT 120)
 endfunction()
 add_program_test(HelpSucceeds --help 0 "^Usage: processAnalyzer")
-string(REGEX REPLACE "([.+*?^$|()\\[\\]])" "\\\\\\1" escaped_version "${PROJECT_VERSION}")
+string(REPLACE "." "[.]" escaped_version "${PROJECT_VERSION}")
 add_program_test(VersionSucceeds --version 0 "^processAnalyzer ${escaped_version}\n$")
 add_program_test(ShortVersionSucceeds -V 0 "^processAnalyzer ${escaped_version}\n$")
 add_program_test(CommandWithVersionSucceeds "signal;--version" 0 "^processAnalyzer ${escaped_version}\n$")
@@ -63,12 +63,14 @@ add_test(NAME Program.EmbedsInAnotherProject
 set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")
 
 function(add_build_type_test name given expected)
+    set(build "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    set(arguments -S "${PROJECT_SOURCE_DIR}" -B "${build}" -G "${CMAKE_GENERATOR}"
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" ${THIS_COMPILER}
+        "-DCMAKE_BUILD_TYPE=${given}" -DBUILD_TESTING=OFF -DCMAKE_CXX_CLANG_TIDY=)
     add_test(NAME Program.${name}
-        COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${CMAKE_CURRENT_BINARY_DIR}/${name}"
-            -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" ${THIS_COMPILER}
-            "-DCMAKE_BUILD_TYPE=${given}" -DBUILD_TESTING=OFF -DCMAKE_CXX_CLANG_TIDY= -L)
-    set_tests_properties(Program.${name} PROPERTIES
-        PASS_REGULAR_EXPRESSION "CMAKE_BUILD_TYPE:STRING=${expected}" TIMEOUT 120)
+        COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_COMMAND}" "-Darguments=${arguments}" -Dexpected_status=0
+            "-Dbuild=${build}" "-Dexpected_build_type=${expected}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/exit.cmake")
+    set_tests_properties(Program.${name} PROPERTIES TIMEOUT 120)
 endfunction()
 if(NOT CMAKE_CONFIGURATION_TYPES)
     add_build_type_test(IsOptimizedByDefault "" Release)

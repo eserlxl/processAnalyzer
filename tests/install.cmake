@@ -8,13 +8,30 @@ set(stage "${CMAKE_CURRENT_BINARY_DIR}/install-test")
 file(REMOVE_RECURSE "${stage}")
 set(ENV{DESTDIR} "${stage}")
 
-# A real install has left the list of its files in the build folder, perhaps as root.
+# An interrupted test may have left only the backup of a real install.
 set(manifest "${build}/install_manifest.txt")
-file(RENAME "${manifest}" "${manifest}.before-test" NO_REPLACE RESULT ignored) # keeps the one of an interrupted test
+set(backup "${manifest}.before-test")
+if(EXISTS "${manifest}")
+    file(RENAME "${manifest}" "${backup}" NO_REPLACE RESULT saved)
+    if(saved STREQUAL "NO_REPLACE")
+        message(FATAL_ERROR "An earlier run of this test was interrupted. Of '${manifest}' and '${backup}', "
+            "keep the one that lists your installation under the first name and delete the other.")
+    elseif(NOT saved STREQUAL "0")
+        message(FATAL_ERROR "Cannot back up '${manifest}' (${saved}).")
+    endif()
+elseif(NOT EXISTS "${backup}")
+    unset(backup)
+endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --install "${build}" --prefix / --config "${config}"
     RESULT_VARIABLE status)
-file(REMOVE "${manifest}")
-file(RENAME "${manifest}.before-test" "${manifest}" RESULT ignored)
+if(backup)
+    file(RENAME "${backup}" "${manifest}" RESULT restored)
+    if(NOT restored STREQUAL "0")
+        message(FATAL_ERROR "Cannot restore '${manifest}' from '${backup}' (${restored}).")
+    endif()
+else()
+    file(REMOVE "${manifest}")
+endif()
 
 file(GLOB_RECURSE files "${stage}/*")
 find_program(program processAnalyzer PATHS "${stage}/${bindir}" NO_DEFAULT_PATH) # finds only what can be executed

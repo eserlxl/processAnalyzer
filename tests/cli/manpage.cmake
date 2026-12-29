@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 
+cmake_minimum_required(VERSION 3.21)
+
 execute_process(
     COMMAND ${program} --help
     RESULT_VARIABLE status
@@ -15,6 +17,10 @@ if(NOT EXISTS "${manpage}")
 endif()
 file(READ "${manpage}" man_text)
 string(REPLACE "\\-" "-" man_text "${man_text}")
+string(REPLACE "\\fB" "" man_text "${man_text}")
+# .IP puts the heading on the same line and .TP puts it on the next one.
+string(REGEX MATCHALL "\n([.]IP \"|[.]TP\n)-[^\n]*" headings "${man_text}")
+string(REGEX MATCHALL "--[a-z][a-z0-9-]*" man_options "${headings}")
 
 string(REGEX REPLACE "\r?\n" "\n" help_output "${help_output}")
 string(REPLACE ";" "\\;" help_output "${help_output}")
@@ -37,7 +43,7 @@ endif()
 
 set(missing "")
 foreach(opt IN LISTS options)
-    if(NOT man_text MATCHES "(^|[^a-z0-9-])${opt}($|[^a-z0-9-])")
+    if(NOT opt IN_LIST man_options)
         list(APPEND missing "${opt}")
     endif()
 endforeach()
