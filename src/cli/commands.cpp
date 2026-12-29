@@ -7,6 +7,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
@@ -588,7 +589,12 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
     // Network interface stats
     if (check(report.network, "network interfaces") && !report.network->empty()) {
         constexpr int ifNameWidth = 15;
-        constexpr int numWidth = 14;
+        constexpr int minNumWidth = 14;
+        std::uint64_t largest = 0;
+        for (const auto& iface : *report.network) {
+            largest = std::max({largest, iface.rxBytes, iface.txBytes, iface.rxPackets, iface.txPackets});
+        }
+        const int numWidth = std::max(minNumWidth, static_cast<int>(std::to_string(largest).size()));
         out << "\n=== Network Interfaces ===\n";
         out << std::left << std::setw(ifNameWidth) << "Interface"
             << ' ' << std::right << std::setw(numWidth) << "RX Bytes"

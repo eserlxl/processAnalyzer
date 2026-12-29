@@ -221,6 +221,24 @@ TEST(SystemReportTest, PadsNamesByTerminalColumns) {
     EXPECT_TRUE(text.out.contains("\nसीता" + std::string(22, ' ') + "0.0 ")) << text.out;
 }
 
+TEST(SystemReportTest, AlignsLargeNetworkCounters) {
+    auto report = unreadableReport();
+    report.network = std::vector<NetworkInterfaceStats>{
+        {.interfaceName = "eth0", .rxBytes = 100000000000000, .rxPackets = 30, .rxErrors = 0, .rxDropped = 0,
+         .txBytes = 20, .txPackets = 40, .txErrors = 0, .txDropped = 0},
+        {.interfaceName = "eth1", .rxBytes = 50, .rxPackets = 18446744073709551615ULL, .rxErrors = 0, .rxDropped = 0,
+         .txBytes = 60, .txPackets = 80, .txErrors = 0, .txDropped = 0},
+    };
+
+    const auto text = print(report, /*asJson=*/false);
+    EXPECT_EQ(text.out,
+        "\n=== Network Interfaces ===\n"
+        "Interface                   RX Bytes             TX Bytes           RX Packets           TX Packets\n"
+        "---------------------------------------------------------------------------------------------------\n"
+        "eth0                 100000000000000                   20                   30                   40\n"
+        "eth1                              50                   60 18446744073709551615                   80\n");
+}
+
 TEST(SystemReportTest, NamesUnreadableParts) {
     const auto report = unreadableReport();
     for (const bool asJson : {false, true}) {
