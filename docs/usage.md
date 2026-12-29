@@ -29,7 +29,6 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [Advanced Filtering and Sorting](#advanced-filtering-and-sorting)
   - [Detailed Process Inspection](#detailed-process-inspection)
   - [Custom Output Formats](#custom-output-formats)
-- [Quick Start Examples](#-quick-start-examples)
 
 ---
 
@@ -61,19 +60,13 @@ Run examples that start with `./processAnalyzer` from the build directory.
 
 ### `list` Command
 
-The `list` command enumerates, filters, and sorts readable processes. It is the default command.
-`name <text>` and `user <username>` apply the `--name` and `--user` filters respectively
-and use the brief columns by default.
+The `list` command enumerates, filters, and sorts readable processes. It is the
+default command; `name <text>` and `user <username>` apply `--name` and `--user`
+with the brief columns. `list` shows one row for each readable process, not one
+per thread as `ps -L` does; threads are in `show <PID> --threads`. Processes can
+end while the list is made. In a container, the list has only the processes of
+that container.
 
-**Syntax:**
-```text
-./processAnalyzer list [options]
-```
-
-**Description:**
-Use this command to get an overview of system activity. You can customize the output by combining filtering, sorting, and formatting options.
-
-**Example:**
 ```bash
 # List all processes owned by the user "www-data", sorted by memory usage
 ./processAnalyzer list --user www-data --sort-by rss --sort-order desc
@@ -81,21 +74,20 @@ Use this command to get an overview of system activity. You can customize the ou
 
 ### `show` Command
 
-The `show` command reports details for one process. Pass the PID directly
-(`show <PID>`) or with `--pid` / `-p`. `pid <PID>` is shorthand for `show <PID>`.
-
-**Syntax:**
-```text
-./processAnalyzer show <PID> [options]
-./processAnalyzer show --pid <PID> [options]
-```
-
-**Description:**
-Use this command for detailed diagnostics of a specific process. You can include information about its children, open files, network connections, and threads. Accessing certain details may require `sudo` privileges.
+The `show` command reports details for one process (`show <PID>`,
+`show --pid <PID>` / `-p <PID>`, or `pid <PID>`). Inspection options add children,
+descendants, open files, sockets, threads, environment, maps, limits, cgroups,
+affinity, and live performance; some details require `sudo`.
 
 The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and full command line.
 
-**Example:**
+When `/proc` hides other users (`hidepid`, or `ProtectProc` in systemd), even
+user ID 0 does not see every process without the required capabilities, and
+`show` reports that there is no such process. In a container that sees the
+`/proc` of another PID namespace, `$$` of the shell is a number in the inner
+namespace while `processAnalyzer` reads the outer one; take the PID from `list`
+there.
+
 ```bash
 # Inspect the current shell, including its children and open files
 ./processAnalyzer show --pid "$$" --children --open-files
@@ -103,17 +95,12 @@ The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS
 
 ### `system` Command
 
-The `system` command prints a snapshot of system-wide resource usage.
-
-**Syntax:**
-```bash
-./processAnalyzer system
-```
+The `system` command prints a snapshot of system-wide resource usage (`./processAnalyzer system`).
 
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%). By contrast, `top` and `show --perf` report each process as a share of one CPU, so four busy threads show 400% there while `system` shows 100% total on a four-CPU machine. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — device, mount point, and total, free, and available space (in GiB, or MiB below 0.05 GiB) for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
@@ -123,11 +110,6 @@ The `system` command prints a snapshot of system-wide resource usage.
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).
 
-**Example:**
-```bash
-./processAnalyzer system
-```
-
 The figures of `system` are those of the machine, not the limits of a container.
 If a section cannot be read, `system` reports the failure on standard error and
 still prints the sections that succeeded (in both text and JSON output). It
@@ -136,14 +118,7 @@ the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0
 JSON gives memory in KB, filesystem space in bytes, and rates that can have a
 fraction. See [`system` JSON](#system-json) for every key.
 
-For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
-interrupted with Ctrl-C.
-A new frame starts every `SECONDS` whole seconds (2 by default), or at once if
-a frame takes longer, without catching up on missed ones. On a
-terminal, the previous report stays visible during sampling. The screen clears
-just before the new report appears. Redirected output separates frames with an
-empty line and contains no terminal escape codes. Use `--output json` for a
-single JSON snapshot. Choose either `--watch` or `--output json`.
+For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#top-command). Without it, `--output json` gives one snapshot as JSON.
 ```bash
 ./processAnalyzer system --watch 1
 ```
@@ -177,11 +152,13 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a child process ends, its bytes move to its parent, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The counters of an ended child move to its parent when the parent collects its exit status, not when the child ends; the parent's rate can jump at that moment, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
-- `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if a frame takes longer, without catching up on missed ones. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
+- `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if a frame takes longer, without catching up on missed ones. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
+
+To follow one process, run `top --pid <PID> --watch 1` (`show` has no `--watch`). For JSON samples, run `top --pid <PID> -o json` in a loop.
 
 ```bash
 ./processAnalyzer top --io --count 10
@@ -295,7 +272,9 @@ search still includes it.
 To look for two strings in any order, use
 `--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
 `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
-lines. A `.` matches no line break. If the command line can contain a script of
+lines. A pattern with a back-reference (such as `\1`) can also take very long on
+some command lines, because the regular expression library has no fast way for
+it. A `.` matches no line break. If the command line can contain a script of
 several lines, write `[\s\S]` instead. A letter outside ASCII counts as several
 characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 
@@ -386,7 +365,7 @@ option applies only to `list`, `name`, and `user`. The `top`, `system`, and
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a detailed vertical report. The `tree` format groups processes by parent PID, keeping the requested sort order among roots and siblings. |
+| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table; `show` and `pid` default to a vertical report. `-o tree` shows only the rows that match the filters, grouped by parent PID in the requested sort order. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
 | `--no-truncate-cmdline` | Show the full command line when a table includes the `cmdline` column, and add command lines to trees. |
@@ -395,6 +374,9 @@ option applies only to `list`, `name`, and `user`. The `top`, `system`, and
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
 `list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short
 set with `--brief`. `name`, `user`, `show`, and `pid` always print the short set.
+Because the kernel reuses process IDs, compare two saved reports by `pid` and
+`start-time` together (for example,
+`list --columns pid,start-time,name,rss --output json`).
 
 `list --field pid` prints one PID per line. Text values can contain line breaks.
 Use `--output ndjson` for one record per process, with one JSON object per
@@ -463,14 +445,26 @@ header use the machine key.
 | `cpu-time` | `cpu_time_seconds` | number (s) | Total user and kernel CPU time, formatted with two decimals. |
 | `cpu-user-time` | `cpu_user_time_seconds` | number (s) | User CPU time, formatted with two decimals. |
 | `cpu-kernel-time` | `cpu_kernel_time_seconds` | number (s) | Kernel CPU time, formatted with two decimals. |
-| `io-read` | `io_read_bytes` | integer (bytes) or `null` | Total bytes fetched from storage (excludes cached reads; includes ended child processes). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
-| `io-write` | `io_write_bytes` | integer (bytes) or `null` | Bytes handed over for storage (`write_bytes`, including cancelled writes and ended child processes). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
+| `io-read` | `io_read_bytes` | integer (bytes) or `null` | Total bytes fetched from storage (excludes cached reads; includes ended children once collected). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
+| `io-write` | `io_write_bytes` | integer (bytes) or `null` | Bytes handed over for storage (`write_bytes`, including cancelled writes and ended children once collected). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
 | `priority` | `priority` | integer | Kernel priority (lower values mean higher priority). |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
-process. `ps` shows the effective user, which differs for a running set-user-ID
-program such as `su`. One KB is 1024 bytes. CPU times become `null` (`N/A`)
-only if the system clock tick rate cannot be queried.
+process (`ps` shows the effective user, which differs for set-user-ID programs
+such as `su`). Account names come from the account database of the system where
+the program runs. In a container that shares another PID namespace, the same
+user ID can have another name or none; `--uid` is exact.
+
+Common `state` letters are `R` (running or runnable), `S` (sleeping), `D`
+(waiting without interruption, often for a disk), `T` (stopped), `t` (stopped by
+a debugger), `Z` (ended, not yet collected by its parent), and `I` (idle kernel
+thread). A process in state `Z` has no executable path and no command line any
+more, even for its owner.
+
+`rss` counts the pages in RAM, shared ones included; `vm` is the reserved
+address space and says little about RAM, so a search with `--min-vm` can match a
+process that uses little RAM. One KB is 1024 bytes. CPU times become `null`
+(`N/A`) only if the system clock tick rate cannot be queried.
 
 ### Command JSON Formats
 
@@ -487,7 +481,7 @@ the selected mode.
 | :--- | :--- | :--- |
 | `[].pid` | integer | Process ID. |
 | `[].name` | string | Process name. |
-| `[].cpu_percent` | number (%) | Share of total machine CPU capacity over the 500 ms sample (default mode). |
+| `[].cpu_percent` | number (%) | Share of one CPU over the 500 ms sample (default mode). It can exceed 100. |
 | `[].rss_kb` | integer (KB) | Resident set size in KB (`--mem` mode). |
 | `[].read_bytes_per_sec` | integer (bytes/s) or `null` | Storage read rate over the 500 ms sample (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
 | `[].write_bytes_per_sec` | integer (bytes/s) or `null` | Storage write rate over the 500 ms sample, including cancelled writes (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
@@ -507,12 +501,9 @@ the selected mode.
 
 #### `system` JSON
 
-`system --output json` emits a single JSON object. No value is `null`. If a
-section cannot be read or parsed, `system` reports the error on standard error
-and omits that section's key (or omits `cpu_usage_percent`,
-`cpu_iowait_percent`, and `cpu_steal_percent` together). If all sections fail,
-nothing is written to standard output and the command exits with status 1. A
-readable list section with no entries is emitted as `[]`.
+`system --output json` emits a single JSON object with no `null` values. An
+unreadable section is omitted (the three CPU usage keys together), and a
+readable empty list is `[]`.
 
 Specifically, `system_info` is omitted if `/proc/uptime` or `/proc/version`
 fails; `load_average` if `/proc/loadavg` fails; `cpu_usage_percent` /
@@ -614,10 +605,10 @@ CSV, JSON, NDJSON, or tree output.
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
-| `--open-files` | List all files opened by the process. |
+| `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are usually not included. |
-| `--maps` | Show the process's memory map (address ranges, permissions, pathnames). |
+| `--maps` | Show memory mappings: hexadecimal address range (end excluded), permissions (read, write, execute, then `p` for private or `s` for shared), and a file path, a label such as `[heap]`, or nothing. |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
 | `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of one CPU over the time between `stat` reads, with no upper limit (100% per busy CPU, 400% for four busy threads), unlike `system`'s 0–100% total for the whole machine. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
@@ -676,8 +667,7 @@ If `/proc` contains no process directories at all (for example when it is not mo
 
 4.  **Find top 5 memory-consuming processes**:
     ```bash
-    # Keep the column names, separator, and five process rows
-    ./processAnalyzer list --sort-by rss --sort-order desc | head -n 7
+    ./processAnalyzer top --mem --count 5 --output json
     ```
 
 5.  **Find all zombie processes**:
@@ -727,7 +717,7 @@ If `/proc` contains no process directories at all (for example when it is not mo
 
 11. **Export specific columns to CSV**:
     ```bash
-    ./processAnalyzer list --columns pid,name,state,rss --output csv > process_report.csv
+    ./processAnalyzer list --columns pid,start-time,name,state,rss --output csv > process_report.csv
     ```
 
     **Visualize the process hierarchy as a forest** with `--output tree`:
@@ -739,28 +729,4 @@ If `/proc` contains no process directories at all (for example when it is not mo
     This format is useful for readability with wide or numerous fields.
     ```bash
     ./processAnalyzer show --pid 1 --output vertical
-    ```
-
-## ⚡ Quick Start Examples
-
-Run these examples from the project root after building with the default preset.
-
-1.  **List all processes** in a table (the default view):
-    ```bash
-    ./build/processAnalyzer
-    ```
-
-2.  **Find processes by name** and sort by memory usage:
-    ```bash
-    ./build/processAnalyzer list --name nginx --sort-by rss --sort-order desc
-    ```
-
-3.  **Show open files and network connections for the current shell**:
-    ```bash
-    ./build/processAnalyzer show --pid "$$" --open-files --network
-    ```
-
-4.  **Export process data to JSON** for scripting:
-    ```bash
-    ./build/processAnalyzer list --user www-data --output json > web-processes.json
     ```
