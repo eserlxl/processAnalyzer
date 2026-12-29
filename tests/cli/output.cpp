@@ -6,13 +6,19 @@
 #include "cli/args.h"
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
+#include "utils/string.h"
+#include "utils/testing_framework.h"
+#include "utils/time.h"
 
 #include <array>
+#include <chrono>
 #include <format>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <span>
 #include <optional>
@@ -373,61 +379,111 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
 }
 
 TEST(OutputTest, EveryColumnShowsItsOwnValue) {
-    const auto hz = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
+    const auto ticksPerSecond = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
+    const auto hz = static_cast<double>(ticksPerSecond);
+    constexpr pid_t ppid = 56;
     constexpr long long readBytes = 512;
     constexpr long long writeBytes = 640;
+    constexpr unsigned long long rchar = 111;
+    constexpr unsigned long long wchar = 222;
+    constexpr unsigned long long syscr = 333;
+    constexpr unsigned long long syscw = 444;
+    constexpr unsigned long long cancelledWriteBytes = 777;
     constexpr int priority = 16;
-    constexpr long long startTime = 1234567890;
-    constexpr long long userTicks = 4;
-    constexpr long long kernelTicks = 2;
-    auto info = makeProcess();
-    info.startTimeKnown = true;
-    info.startTimeTicks = 1;
-    info.startTimeUnix = startTime;
-    info.elapsedSeconds = 5;
-    info.executablePath = "/bin/bash";
-    info.nice = -4;
-    info.currentWorkingDirectory = "/home/alice";
-    info.cpuUserTimeTicks = userTicks;
-    info.cpuKernelTimeTicks = kernelTicks;
-    info.ioAvailable = true;
-    info.ioReadBytes = readBytes;
-    info.ioWriteBytes = writeBytes;
-    info.priority = priority;
+    constexpr int niceValue = -4;
+    constexpr unsigned long long bootTime = 1234567800;
+    constexpr unsigned long long startOffsetSeconds = 90;
+    constexpr long long startTime = static_cast<long long>(bootTime + startOffsetSeconds);
+    constexpr unsigned long long userTicks = 4;
+    constexpr unsigned long long kernelTicks = 2;
+
+    MockProc mockProc{"every_column"};
+    mockProc.createSystemStat({.btime = bootTime});
+    mockProc.buildProcess(kPid)
+        .withName("bash")
+        .withParent(ppid)
+        .withStat({
+            .pid = kPid,
+            .comm = "bash",
+            .state = 'S',
+            .ppid = ppid,
+            .utime = userTicks,
+            .stime = kernelTicks,
+            .priority = priority,
+            .nice = niceValue,
+            .starttime = startOffsetSeconds * static_cast<unsigned long long>(ticksPerSecond),
+        })
+        .withStatusField("Uid", "1000\t1001\t1002\t1003")
+        .withStatusField("VmRSS", "2048 kB")
+        .withStatusField("VmSize", "4096 kB")
+        .withStatusField("Threads", "3")
+        .withCmdline({"bash", "-c", "true"})
+        .withExe("/bin/bash")
+        .withCwd("/home/alice")
+        .withIoStats({
+            .rchar = rchar,
+            .wchar = wchar,
+            .syscr = syscr,
+            .syscw = syscw,
+            .readBytes = readBytes,
+            .writeBytes = writeBytes,
+            .cancelledWriteBytes = cancelledWriteBytes,
+        })
+        .create();
+
+    const auto info = ProcessAnalyzer(mockProc.getPath()).getProcessDetails(kPid).value();
+    const auto age = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()) - startTime;
+    EXPECT_LE(info.elapsedSeconds, age);
+    EXPECT_GE(info.elapsedSeconds, age - 60); // a busy machine can take its time between the two readings
+    const std::string elapsedText = utils::formatElapsedTime(info.elapsedSeconds).value();
+
     const std::string totalSec = std::format("{:.2f}", static_cast<double>(userTicks + kernelTicks) / hz);
     const std::string userSec = std::format("{:.2f}", static_cast<double>(userTicks) / hz);
     const std::string kernelSec = std::format("{:.2f}", static_cast<double>(kernelTicks) / hz);
-    const std::vector<std::string> columns{
-        "pid", "ppid", "uid", "user", "name", "state", "rss", "vm", "threads", "cmdline", "start-time",
-        "elapsed-time", "exec-path", "nice", "cwd", "cpu-time", "cpu-user-time", "cpu-kernel-time",
-        "io-read", "io-write", "priority",
+    std::map<std::string_view, std::string> expectedByColumn{
+        {"pid", R"("pid": 1234)"},
+        {"ppid", R"("ppid": 56)"},
+        {"uid", R"("uid": 1000)"},
+        {"user", R"("user": "alice")"},
+        {"name", R"("name": "bash")"},
+        {"state", R"("state": "S")"},
+        {"rss", R"("rss_kb": 2048)"},
+        {"vm", R"("vm_kb": 4096)"},
+        {"threads", R"("threads": 3)"},
+        {"cmdline", R"("cmdline": "bash -c true")"},
+        {"start-time", R"("start_time": "2009-02-13T23:31:30Z")"},
+        {"elapsed-time", std::format(R"("elapsed_time_seconds": {})", info.elapsedSeconds)},
+        {"exec-path", R"("exec_path": "/bin/bash")"},
+        {"nice", R"("nice": -4)"},
+        {"cwd", R"("cwd": "/home/alice")"},
+        {"cpu-time", std::format(R"("cpu_time_seconds": {})", totalSec)},
+        {"cpu-user-time", std::format(R"("cpu_user_time_seconds": {})", userSec)},
+        {"cpu-kernel-time", std::format(R"("cpu_kernel_time_seconds": {})", kernelSec)},
+        {"io-read", R"("io_read_bytes": 512)"},
+        {"io-write", R"("io_write_bytes": 640)"},
+        {"priority", R"("priority": 16)"},
     };
-    for (const auto& name : columns) EXPECT_TRUE(isColumn(name)) << name;
+    std::vector<std::string> columns;
+    std::vector<std::string> expectedPairs;
+    for (const auto name : columnNames()) {
+        EXPECT_TRUE(isColumn(name)) << name;
+        columns.emplace_back(name);
+        const auto expected = expectedByColumn.find(name);
+        ASSERT_NE(expected, expectedByColumn.end()) << "No expected value for column '" << name << "'";
+        expectedPairs.push_back(expected->second);
+        expectedByColumn.erase(expected);
+    }
+    EXPECT_TRUE(expectedByColumn.empty());
     EXPECT_FALSE(isColumn("resident"));
 
     testing::internal::CaptureStdout();
     printProcessNdjson({info}, columns);
-    EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              std::format(
-                  R"({{"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss_kb": 2048, )"
-                  R"("vm_kb": 4096, "threads": 3, "cmdline": "bash -c true", "start_time": "2009-02-13T23:31:30Z", )"
-                  R"("elapsed_time_seconds": 5, "exec_path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu_time_seconds": {}, )"
-                  R"("cpu_user_time_seconds": {}, "cpu_kernel_time_seconds": {}, "io_read_bytes": 512, "io_write_bytes": 640, "priority": 16}})" "\n",
-                  totalSec, userSec, kernelSec));
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "{" + utils::join(expectedPairs, ", ") + "}\n");
 
     testing::internal::CaptureStdout();
     printProcessJson({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              std::format(
-                  "[\n  {{\n"
-                  "    \"pid\": 1234,\n    \"ppid\": 1,\n    \"uid\": 1000,\n    \"user\": \"alice\",\n"
-                  "    \"name\": \"bash\",\n    \"state\": \"S\",\n    \"rss_kb\": 2048,\n    \"vm_kb\": 4096,\n"
-                  "    \"threads\": 3,\n    \"cmdline\": \"bash -c true\",\n    \"start_time\": \"2009-02-13T23:31:30Z\",\n"
-                  "    \"elapsed_time_seconds\": 5,\n    \"exec_path\": \"/bin/bash\",\n    \"nice\": -4,\n"
-                  "    \"cwd\": \"/home/alice\",\n    \"cpu_time_seconds\": {},\n    \"cpu_user_time_seconds\": {},\n"
-                  "    \"cpu_kernel_time_seconds\": {},\n    \"io_read_bytes\": 512,\n    \"io_write_bytes\": 640,\n"
-                  "    \"priority\": 16\n  }}\n]\n",
-                  totalSec, userSec, kernelSec));
+              "[\n  {\n    " + utils::join(expectedPairs, ",\n    ") + "\n  }\n]\n");
 
     testing::internal::CaptureStdout();
     printProcessCsv({info}, columns);
@@ -436,9 +492,9 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
                   "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,elapsed_time_seconds,"
                   "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
                   "io_read_bytes,io_write_bytes,priority\n"
-                  "1234,1,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,5,/bin/bash,-4,/home/alice,"
+                  "1234,56,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,{},/bin/bash,-4,/home/alice,"
                   "{},{},{},512,640,16\n",
-                  totalSec, userSec, kernelSec));
+                  info.elapsedSeconds, totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
     printProcessTable({info}, columns, false);
@@ -449,18 +505,18 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         "EXEC-PATH                      NICE   CWD                            CPU-TIME(S) CPU-USER-TIME(S) "
         "CPU-KERNEL-TIME(S) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
     EXPECT_TRUE(table.ends_with(std::format(
-        "\n1234     1        1000       alice           bash                      S            2048       4096       3        "
-        "bash -c true                             2009-02-13 23:31:30    5s               "
+        "\n1234     56       1000       alice           bash                      S            2048       4096       3        "
+        "bash -c true                             2009-02-13 23:31:30    {:<16} "
         "/bin/bash                      -4     /home/alice                    {:<11} {:<16} "
         "{:<18} 512              640              16      \n",
-        totalSec, userSec, kernelSec))) << table;
+        elapsedText, totalSec, userSec, kernelSec))) << table;
 
     testing::internal::CaptureStdout();
     printVerticalProcessDetails(info);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
               std::format(
                   "PID:               1234\n"
-                  "PPID:              1\n"
+                  "PPID:              56\n"
                   "UID:               1000\n"
                   "User:              alice\n"
                   "Name:              bash\n"
@@ -470,7 +526,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
                   "Virtual Memory:    4096 KB\n"
                   "Threads:           3\n"
                   "Start Time (UTC):  2009-02-13 23:31:30\n"
-                  "Elapsed Time:      5s\n"
+                  "Elapsed Time:      {}\n"
                   "Executable Path:   /bin/bash\n"
                   "Working Directory: /home/alice\n"
                   "CPU User Time:     {} s\n"
@@ -478,7 +534,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
                   "IO Read:           512 B\n"
                   "IO Write:          640 B\n"
                   "Command:           bash -c true\n",
-                  userSec, kernelSec));
+                  elapsedText, userSec, kernelSec));
 }
 
 TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {

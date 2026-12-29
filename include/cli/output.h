@@ -5,6 +5,7 @@
 #define CLI_OUTPUT_H
 
 #include <optional>
+#include <span>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -26,6 +27,8 @@ std::optional<std::string> formatCpuSeconds(unsigned long long ticks);
 
 // Whether the printers below know a column of this name.
 bool isColumn(std::string_view name);
+// All recognized column names in their display order.
+[[nodiscard]] std::span<const std::string_view> columnNames();
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails);
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline);
 void printProcessCsv(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns);

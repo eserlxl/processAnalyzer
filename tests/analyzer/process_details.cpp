@@ -24,6 +24,7 @@
 #include <memory>
 #include <pwd.h>
 #include <string>
+#include <string_view>
 #include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -38,6 +39,7 @@ using namespace process_analyzer;
 namespace {
 
 constexpr uid_t mockUid = 424242;
+constexpr uid_t aliceUid = 1000;
 constexpr size_t longUserNameSize = 2048;
 thread_local std::string mockUserName;
 thread_local std::vector<int> mockLookupErrors; // one for each of the next lookups
@@ -56,10 +58,12 @@ extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, siz
         mockLookupErrors.erase(mockLookupErrors.begin());
         return error;
     }
-    if (uid != mockUid || mockUserName.empty()) return 0;
-    if (buflen <= mockUserName.size()) return ERANGE;
-    std::ranges::copy(mockUserName, buffer);
-    buffer[mockUserName.size()] = '\0';
+    const std::string_view name = uid == mockUid ? std::string_view{mockUserName}
+                                : uid == aliceUid ? std::string_view{"alice"} : std::string_view{};
+    if (name.empty()) return 0;
+    if (buflen <= name.size()) return ERANGE;
+    std::ranges::copy(name, buffer);
+    buffer[name.size()] = '\0';
     *resultbuf = {};
     resultbuf->pw_uid = uid;
     resultbuf->pw_name = buffer;

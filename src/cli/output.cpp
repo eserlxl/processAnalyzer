@@ -168,6 +168,14 @@ namespace {
 
     static_assert(std::ranges::all_of(columnSpecs, [](const ColumnSpec& spec) { return !spec.key.empty(); }));
 
+    constexpr auto columnNameList = [] {
+        std::array<std::string_view, columnSpecs.size()> names{};
+        for (std::size_t i = 0; i < columnSpecs.size(); ++i) {
+            names[i] = columnSpecs[i].name;
+        }
+        return names;
+    }();
+
     const ColumnSpec& columnSpec(std::string_view name) {
         const auto spec = std::ranges::find(columnSpecs, name, &ColumnSpec::name);
         if (spec == columnSpecs.end()) std::unreachable();
@@ -296,6 +304,10 @@ std::optional<std::string> formatCpuSeconds(unsigned long long ticks) {
 
 bool isColumn(std::string_view name) {
     return std::ranges::contains(columnSpecs, name, &ColumnSpec::name);
+}
+
+std::span<const std::string_view> columnNames() {
+    return columnNameList;
 }
 
 std::vector<std::string> getDefaultColumnsForTable(bool fullDetails) {
