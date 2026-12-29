@@ -28,22 +28,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `system --output json` lists the errors and dropped packets of each network interface (`rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`).
 - `system --output json` lists the merged requests, times, and requests in progress of each disk (`reads_merged`, `writes_merged`, `read_time_ms`, `write_time_ms`, `ios_in_progress`, `io_time_ms`, `weighted_io_time_ms`).
 - `system --output json` gives the CPU times since boot in clock ticks (`cpu_ticks`).
-- `system` shows how much of the CPU time was spent waiting for disks and how much the host of a virtual machine used for others. `SystemCpuUsage` has `ioWaitPercentage` and `stealPercentage`, so a structured binding of it needs three names.
+- `system` shows how much of the CPU time was spent waiting for disks and how much the host of a virtual machine used for others. `SystemCpuUsage` has `ioWaitPercentage` and `stealPercentage`, so a structured binding of it needs three names. Compile programs that use the library again.
 - `top --io` says when it cannot read the counters of some processes.
 - An empty search with `--net-protocol tcp` or `udp` says on standard error when an IPv6 socket matches.
 
 ### Changed
 
 - `--ppid`, `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm`, `--min-threads`, and `--max-threads` reject negative values.
-- `user` and `--user` search by the user ID of the account, like `ps` and `pgrep`, and accept such an ID as well. A note on standard error says when there is no account with the given name.
+- `user` and `--user` search by the user ID of the account, like `ps` and `pgrep`, and accept such an ID as well. A note on standard error says when there is no account with the given name, unless `--uid` is given as well.
 - `toInt()`, `toLong()`, `toFloat()`, and `toDouble()` return `invalidArgument` instead of `outOfRange` when other text follows a number that is too large.
-- `executeCommand()` returns the output with exit code -1 when another part of the program has already collected the exit status. It returned an error before.
+- `executeCommand()` returns the output with exit code -1 when the exit status is not available, because the program ignores `SIGCHLD` or another part of it has already collected the status. It returned an error before.
 - `top` reports an error and exits with status 1 when it runs out of file descriptors or memory after the sample. It left out processes before.
-- Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For a command line of 11,000 characters, `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` can take 0.4 seconds.
+- Some patterns with a lookahead need longer than in 1.0.0-alpha.1. For command lines of 11,000 characters, `java.*-Xmx|/(?![^/:]*-sources)[^ ]+\.war` took between 0.4 and 0.7 seconds.
 - An installed export of the libraries no longer names the source folder. Name the installed headers with `INCLUDES DESTINATION`, as the build guide shows.
 - With CMake older than 3.24, compiler warnings no longer stop the build.
 - `ctest --preset default` fails when no test matches the selection, and coverage builds also measure the program itself.
-- The hidden build preset `nproc` is gone. Presets of your own can inherit `default`.
+- The hidden build preset `nproc` is gone. No preset works while one in your `CMakeUserPresets.json` inherits it, so let yours inherit `default`.
+- `compileFilterRegex()` answers whether a text matches. The groups of its result can have other numbers than in the pattern.
+- Library queries check the user, the state and the numeric limits before the regular expressions. That is much faster when few processes pass the first checks.
 - When the compiler or its standard library is too old, the build names the versions that work.
 
 ### Fixed
@@ -54,8 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A query for one PID no longer reads the beginning of the list of all processes.
 - Projects that embed the libraries can install an export of them. They can have a header `utils/types.h` of their own if they include `analyzer/core.h` before our other headers.
 - `printProcessSummary()` no longer aligns to the left what the program prints after it.
-- A build without a preset is optimized: `CMAKE_BUILD_TYPE` is `Release` unless you choose another one, such as `None` for nothing but your own compiler flags. The command for Clang in the build guide made a slow program.
+- A build of the project itself without a preset is optimized: with Ninja or Make, `CMAKE_BUILD_TYPE` is `Release` unless you choose another one, such as `None` for nothing but your own compiler flags. The command for Clang in the build guide made a slow program.
 - A new compiler warning no longer makes the program impossible to build: configure with `cmake --preset default --compile-no-warning-as-error` (CMake 3.24 or newer).
+- The tests can be built with `CMAKE_UNITY_BUILD`.
 
 ## [1.0.0-alpha.1] - 2026-12-27
 
