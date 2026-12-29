@@ -21,3 +21,15 @@ processAnalyzer/
 ```
 
 The repository root holds the top-level CMake build and preset definitions, formatter and static-analysis configuration, license, and landing README. Build outputs are generated out of source (by default under `build/`) and are not tracked in Git.
+
+## What to Change
+
+These files belong to a new filter, column, sort key, part of `system`, or command:
+
+| Addition | Files | Tests that fail if one is forgotten | Guides |
+| :--- | :--- | :--- | :--- |
+| Filter | `include/analyzer/process_model.h`, `src/analyzer/internal/filter_helpers.cpp`, `include/cli/args.h`, `src/cli/args.cpp`, `src/cli/commands.cpp` | `EachStaticFilterSelectsItsProcess`, `EachConnectionFilterSelectsItsProcess` (`tests/cli/commands.cpp`), `Program.ManPageListsOptions` | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
+| Column | `include/analyzer/process_model.h`, `src/analyzer/details.cpp`, `src/cli/output.cpp` (`columnSpecs`, `printVerticalProcessDetails`) | `EveryColumnShowsItsOwnValue` (`tests/cli/output.cpp`), `ListsEveryColumnAndSortKeyWithinWidth` (`tests/cli/args.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
+| Sort key | `include/analyzer/process_model.h`, `src/analyzer/query.cpp`, `src/cli/args.cpp` (`sortSpecs`) | `OrdersEveryFieldInBothDirections` (`tests/analyzer/query.cpp`), `SortKeysAreColumns` (`tests/cli/args.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1`, `docs/api-reference.md` |
+| Part of `system` | `include/analyzer/system_model.h`, `include/analyzer/core.h`, `src/analyzer/system.cpp`, `include/cli/commands.h`, `src/cli/commands.cpp` | `SystemReportTest.ShowsEveryValue`, `NamesUnreadableParts` (`tests/cli/system_report.cpp`) | `docs/usage.md`, `docs/features.md`, `docs/api-reference.md` |
+| Command | `src/cli/args.cpp`, `src/cli/commands.cpp` | `ChecksCommandOptions`, `HelpTakesThePlaceOfACommandOperand` (`tests/cli/args.cpp`), `Program.ManPageListsOptions` | `README.md`, `docs/usage.md`, `docs/features.md`, `docs/processAnalyzer.1` |

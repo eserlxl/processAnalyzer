@@ -10,7 +10,7 @@ We welcome and appreciate contributions to the `processAnalyzer` project! Whethe
 4.  **Submit Code**:
     *   Fork the repository.
     *   Create a new branch for your feature or bug fix (`git checkout -b feature/your-feature-name`).
-    *   Make your changes, ensuring code adheres to the project's coding style (e.g., using `.clang-format`).
+    *   Make your changes, ensuring code adheres to the project's coding style (e.g., using `.clang-format`). [What to Change](project-structure.md#what-to-change) names the files, tests, and guides that belong to a new filter, column, sort key, part of `system`, or command.
     *   Write or update unit tests to cover your changes.
     *   Ensure all existing tests pass.
     *   Commit your changes with a clear and concise commit message.
