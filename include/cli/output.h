@@ -24,6 +24,9 @@ std::string jsonEscape(std::string_view value);
 // become \n, \t, \r or \xNN. A backslash and all other text stay as they are.
 std::string escapeForTerminal(std::string_view value);
 
+// Estimated terminal columns in one line of escaped text.
+std::size_t displayWidth(std::string_view text);
+
 // Format kernel clock ticks as seconds with two decimal places, or empty if the tick rate is unavailable.
 std::optional<std::string> formatCpuSeconds(unsigned long long ticks);
 

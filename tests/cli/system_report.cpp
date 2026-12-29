@@ -60,13 +60,13 @@ TEST(SystemReportTest, ShowsEveryValue) {
              .totalSpaceBytes = 7 * gib, .freeSpaceBytes = 6 * gib, .availableSpaceBytes = 5 * gib,},
         },
         .network = std::vector<NetworkInterfaceStats>{
-            {.interfaceName = "lo", .rxBytes = 101, .rxPackets = 102, .rxErrors = 103, .rxDropped = 104,
+            {.interfaceName = "网", .rxBytes = 101, .rxPackets = 102, .rxErrors = 103, .rxDropped = 104,
              .txBytes = 105, .txPackets = 106, .txErrors = 107, .txDropped = 108,},
             {.interfaceName = "br-0123456789ab", .rxBytes = 99999999999999, .rxPackets = 202, .rxErrors = 203, .rxDropped = 204,
              .txBytes = 205, .txPackets = 206, .txErrors = 207, .txDropped = 208,},
         },
         .diskIo = std::vector<DiskIoDeviceStats>{
-            {.deviceName = "sda", .readsCompleted = 501, .readsMerged = 502, .sectorsRead = 503, .readTimeMs = 504,
+            {.deviceName = "盘1", .readsCompleted = 501, .readsMerged = 502, .sectorsRead = 503, .readTimeMs = 504,
              .writesCompleted = 505, .writesMerged = 506, .sectorsWritten = 507, .writeTimeMs = 508,
              .ioProgressMs = 509, .ioWeightedTimeMs = 510, .ioInProgress = 511,},
             {.deviceName = "nvme0n1", .readsCompleted = 601, .readsMerged = 602, .sectorsRead = 603, .readTimeMs = 604,
@@ -83,11 +83,11 @@ TEST(SystemReportTest, ShowsEveryValue) {
         .cpuUsage = SystemCpuUsage{.cpuPercentage = 37.5, .ioWaitPercentage = 12.5, .stealPercentage = 2.5},
         .perCpuUsage = PerCpuUsage{{{.cpuId = 0, .cpuPercentage = 62.5}, {.cpuId = 5, .cpuPercentage = 12.5}}},
         .networkRates = std::vector<NetworkInterfaceRates>{
-            {.interfaceName = "lo", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
+            {.interfaceName = "网", .rxBytesPerSec = 301.75, .txBytesPerSec = 302.75, .rxPacketsPerSec = 303.75, .txPacketsPerSec = 304.75},
             {.interfaceName = "br-0123456789ab", .rxBytesPerSec = 401, .txBytesPerSec = 402, .rxPacketsPerSec = 403, .txPacketsPerSec = 404},
         },
         .diskIoRates = std::vector<DiskIoDeviceRates>{
-            {.deviceName = "sda", .readsPerSec = 701.25, .writesPerSec = 702.25, .sectorsReadPerSec = 703.25, .sectorsWrittenPerSec = 704.25},
+            {.deviceName = "盘1", .readsPerSec = 701.25, .writesPerSec = 702.25, .sectorsReadPerSec = 703.25, .sectorsWrittenPerSec = 704.25},
             {.deviceName = "nvme0n1", .readsPerSec = 801, .writesPerSec = 802, .sectorsReadPerSec = 803, .sectorsWrittenPerSec = 804},
         },
         .activityRates = SystemActivityRates{.contextSwitchesPerSec = 905.25, .interruptsPerSec = 906.25, .processForkRate = 907.25},
@@ -132,25 +132,25 @@ Swap Free:          1024
 === Network Interfaces ===
 Interface             RX Bytes       TX Bytes     RX Packets     TX Packets
 ---------------------------------------------------------------------------
-lo                         101            105            102            106
+网                         101            105            102            106
 br-0123456789ab 99999999999999            205            202            206
 
 === Network Interface Rates (200 ms sample) ===
 Interface             RX bytes/s       TX bytes/s
 -------------------------------------------------
-lo                           302              303
+网                           302              303
 br-0123456789ab              401              402
 
 === Disk I/O Stats ===
 Device                  Reads         Writes     Rd Sectors     Wr Sectors
 --------------------------------------------------------------------------
-sda                       501            505            503            507
+盘1                       501            505            503            507
 nvme0n1                   601            605            603            607
 
 === Disk I/O Rates (200 ms sample) ===
 Device                Reads/s       Writes/s
 --------------------------------------------
-sda                     701.2          702.2
+盘1                     701.2          702.2
 nvme0n1                 801.0          802.0
 
 === System Activity ===
@@ -180,21 +180,21 @@ Forks/s:            907.2
         R"("total_bytes": 429496729600, "free_bytes": 322122547200, "available_bytes": 214748364800}, )"
         R"({"mount_source": "/dev/sda2", "mount_point": "/boot", "filesystem_type": "vfat", )"
         R"("total_bytes": 7516192768, "free_bytes": 6442450944, "available_bytes": 5368709120}],)" "\n"
-        R"(  "network_interfaces": [{"interface": "lo", "rx_bytes": 101, "tx_bytes": 105, "rx_packets": 102, "tx_packets": 106, )"
+        R"(  "network_interfaces": [{"interface": "网", "rx_bytes": 101, "tx_bytes": 105, "rx_packets": 102, "tx_packets": 106, )"
         R"("rx_errors": 103, "tx_errors": 107, "rx_dropped": 104, "tx_dropped": 108}, )"
         R"({"interface": "br-0123456789ab", "rx_bytes": 99999999999999, "tx_bytes": 205, "rx_packets": 202, "tx_packets": 206, )"
         R"("rx_errors": 203, "tx_errors": 207, "rx_dropped": 204, "tx_dropped": 208}],)" "\n"
-        R"(  "network_interface_rates": [{"interface": "lo", "rx_bytes_per_sec": 301.75, "tx_bytes_per_sec": 302.75, )"
+        R"(  "network_interface_rates": [{"interface": "网", "rx_bytes_per_sec": 301.75, "tx_bytes_per_sec": 302.75, )"
         R"("rx_packets_per_sec": 303.75, "tx_packets_per_sec": 304.75}, )"
         R"({"interface": "br-0123456789ab", "rx_bytes_per_sec": 401, "tx_bytes_per_sec": 402, )"
         R"("rx_packets_per_sec": 403, "tx_packets_per_sec": 404}],)" "\n"
-        R"(  "disk_io_stats": [{"device": "sda", "reads_completed": 501, "writes_completed": 505, "sectors_read": 503, "sectors_written": 507, )"
+        R"(  "disk_io_stats": [{"device": "盘1", "reads_completed": 501, "writes_completed": 505, "sectors_read": 503, "sectors_written": 507, )"
         R"("reads_merged": 502, "writes_merged": 506, "read_time_ms": 504, "write_time_ms": 508, )"
         R"("ios_in_progress": 511, "io_time_ms": 509, "weighted_io_time_ms": 510}, )"
         R"({"device": "nvme0n1", "reads_completed": 601, "writes_completed": 605, "sectors_read": 603, "sectors_written": 607, )"
         R"("reads_merged": 602, "writes_merged": 606, "read_time_ms": 604, "write_time_ms": 608, )"
         R"("ios_in_progress": 611, "io_time_ms": 609, "weighted_io_time_ms": 610}],)" "\n"
-        R"(  "disk_io_rates": [{"device": "sda", "reads_per_sec": 701.25, "writes_per_sec": 702.25, )"
+        R"(  "disk_io_rates": [{"device": "盘1", "reads_per_sec": 701.25, "writes_per_sec": 702.25, )"
         R"("sectors_read_per_sec": 703.25, "sectors_written_per_sec": 704.25}, )"
         R"({"device": "nvme0n1", "reads_per_sec": 801, "writes_per_sec": 802, )"
         R"("sectors_read_per_sec": 803, "sectors_written_per_sec": 804}],)" "\n"

@@ -578,6 +578,16 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
               "   4.0 GiB    2.0 GiB    1.5 GiB /     ~\n"
               "1024.0 GiB    1.0 GiB    0.0 MiB /run/m~\n"
               "   0.1 GiB   51.0 MiB    0.5 MiB /boot/~\n");
+
+    auto external = backup;
+    external.mountPoint = "/run/media/alice/Резервная-копия";
+    external.mountSource = "/dev/disk/by-label/备份";
+    table.str("");
+    printDiskTable({external, small}, table);
+    constexpr std::size_t ruleWidth = 33 + 32 + 1 + 23;
+    EXPECT_TRUE(table.view().contains("\n" + std::string(ruleWidth, '-') + "\n")) << table.view();
+    const auto frame = fitReport("Disks\n" + table.str(), rows, 80);
+    EXPECT_TRUE(frame.ends_with(" /dev/sda1\n")) << frame;
 }
 
 TEST(OutputTest, DefaultColumnsFullDetails) {
@@ -939,8 +949,8 @@ TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
     EXPECT_NE(out.find(info.cmdline + " 1234"), std::string::npos) << out;
 }
 
-TEST(OutputTest, TableTruncatesUtf8OnCodePointBoundaryAndCountsCodePoints) {
-    // 25 two-byte UTF-8 code points fit in the 25-column name field without truncation.
+TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
+    // Each é takes one column.
     constexpr int nameColWidth = 25;
     constexpr int truncatedChars = nameColWidth - 1;
     std::string exactName;
@@ -970,16 +980,22 @@ TEST(OutputTest, TableTruncatesUtf8OnCodePointBoundaryAndCountsCodePoints) {
     std::string expectedWide = "a";
     for (int i = 0; i < manyChars; ++i) {
         p3.name += "\xF0\x9F\x9A\x80";
-        if (i < truncatedChars - 1) expectedWide += "\xF0\x9F\x9A\x80";
+        if (i < (truncatedChars - 1) / 2) expectedWide += "\xF0\x9F\x9A\x80";
     }
+    // An e with two accents takes five bytes but only one column.
+    constexpr int accented = 22;
+    ProcessInfo p4 = makeProcess();
+    p4.name.clear();
+    for (int i = 0; i < accented; ++i) p4.name += "e\u0302\u0301";
 
     testing::internal::CaptureStdout();
-    printProcessTable({p1, p2, p3}, {"name", "state"}, false);
+    printProcessTable({p1, p2, p3, p4}, {"name", "state"}, false);
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(out.find(exactName + " R"), std::string::npos) << out;
     EXPECT_NE(out.find(expectedTruncated + " S"), std::string::npos) << out;
-    EXPECT_NE(out.find(expectedWide + "~ T"), std::string::npos) << out;
+    EXPECT_NE(out.find(expectedWide + "~  T"), std::string::npos) << out;
+    EXPECT_TRUE(out.contains(p4.name + std::string(nameColWidth - accented, ' ') + " S")) << out;
 }
 
 TEST(OutputTest, ForestPreservesInputOrderForRootsAndSiblings) {
@@ -1206,14 +1222,19 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
               "=== C === (+1 line)\n");
     EXPECT_EQ(fitReport(fiveParts, 0, 40), "");
 
-    // UTF-8 lines are cut at code point boundaries and end in '~'.
+    // The rocket needs two columns, even if only one is left before the cut.
     const std::string utf8Report =
         "=== UTF-8 ===\n"
         "Name:               \xC3\xA9\xC3\xA9\xF0\x9F\x9A\x80\xC3\xA9\xC3\xA9\n";
-    // "Name: éé🚀éé" has 11 code points; cutting to 9 keeps "Name: éé" + '~' (9 code points).
     EXPECT_EQ(fitReport(utf8Report, 10, 9),
               "=== UTF-~\n"
               "Name: \xC3\xA9\xC3\xA9~\n");
+    EXPECT_EQ(fitReport(utf8Report, 10, 10), "=== UTF-8~\nName: éé~\n");
+    EXPECT_EQ(fitReport(utf8Report, 10, 11), "=== UTF-8 ~\nName: éé🚀~\n");
+
+    const std::string system = "System\nHostname: dbsrv01\nOS: 银河麒麟高级服务器操作系统\n";
+    EXPECT_EQ(fitReport(system, 3, 40), system);
+    EXPECT_EQ(fitReport(system, 3, 49), "System\nHostname: dbsrv01  OS: 银河麒麟高级服务器操作系统\n");
 
     // Leading empty line (when the first system section was unreadable) is ignored.
     EXPECT_EQ(fitReport("\n=== Memory (MiB) ===\nTotal:              5\n", 10, 40),

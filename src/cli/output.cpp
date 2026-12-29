@@ -195,31 +195,41 @@ namespace {
         return displayValue(columnSpec(column), info).value_or("N/A");
     }
 
-    struct TextFit {
-        std::size_t codePoints = 0;
-        std::size_t cutAt = 0; // byte offset of the last code point that fits before '~'
-    };
-
-    TextFit measureText(std::string_view text, std::size_t width) {
-        TextFit fit;
-        for (std::size_t i = 0; i < text.size(); ++fit.codePoints) {
-            if (fit.codePoints + 1 == width) fit.cutAt = i;
-            i += std::max(validUtf8SequenceLength(text.substr(i)), std::size_t{1});
-        }
-        return fit;
+    bool isAscii(std::string_view text) {
+        return std::ranges::all_of(text, [](unsigned char ch) { return ch < firstNonAsciiByte; });
     }
 
-    // Appends one cell and the space before it. Widths count code points. A text
-    // that is cut ends in '~', any other long value moves the rest of its row.
+    std::string_view fittingPrefix(std::string_view text, std::size_t width) {
+        if (text.size() <= width) return text;
+        if (isAscii(text.substr(0, width + 1))) return text.substr(0, width);
+        return text.substr(0, std::formatted_size("{:.{}}", text, width));
+    }
+
+    std::size_t appendText(std::string& out, std::string_view text, std::size_t width, bool cut) {
+        const auto used = displayWidth(text);
+        if (!cut || used <= width) {
+            out += text;
+            return used;
+        }
+        if (width == 0) return 0;
+        const auto prefix = fittingPrefix(text, width - 1);
+        out.append(prefix) += '~';
+        // A wide character may have left one column free.
+        return displayWidth(prefix) + 1;
+    }
+
     void appendCell(std::string& row, std::string_view text, std::size_t width, bool cut) {
-        const auto [codePoints, cutAt] = measureText(text, width);
         if (!row.empty()) row += ' ';
-        if (cut && codePoints > width) {
-            row.append(text.substr(0, cutAt)) += '~';
-        } else {
-            row.append(text).append(codePoints < width ? width - codePoints : 0, ' ');
-        }
+        const auto used = appendText(row, text, width, cut);
+        if (used < width) row.append(width - used, ' ');
     }
+}
+
+std::size_t displayWidth(std::string_view text) {
+    if (isAscii(text)) return text.size();
+    // Pad to the byte count. Each extra space is one byte beyond the display width.
+    const auto padding = std::formatted_size("{:<{}}", text, text.size()) - text.size();
+    return text.size() - padding;
 }
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7):
@@ -374,11 +384,10 @@ namespace {
 
     void appendValue(std::string& row, const ProcessInfo& info, const ColumnSpec& col, bool noTruncateCmdline) {
         const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
-        std::string value = displayValue(col, info).value_or("N/A");
-        // A character has at most 4 bytes, so the rest of a long text cannot show.
-        constexpr std::size_t maxUtf8Bytes = 4;
-        if (cut) value.resize(std::min(value.size(), maxUtf8Bytes * (col.width + 1)));
-        appendCell(row, escapeForTerminal(value), col.width, cut);
+        const auto value = displayValue(col, info).value_or("N/A");
+        // Before escaping a long argument, keep one extra character (up to two columns) to detect a cut.
+        const auto text = cut ? fittingPrefix(value, col.width + 2) : std::string_view(value);
+        appendCell(row, escapeForTerminal(text), col.width, cut);
     }
 
     std::string tableRow(const ProcessInfo& info, const std::vector<const ColumnSpec*>& columns, bool noTruncateCmdline) {
@@ -579,8 +588,8 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
     std::size_t mountWidth = minMountWidth;
     std::size_t deviceWidth = minDeviceWidth;
     for (const auto& mount : mounts) {
-        mountWidth = std::max(mountWidth, escapeForTerminal(mount.mountPoint).size());
-        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.mountSource).size());
+        mountWidth = std::max(mountWidth, displayWidth(escapeForTerminal(mount.mountPoint)));
+        deviceWidth = std::max(deviceWidth, displayWidth(escapeForTerminal(mount.mountSource)));
     }
     const auto header = std::format("{:>10} {:>10} {:>10} {:<{}} ", "Total", "Free", "Avail", "Mount Point", mountWidth);
     out << header << "Device\n" << std::string(header.size() + deviceWidth, '-') << '\n';
@@ -630,7 +639,7 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
             const auto value = std::min(line.find_first_not_of(' ', colon + 1), line.size());
             auto pair = std::format("{} {}", line.substr(0, colon + 1), line.substr(value));
             auto joined = part.lines.back() + "  " + pair;
-            if (part.lines.size() > 1 && measureText(joined, columns).codePoints <= columns) {
+            if (part.lines.size() > 1 && displayWidth(joined) <= columns) {
                 part.lines.back() = std::move(joined);
             } else {
                 part.lines.push_back(std::move(pair));
@@ -658,8 +667,8 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
         const std::size_t hidden = part.lines.size() - part.shown - (part.isTable && part.shown == 1 ? 1 : 0);
         if (hidden > 0) part.lines.front() += std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");
         for (const auto& line : part.lines | std::views::take(part.shown)) {
-            const auto [codePoints, cutAt] = measureText(line, columns);
-            out.append(line, 0, codePoints > columns ? cutAt : line.size()).append(codePoints > columns ? "~\n" : "\n");
+            appendText(out, line, columns, true);
+            out += '\n';
         }
     }
     return out;

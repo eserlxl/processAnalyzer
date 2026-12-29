@@ -862,26 +862,26 @@ TEST_F(WatchFrameTest, SystemReservesRowsForTerminalStderrErrors) {
     };
 
     const std::string clear = "\033[2J\033[H";
-    {
-        const ScopedStderrFd stderrOnTty(terminalFd());
+    const auto checkRows = [&](int errorFd, int expected) {
+        const ScopedStderrFd stderrFd(errorFd);
         StopOnSecondMarkerBuf screen(clear);
         const ScopedCoutBuf redirect(&screen);
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
         const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
-        EXPECT_EQ(std::ranges::count(frame, '\n'), 22) << frame;
-    }
+        EXPECT_EQ(std::ranges::count(frame, '\n'), expected) << frame;
+    };
+    checkRows(terminalFd(), 22);
     EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+
+    // Each disk error wraps onto a second row.
+    mockProc.createMeminfo({.memTotalKb = 1048576});
+    fs::remove(analyzer.getProcPath() / "diskstats");
+    setWindow(smallRows, 40);
+    checkRows(terminalFd(), 19);
 
     const utils::ScopedFd devNull(::open("/dev/null", O_WRONLY));
     ASSERT_GE(devNull.get(), 0);
-    {
-        const ScopedStderrFd stderrOnFile(devNull.get());
-        StopOnSecondMarkerBuf screen(clear);
-        const ScopedCoutBuf redirect(&screen);
-        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
-        const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
-        EXPECT_EQ(std::ranges::count(frame, '\n'), 23) << frame;
-    }
+    checkRows(devNull.get(), 23);
 }
 
 TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {

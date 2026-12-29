@@ -177,9 +177,9 @@ To follow one process, run `top --pid <PID> --watch 1` (`show` has no `--watch`)
 
 Select `cmdline` only when it is safe to display arguments. They can include
 passwords. An empty or unreadable command line gives an empty field. The table
-cuts the command line to at most 40 characters, less when space is tight on an
-80-column screen, unless you add `--no-truncate-cmdline`. A trailing `~` marks a
-cut. Many columns or untruncated command lines can still wrap.
+cuts the command line to at most 40 terminal columns, less when space is tight
+on an 80-column screen, unless you add `--no-truncate-cmdline`. A trailing `~`
+marks a cut. Many columns or untruncated command lines can still wrap.
 
 ### `summary` Command
 
@@ -431,6 +431,10 @@ the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
 seconds for `elapsed-time`, seconds with two decimals for CPU times, and `N/A`
 when unknown).
 
+Tables and `system --watch` estimate how many terminal columns a character takes:
+one for `é`, two for `网`. Your terminal may show some characters, especially
+emoji, with a different width.
+
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
 arguments, and paths as `\n`, `\t`, `\r`, or `\xNN`, so a process cannot send
@@ -459,7 +463,7 @@ header use the machine key.
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
 | `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
 | `threads` | `threads` | integer | Thread count. |
-| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Holds at most the first 128 KiB, like `ps`. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
+| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Holds at most the first 128 KiB, like `ps`. Empty string when absent or unreadable; never `null`. Tables cut it to 40 terminal columns (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
 | `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
 | `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the start time is unknown. |
 | `exec-path` | `exec_path` | string or `null` | Path to the executable. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |

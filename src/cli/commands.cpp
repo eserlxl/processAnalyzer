@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <iostream>
 #include <pwd.h>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -587,7 +588,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& iface : *report.network) {
-            out << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+            out << std::format("{:<{}}", escapeForTerminal(iface.interfaceName), ifNameWidth)
                 << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
                 << ' ' << std::setw(numWidth) << iface.txBytes
                 << ' ' << std::setw(numWidth) << iface.rxPackets
@@ -606,7 +607,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& iface : *report.networkRates) {
-            out << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+            out << std::format("{:<{}}", escapeForTerminal(iface.interfaceName), ifNameWidth)
                 << ' ' << std::right << std::fixed << std::setprecision(0)
                 << std::setw(numWidth) << iface.rxBytesPerSec
                 << ' ' << std::setw(numWidth) << iface.txBytesPerSec
@@ -626,7 +627,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& dev : *report.diskIo) {
-            out << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+            out << std::format("{:<{}}", escapeForTerminal(dev.deviceName), devWidth)
                 << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
                 << ' ' << std::setw(numWidth) << dev.writesCompleted
                 << ' ' << std::setw(numWidth) << dev.sectorsRead
@@ -645,7 +646,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& dev : *report.diskIoRates) {
-            out << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+            out << std::format("{:<{}}", escapeForTerminal(dev.deviceName), devWidth)
                 << ' ' << std::right << std::fixed << std::setprecision(1)
                 << std::setw(numWidth) << dev.readsPerSec
                 << ' ' << std::setw(numWidth) << dev.writesPerSec
@@ -689,10 +690,14 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 std::ostringstream errors;
                 const int status = printSystemText(report, text, errors);
                 std::cerr << errors.view();
-                // Errors on the terminal need rows as well, and the last newline moves the cursor down one more.
-                const auto used = 1 + (::isatty(STDERR_FILENO) != 0 ? std::ranges::count(errors.view(), '\n') : 0);
-                const auto rows = std::max<std::ptrdiff_t>(size.ws_row - used, 0);
-                std::cout << fitReport(text.view(), static_cast<std::size_t>(rows), size.ws_col);
+                std::size_t used = 1; // The last newline moves the cursor down one more row.
+                if (::isatty(STDERR_FILENO) != 0) {
+                    for (const auto line : errors.view() | std::views::split('\n')) {
+                        used += (displayWidth(std::string_view(line)) + size.ws_col - 1) / size.ws_col;
+                    }
+                }
+                const auto rows = size.ws_row > used ? size.ws_row - used : 0;
+                std::cout << fitReport(text.view(), rows, size.ws_col);
                 return status;
             }
         }
