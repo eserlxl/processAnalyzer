@@ -12,7 +12,7 @@ If reading a process fails with `std::errc::too_many_files_open`, `std::errc::to
 -   [`include/analyzer/network_model.h`](../include/analyzer/network_model.h): Defines data structures for network information (`NetworkConnection`, etc.).
 -   [`include/utils/`](../include/utils/) defines `Result` and the error codes in `utils/types.h`. Its other helpers exist for the program itself and can change in any version.
 
-The headers in [`include/cli/`](../include/cli/) belong to the command-line program and can change without notice.
+The headers in [`include/cli/`](../include/cli/) belong to the command-line program and can change without notice. See [Compatibility](compatibility.md) for what stays stable in 1.x.
 
 ---
 
@@ -36,8 +36,8 @@ Process and thread numbers are read as whole decimal fields regardless of the gl
 `ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Command line filters use this same text.
 
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
--   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority. A thread ID that differs from the process ID gives `analyzerProcessNotFound`.
--   `utils::Result<std::vector<ProcessInfo>> snapshot() const` collects the PID list, then reads each process in ascending PID order.
+-   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads the process again on every call. `nice` is its nice value, `priority` is its kernel priority, and `pid` together with `startTimeTicks` identifies a process. A missing process or a thread ID that differs from the process ID gives `analyzerProcessNotFound` (`std::errc::no_such_process`), whereas a query with `pidFilter` succeeds with an empty list.
+-   `utils::Result<std::vector<ProcessInfo>> snapshot() const` collects the PID list, reads each process in ascending PID order, and keeps the records in memory; the library writes no JSON.
 
 ### Process Hierarchy and Relationships
 -   `utils::Result<ProcessInfo> getParentProcess(int pid) const` looks up the parent, including PID `1`. A parent PID of `0` gives `analyzerProcessNotFound`.
@@ -97,8 +97,6 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 
 -   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used. `ioWaitPercentage` and `stealPercentage` hold the shares of these two.
 -   `utils::Result<PerCpuUsage> getPerCpuUsage(std::chrono::milliseconds duration) const` reports one `SingleCpuUsage{cpuId, cpuPercentage}` per logical CPU in `cpuUsages`. Each percentage ranges from 0 to 100.
-
-System CPU percentages stay in 0–100% (whole machine for `getSystemCpuUsage()`, single core for each entry of `getPerCpuUsage()`), whereas `ProcessUsage::cpuPercentage` is the share of one CPU and can exceed 100% for multi-threaded processes.
 -   `utils::Result<std::vector<NetworkInterfaceRates>> getNetworkInterfaceRates(std::chrono::milliseconds duration) const` reports `rxBytesPerSec`, `txBytesPerSec`, `rxPacketsPerSec` and `txPacketsPerSec` for each `interfaceName`.
 -   `utils::Result<std::vector<DiskIoDeviceRates>> getSystemDiskIoRates(std::chrono::milliseconds duration) const` reports `readsPerSec`, `writesPerSec`, `sectorsReadPerSec` and `sectorsWrittenPerSec` for each `deviceName`.
 -   `utils::Result<SystemActivityRates> getSystemActivityRates(std::chrono::milliseconds duration) const` reports `contextSwitchesPerSec`, `interruptsPerSec` and `processForkRate`. The last counts both processes and threads created per second.
