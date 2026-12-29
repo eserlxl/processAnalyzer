@@ -19,6 +19,6 @@ struct Monitor {
 int main() {
     [[maybe_unused]] const OwnType own;
     const process_analyzer::ProcessAnalyzer analyzer("proc");
-    const Monitor monitor{.seconds = 2};
+    const Monitor monitor{.analyzer = {}, .seconds = 2}; // fails to compile if the constructor is explicit
     return analyzer.getProcPath() == "proc" && monitor.analyzer.getProcPath() == "/proc" ? 0 : 1;
 }

@@ -3,8 +3,11 @@
 
 cmake_minimum_required(VERSION 3.21)
 
-# DESTDIR also holds absolute install destinations.
+# DESTDIR also holds absolute install destinations. The others belong under the prefix.
 set(stage "${CMAKE_CURRENT_BINARY_DIR}/install-test")
+set(prefix "/test-prefix")
+cmake_path(ABSOLUTE_PATH bindir BASE_DIRECTORY "${prefix}")
+cmake_path(ABSOLUTE_PATH mandir BASE_DIRECTORY "${prefix}")
 file(REMOVE_RECURSE "${stage}")
 set(ENV{DESTDIR} "${stage}")
 
@@ -22,7 +25,7 @@ if(EXISTS "${manifest}")
 elseif(NOT EXISTS "${backup}")
     unset(backup)
 endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" --install "${build}" --prefix / --config "${config}"
+execute_process(COMMAND "${CMAKE_COMMAND}" --install "${build}" --prefix "${prefix}" --config "${config}"
     RESULT_VARIABLE status)
 if(backup)
     file(RENAME "${backup}" "${manifest}" RESULT restored)
@@ -34,10 +37,10 @@ else()
 endif()
 
 file(GLOB_RECURSE files "${stage}/*")
-find_program(program processAnalyzer PATHS "${stage}/${bindir}" NO_DEFAULT_PATH) # finds only what can be executed
+find_program(program processAnalyzer PATHS "${stage}${bindir}" NO_DEFAULT_PATH) # finds only what can be executed
 file(REMOVE_RECURSE "${stage}")
-set(exe "${stage}/${bindir}/processAnalyzer")
-set(manpage "${stage}/${mandir}/man1/processAnalyzer.1")
+set(exe "${stage}${bindir}/processAnalyzer")
+set(manpage "${stage}${mandir}/man1/processAnalyzer.1")
 cmake_path(NORMAL_PATH exe)
 cmake_path(NORMAL_PATH manpage)
 set(expected "${exe};${manpage}")
