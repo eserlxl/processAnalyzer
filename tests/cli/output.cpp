@@ -10,6 +10,7 @@
 #include "utils/testing_framework.h"
 #include "utils/time.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <format>
@@ -560,7 +561,7 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
     };
 
     testing::internal::CaptureStdout();
-    printDiskTable({root, backup, small});
+    printDiskTable({root, backup, small}, std::cout);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
               "Device                   Mount Point                       Total       Free      Avail\n"
               "--------------------------------------------------------------------------------------\n"
@@ -988,4 +989,218 @@ TEST(OutputTest, ForestPreservesInputOrderForRootsAndSiblings) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_EQ(out, "300 root-first\n100 root-second\n  250 child-first\n  150 child-second\n");
+}
+
+namespace {
+std::size_t countValidUtf8CodePoints(std::string_view text) {
+    constexpr unsigned char firstFourByteLead = 0xF0U;
+    constexpr unsigned char firstThreeByteLead = 0xE0U;
+    constexpr unsigned char firstTwoByteLead = 0xC2U;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < text.size(); ++count) {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        std::size_t len = 1;
+        if (byte >= firstFourByteLead) len = 4;
+        else if (byte >= firstThreeByteLead) len = 3;
+        else if (byte >= firstTwoByteLead) len = 2;
+        else EXPECT_LT(byte, 0x80U) << text;
+        EXPECT_LE(i + len, text.size()) << text;
+        for (std::size_t k = 1; k < len && i + k < text.size(); ++k) {
+            const auto cont = static_cast<unsigned char>(text[i + k]);
+            EXPECT_GE(cont, 0x80U) << text;
+            EXPECT_LE(cont, 0xBFU) << text;
+        }
+        i += len;
+    }
+    return count;
+}
+} // namespace
+
+TEST(OutputTest, FitReportSharesRowsAndJoinsPairsAcrossSizes) {
+    constexpr std::size_t kernelPadLen = 120;
+    constexpr int coreCount = 16;
+    std::ostringstream raw;
+    raw << "=== System Information ===\n"
+        << "Hostname:           caf\xC3\xA9-host\n"
+        << "OS:                 Test Linux\n"
+        << "Kernel:             Linux 6.0 " << std::string(kernelPadLen, 'k') << "\n"
+        << "Uptime:             1d 2h 3m 4s\n"
+        << "\n=== Load Average ===\n"
+        << "1 min:              0.25\n"
+        << "5 min:              1.5\n"
+        << "15 min:             17.75\n"
+        << "\n=== CPU Usage (200 ms sample) ===\n"
+        << "Total:              37.5%\n"
+        << "I/O wait:           12.5%\n"
+        << "Steal:              2.5%\n";
+    for (int core = 0; core < coreCount; ++core) {
+        raw << std::format("Core {:<14} {:.1f}%\n", std::to_string(core) + ":", static_cast<double>(core));
+    }
+    raw << "\n=== Memory (MiB) ===\n"
+        << "Total:              16384\n"
+        << "Free:               2048\n"
+        << "Available:          8192 (usable by new programs)\n"
+        << "Buffers:            512\n"
+        << "Cached:             4096\n"
+        << "\n=== Disk Usage ===\n"
+        << "Device               Mount Point                   Total       Free      Avail\n"
+        << "------------------------------------------------------------------------------\n"
+        << "/dev/sda1            /                         400.0 GiB  300.0 GiB  200.0 GiB\n"
+        << "/dev/sda2            /boot                       7.0 GiB    6.0 GiB    5.0 GiB\n"
+        << "\n=== Network Interfaces ===\n"
+        << "Interface             RX Bytes       TX Bytes     RX Packets     TX Packets\n"
+        << "---------------------------------------------------------------------------\n"
+        << "lo                         101            105            102            106\n"
+        << "eth0                       201            205            202            206\n"
+        << "\n=== Network Interface Rates (200 ms sample) ===\n"
+        << "Interface             RX bytes/s       TX bytes/s\n"
+        << "-------------------------------------------------\n"
+        << "lo                           302              303\n"
+        << "eth0                         401              402\n"
+        << "\n=== Disk I/O Stats ===\n"
+        << "Device                  Reads         Writes     Rd Sectors     Wr Sectors\n"
+        << "--------------------------------------------------------------------------\n"
+        << "sda                       501            505            503            507\n"
+        << "sdb                       601            605            603            607\n"
+        << "sdc                       701            705            703            707\n"
+        << "sdd                       801            805            803            807\n"
+        << "\n=== Disk I/O Rates (200 ms sample) ===\n"
+        << "Device                Reads/s       Writes/s\n"
+        << "--------------------------------------------\n"
+        << "sda                     701.2          702.2\n"
+        << "sdb                     801.0          802.0\n"
+        << "\n=== System Activity ===\n"
+        << "Context Switches:   903\n"
+        << "Interrupts:         901\n"
+        << "Forks:              904\n"
+        << "\n=== System Activity Rates (200 ms sample) ===\n"
+        << "Context Switches/s: 905.2\n"
+        << "Interrupts/s:       906.2\n"
+        << "Forks/s:            907.2\n";
+    const std::string report = raw.str();
+
+    for (const std::size_t rows : {std::size_t{24}, std::size_t{40}, std::size_t{100}}) {
+        for (const std::size_t cols : {std::size_t{40}, std::size_t{80}, std::size_t{200}}) {
+            SCOPED_TRACE(std::format("{}x{}", rows, cols));
+            const std::string fitted = fitReport(report, rows, cols);
+            EXPECT_FALSE(fitted.empty());
+            EXPECT_FALSE(fitted.starts_with('\n'));
+            EXPECT_FALSE(fitted.contains("\n\n"));
+            EXPECT_EQ(fitted.back(), '\n');
+
+            std::vector<std::string> lines;
+            std::istringstream iss(fitted);
+            for (std::string line; std::getline(iss, line);) {
+                EXPECT_LE(countValidUtf8CodePoints(line), cols) << line;
+                EXPECT_FALSE(line.find_first_not_of('-') == std::string::npos) << line;
+                lines.push_back(std::move(line));
+            }
+            EXPECT_LE(lines.size(), rows);
+            // No table header may appear without a data row immediately after it.
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                if (lines[i].starts_with("Device ") || lines[i].starts_with("Interface ")) {
+                    ASSERT_LT(i + 1, lines.size()) << fitted;
+                    EXPECT_FALSE(lines[i + 1].starts_with("=== ")) << fitted;
+                }
+            }
+            for (const auto* heading : {
+                     "=== System Information ===", "=== Load Average ===", "=== CPU Usage",
+                     "=== Memory (MiB) ===", "=== Disk Usage ===", "=== Network Interfaces ===",
+                     "=== Network Interface Rates", "=== Disk I/O Stats ===", "=== Disk I/O Rates",
+                     "=== System Activity ===", "=== System Activity Rates",
+                 }) {
+                EXPECT_TRUE(fitted.contains(heading)) << heading << '\n' << fitted;
+            }
+        }
+    }
+
+    const std::string at24x80 = fitReport(report, 24, 80);
+    EXPECT_EQ(std::ranges::count(at24x80, '\n'), 24);
+    EXPECT_TRUE(at24x80.contains("Hostname: caf\xC3\xA9-host  OS: Test Linux\n")) << at24x80;
+    EXPECT_TRUE(at24x80.contains("1 min: 0.25  5 min: 1.5  15 min: 17.75\n")) << at24x80;
+    EXPECT_TRUE(at24x80.contains("Total: 37.5%  I/O wait: 12.5%  Steal: 2.5%  Core 0: 0.0%  Core 1: 1.0%\n")) << at24x80;
+    EXPECT_TRUE(at24x80.contains("=== Disk I/O Stats === (+3 lines)\n")) << at24x80;
+
+    const std::string at100x80 = fitReport(report, 100, 80);
+    EXPECT_FALSE(at100x80.contains("(+")) << at100x80;
+    EXPECT_TRUE(at100x80.contains("Core 15: 15.0%")) << at100x80;
+    EXPECT_TRUE(at100x80.contains("~\n")) << at100x80; // 130-char kernel is cut at 80 cols
+    // 16 cores plus 3 summary pairs fit in 4 lines at 80 columns instead of 19.
+    const auto cpuStart = at100x80.find("=== CPU Usage");
+    const auto memStart = at100x80.find("=== Memory");
+    ASSERT_NE(cpuStart, std::string::npos);
+    ASSERT_NE(memStart, std::string::npos);
+    EXPECT_LE(std::ranges::count(at100x80.substr(cpuStart, memStart - cpuStart), '\n'), 5);
+
+    const std::string at100x200 = fitReport(report, 100, 200);
+    EXPECT_FALSE(at100x200.contains("(+")) << at100x200;
+    EXPECT_FALSE(at100x200.contains('~')) << at100x200;
+    EXPECT_TRUE(at100x200.contains(std::string(120, 'k'))) << at100x200;
+    EXPECT_TRUE(at100x200.contains("sdd ")) << at100x200;
+}
+
+TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
+    // A small report that fits completely keeps every part without omissions or cuts.
+    const std::string small =
+        "=== Load Average ===\n"
+        "1 min:              0.25\n"
+        "5 min:              1.5\n"
+        "\n=== Disk I/O Stats ===\n"
+        "Device         Reads\n"
+        "--------------------\n"
+        "sda              501\n";
+    EXPECT_EQ(fitReport(small, 24, 80),
+              "=== Load Average ===\n"
+              "1 min: 0.25  5 min: 1.5\n"
+              "=== Disk I/O Stats ===\n"
+              "Device         Reads\n"
+              "sda              501\n");
+
+    // Table header counts only together with its first row.
+    const std::string paired =
+        "=== System Information ===\n"
+        "Hostname:           alpha\n"
+        "Kernel:             " + std::string(30, 'x') + "\n"
+        "\n=== Disk I/O Stats ===\n"
+        "Device   Reads\n"
+        "--------------\n"
+        "sda          1\n"
+        "sdb          2\n";
+    EXPECT_EQ(fitReport(paired, 3, 40),
+              "=== System Information === (+1 line)\n"
+              "Hostname: alpha\n"
+              "=== Disk I/O Stats === (+2 lines)\n");
+    EXPECT_EQ(fitReport(paired, 4, 40),
+              "=== System Information ===\n"
+              "Hostname: alpha\n"
+              "Kernel: " + std::string(30, 'x') + "\n"
+              "=== Disk I/O Stats === (+2 lines)\n");
+    EXPECT_EQ(fitReport(paired, 5, 40),
+              "=== System Information === (+1 line)\n"
+              "Hostname: alpha\n"
+              "=== Disk I/O Stats === (+1 line)\n"
+              "Device   Reads\n"
+              "sda          1\n");
+
+    // Fewer rows than parts shows only the first headings.
+    const std::string fiveParts =
+        "=== A ===\nK:  1\n\n=== B ===\nK:  2\n\n=== C ===\nK:  3\n\n=== D ===\nK:  4\n\n=== E ===\nK:  5\n";
+    EXPECT_EQ(fitReport(fiveParts, 3, 40),
+              "=== A === (+1 line)\n"
+              "=== B === (+1 line)\n"
+              "=== C === (+1 line)\n");
+    EXPECT_EQ(fitReport(fiveParts, 0, 40), "");
+
+    // UTF-8 lines are cut at code point boundaries and end in '~'.
+    const std::string utf8Report =
+        "=== UTF-8 ===\n"
+        "Name:               \xC3\xA9\xC3\xA9\xF0\x9F\x9A\x80\xC3\xA9\xC3\xA9\n";
+    // "Name: éé🚀éé" has 11 code points; cutting to 9 keeps "Name: éé" + '~' (9 code points).
+    EXPECT_EQ(fitReport(utf8Report, 10, 9),
+              "=== UTF-~\n"
+              "Name: \xC3\xA9\xC3\xA9~\n");
+
+    // Leading empty line (when the first system section was unreadable) is ignored.
+    EXPECT_EQ(fitReport("\n=== Memory (MiB) ===\nTotal:              5\n", 10, 40),
+              "=== Memory (MiB) ===\nTotal: 5\n");
 }

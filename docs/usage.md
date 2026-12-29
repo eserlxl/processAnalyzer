@@ -120,13 +120,16 @@ JSON gives memory in KB, filesystem space in bytes, and rates that can have a
 fraction. See [`system` JSON](#system-json) for every key.
 
 For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#top-command). Without it, `--output json` gives one snapshot as JSON.
+
 ```bash
 ./processAnalyzer system --watch 1
 ```
 
-The report has about 60 lines on a small machine, and more with every CPU, disk
-and network interface. On a smaller terminal, its first sections scroll out of
-view. `watch ./processAnalyzer system` shows its beginning instead.
+On a terminal, each frame is shortened to the size of the window, so that every
+section keeps its heading and a share of the rows. `(+3 lines)` behind a heading
+says how many lines of its section are missing, and a `~` at the end of a line
+that it was cut. For the complete report, run `system` without `--watch`, or send
+the output of `system --watch` to a file or a pipe.
 
 ---
 

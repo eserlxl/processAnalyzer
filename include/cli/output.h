@@ -5,6 +5,7 @@
 #define CLI_OUTPUT_H
 
 #include <cstddef>
+#include <iosfwd>
 #include <optional>
 #include <span>
 #include <vector>
@@ -51,7 +52,9 @@ void printVerticalProcessDetails(const ProcessInfo& info);
 // As a table, it indents only the names, after the PID, user, state and RSS.
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline, bool asTable = false);
 // The disk table of `system`. As in df, available is what ordinary users can still write.
-void printDiskTable(const std::vector<MountPointInfo>& mounts);
+void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out);
+// Shortens a text of parts with a heading each, like that of `system`, to the size of a window.
+std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns);
 
 } // namespace process_analyzer
 

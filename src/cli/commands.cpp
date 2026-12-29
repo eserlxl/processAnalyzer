@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/ioctl.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -274,13 +275,17 @@ private:
     std::streamsize savedWidth;
 };
 
-void beginWatchFrame(bool firstFrame) {
+// Returns true when stdout is a terminal.
+bool beginWatchFrame(bool firstFrame) {
     if (::isatty(STDOUT_FILENO) != 0) {
         // Clear the screen and go home now, before a message on stderr can appear.
         std::cout << "\033[2J\033[H" << std::flush;
-    } else if (!firstFrame) {
+        return true;
+    }
+    if (!firstFrame) {
         std::cout << "\n";
     }
+    return false;
 }
 
 // Prints one frame, or with an interval (--watch) one after the other until one fails or the output closes.
@@ -297,15 +302,16 @@ int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
 
 // Names every section that cannot be read and remembers whether any worked and whether any failed.
 struct SectionCheck {
-    std::optional<int> pid;
+    std::optional<int> pid = std::nullopt;
+    std::ostream& errors = std::cerr;
     bool anySucceeded = false;
     bool anyFailed = false;
 
     bool operator()(const auto& result, std::string_view section) {
         if (!result) {
-            std::cerr << "Error reading " << section;
-            if (pid) std::cerr << " of process " << *pid;
-            std::cerr << ": " << errorMessage(result.error()) << "\n";
+            errors << "Error reading " << section;
+            if (pid) errors << " of process " << *pid;
+            errors << ": " << errorMessage(result.error()) << "\n";
             anyFailed = true;
             return false;
         }
@@ -498,33 +504,33 @@ int printSystemJson(const SystemReport& report) {
     return ExitStatus::ok;
 }
 
-int printSystemText(const SystemReport& report) {
-    const StreamFormatGuard formatGuard(std::cout);
-    SectionCheck check;
+int printSystemText(const SystemReport& report, std::ostream& out, std::ostream& errors) {
+    const StreamFormatGuard formatGuard(out);
+    SectionCheck check{.errors = errors};
     // System info
     if (check(report.info, "system information")) {
         const auto& info = *report.info;
-        std::cout << "=== System Information ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Hostname:" << escapeForTerminal(info.hostname) << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "OS:" << escapeForTerminal(info.osName) << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Kernel:" << escapeForTerminal(info.kernelVersion) << "\n";
+        out << "=== System Information ===\n";
+        out << std::left << std::setw(labelWidth) << "Hostname:" << escapeForTerminal(info.hostname) << "\n";
+        out << std::left << std::setw(labelWidth) << "OS:" << escapeForTerminal(info.osName) << "\n";
+        out << std::left << std::setw(labelWidth) << "Kernel:" << escapeForTerminal(info.kernelVersion) << "\n";
         long long uptimeSecs = std::chrono::duration_cast<std::chrono::seconds>(info.uptime).count();
         std::string uptimeStr = utils::formatElapsedTime(uptimeSecs).value_or("N/A");
-        std::cout << std::left << std::setw(labelWidth) << "Uptime:" << uptimeStr << "\n";
+        out << std::left << std::setw(labelWidth) << "Uptime:" << uptimeStr << "\n";
     }
     // Load average
     if (check(report.loadAverage, "load average")) {
         const auto& avg = *report.loadAverage;
-        std::cout << "\n=== Load Average ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "1 min:" << avg.oneMin << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "5 min:" << avg.fiveMin << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "15 min:" << avg.fifteenMin << "\n";
+        out << "\n=== Load Average ===\n";
+        out << std::left << std::setw(labelWidth) << "1 min:" << avg.oneMin << "\n";
+        out << std::left << std::setw(labelWidth) << "5 min:" << avg.fiveMin << "\n";
+        out << std::left << std::setw(labelWidth) << "15 min:" << avg.fifteenMin << "\n";
     }
     // CPU usage
     const bool hasCpuUsage = check(report.cpuUsage, "CPU usage");
     const bool hasPerCpu = check(report.perCpuUsage, "per-CPU usage");
     if (hasCpuUsage || (hasPerCpu && !report.perCpuUsage->cpuUsages.empty())) {
-        std::cout << "\n=== CPU Usage (" << kCpuSampleMs << " ms sample) ===\n";
+        out << "\n=== CPU Usage (" << kCpuSampleMs << " ms sample) ===\n";
         if (hasCpuUsage) {
             const auto& usage = *report.cpuUsage;
             for (const auto& [label, percentage] : {
@@ -532,16 +538,16 @@ int printSystemText(const SystemReport& report) {
                      {"I/O wait:", usage.ioWaitPercentage},
                      {"Steal:", usage.stealPercentage},
                  }) {
-                std::cout << std::left << std::setw(labelWidth) << label
-                          << std::fixed << std::setprecision(1) << percentage << "%\n";
+                out << std::left << std::setw(labelWidth) << label
+                    << std::fixed << std::setprecision(1) << percentage << "%\n";
             }
         }
         if (hasPerCpu) {
             for (const auto& core : report.perCpuUsage->cpuUsages) {
                 std::string label = "Core " + std::to_string(core.cpuId) + ":";
-                std::cout << std::left << std::setw(labelWidth) << label
-                          << std::fixed << std::setprecision(1)
-                          << core.cpuPercentage << "%\n";
+                out << std::left << std::setw(labelWidth) << label
+                    << std::fixed << std::setprecision(1)
+                    << core.cpuPercentage << "%\n";
             }
         }
     }
@@ -549,119 +555,119 @@ int printSystemText(const SystemReport& report) {
     if (check(report.memory, "memory")) {
         const auto& mem = *report.memory;
         constexpr unsigned long kbPerMib = 1024;
-        std::cout << "\n=== Memory (MiB) ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Total:" << mem.totalKB / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Free:" << mem.freeKB / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Available:" << mem.availableKB / kbPerMib
-                  << " (usable by new programs)\n";
-        std::cout << std::left << std::setw(labelWidth) << "Buffers:" << mem.buffersKB / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Cached:" << mem.cachedKB / kbPerMib << "\n";
+        out << "\n=== Memory (MiB) ===\n";
+        out << std::left << std::setw(labelWidth) << "Total:" << mem.totalKB / kbPerMib << "\n";
+        out << std::left << std::setw(labelWidth) << "Free:" << mem.freeKB / kbPerMib << "\n";
+        out << std::left << std::setw(labelWidth) << "Available:" << mem.availableKB / kbPerMib
+            << " (usable by new programs)\n";
+        out << std::left << std::setw(labelWidth) << "Buffers:" << mem.buffersKB / kbPerMib << "\n";
+        out << std::left << std::setw(labelWidth) << "Cached:" << mem.cachedKB / kbPerMib << "\n";
         if (mem.swapTotalKB > 0) {
-            std::cout << std::left << std::setw(labelWidth) << "Swap Total:" << mem.swapTotalKB / kbPerMib << "\n";
-            std::cout << std::left << std::setw(labelWidth) << "Swap Free:" << mem.swapFreeKB / kbPerMib << "\n";
+            out << std::left << std::setw(labelWidth) << "Swap Total:" << mem.swapTotalKB / kbPerMib << "\n";
+            out << std::left << std::setw(labelWidth) << "Swap Free:" << mem.swapFreeKB / kbPerMib << "\n";
         }
     }
     // Disk usage
     if (check(report.disks, "disk usage") && !report.disks->empty()) {
-        std::cout << "\n=== Disk Usage ===\n";
-        printDiskTable(*report.disks);
+        out << "\n=== Disk Usage ===\n";
+        printDiskTable(*report.disks, out);
     }
     // Network interface stats
     if (check(report.network, "network interfaces") && !report.network->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int numWidth = 14;
-        std::cout << "\n=== Network Interfaces ===\n";
-        std::cout << std::left << std::setw(ifNameWidth) << "Interface"
-                  << ' ' << std::right << std::setw(numWidth) << "RX Bytes"
-                  << ' ' << std::setw(numWidth) << "TX Bytes"
-                  << ' ' << std::setw(numWidth) << "RX Packets"
-                  << ' ' << std::setw(numWidth) << "TX Packets"
-                  << "\n";
-        std::cout << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
+        out << "\n=== Network Interfaces ===\n";
+        out << std::left << std::setw(ifNameWidth) << "Interface"
+            << ' ' << std::right << std::setw(numWidth) << "RX Bytes"
+            << ' ' << std::setw(numWidth) << "TX Bytes"
+            << ' ' << std::setw(numWidth) << "RX Packets"
+            << ' ' << std::setw(numWidth) << "TX Packets"
+            << "\n";
+        out << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& iface : *report.network) {
-            std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
-                      << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
-                      << ' ' << std::setw(numWidth) << iface.txBytes
-                      << ' ' << std::setw(numWidth) << iface.rxPackets
-                      << ' ' << std::setw(numWidth) << iface.txPackets
-                      << "\n";
+            out << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+                << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
+                << ' ' << std::setw(numWidth) << iface.txBytes
+                << ' ' << std::setw(numWidth) << iface.rxPackets
+                << ' ' << std::setw(numWidth) << iface.txPackets
+                << "\n";
         }
     }
     // Network interface rates
     if (check(report.networkRates, "network interface rates") && !report.networkRates->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int numWidth = 16;
-        std::cout << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
-        std::cout << std::left << std::setw(ifNameWidth) << "Interface"
-                  << ' ' << std::right << std::setw(numWidth) << "RX bytes/s"
-                  << ' ' << std::setw(numWidth) << "TX bytes/s"
-                  << "\n";
-        std::cout << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
+        out << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << std::left << std::setw(ifNameWidth) << "Interface"
+            << ' ' << std::right << std::setw(numWidth) << "RX bytes/s"
+            << ' ' << std::setw(numWidth) << "TX bytes/s"
+            << "\n";
+        out << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& iface : *report.networkRates) {
-            std::cout << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
-                      << ' ' << std::right << std::fixed << std::setprecision(0)
-                      << std::setw(numWidth) << iface.rxBytesPerSec
-                      << ' ' << std::setw(numWidth) << iface.txBytesPerSec
-                      << "\n";
+            out << std::left << std::setw(ifNameWidth) << escapeForTerminal(iface.interfaceName)
+                << ' ' << std::right << std::fixed << std::setprecision(0)
+                << std::setw(numWidth) << iface.rxBytesPerSec
+                << ' ' << std::setw(numWidth) << iface.txBytesPerSec
+                << "\n";
         }
     }
     // Disk I/O stats
     if (check(report.diskIo, "disk I/O stats") && !report.diskIo->empty()) {
         constexpr int devWidth = 14;
         constexpr int numWidth = 14;
-        std::cout << "\n=== Disk I/O Stats ===\n";
-        std::cout << std::left << std::setw(devWidth) << "Device"
-                  << ' ' << std::right << std::setw(numWidth) << "Reads"
-                  << ' ' << std::setw(numWidth) << "Writes"
-                  << ' ' << std::setw(numWidth) << "Rd Sectors"
-                  << ' ' << std::setw(numWidth) << "Wr Sectors"
-                  << "\n";
-        std::cout << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
+        out << "\n=== Disk I/O Stats ===\n";
+        out << std::left << std::setw(devWidth) << "Device"
+            << ' ' << std::right << std::setw(numWidth) << "Reads"
+            << ' ' << std::setw(numWidth) << "Writes"
+            << ' ' << std::setw(numWidth) << "Rd Sectors"
+            << ' ' << std::setw(numWidth) << "Wr Sectors"
+            << "\n";
+        out << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& dev : *report.diskIo) {
-            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
-                      << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
-                      << ' ' << std::setw(numWidth) << dev.writesCompleted
-                      << ' ' << std::setw(numWidth) << dev.sectorsRead
-                      << ' ' << std::setw(numWidth) << dev.sectorsWritten
-                      << "\n";
+            out << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+                << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
+                << ' ' << std::setw(numWidth) << dev.writesCompleted
+                << ' ' << std::setw(numWidth) << dev.sectorsRead
+                << ' ' << std::setw(numWidth) << dev.sectorsWritten
+                << "\n";
         }
     }
     // Disk I/O rates
     if (check(report.diskIoRates, "disk I/O rates") && !report.diskIoRates->empty()) {
         constexpr int devWidth = 14;
         constexpr int numWidth = 14;
-        std::cout << "\n=== Disk I/O Rates (" << kCpuSampleMs << " ms sample) ===\n";
-        std::cout << std::left << std::setw(devWidth) << "Device"
-                  << ' ' << std::right << std::setw(numWidth) << "Reads/s"
-                  << ' ' << std::setw(numWidth) << "Writes/s"
-                  << "\n";
-        std::cout << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
+        out << "\n=== Disk I/O Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << std::left << std::setw(devWidth) << "Device"
+            << ' ' << std::right << std::setw(numWidth) << "Reads/s"
+            << ' ' << std::setw(numWidth) << "Writes/s"
+            << "\n";
+        out << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& dev : *report.diskIoRates) {
-            std::cout << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
-                      << ' ' << std::right << std::fixed << std::setprecision(1)
-                      << std::setw(numWidth) << dev.readsPerSec
-                      << ' ' << std::setw(numWidth) << dev.writesPerSec
-                      << "\n";
+            out << std::left << std::setw(devWidth) << escapeForTerminal(dev.deviceName)
+                << ' ' << std::right << std::fixed << std::setprecision(1)
+                << std::setw(numWidth) << dev.readsPerSec
+                << ' ' << std::setw(numWidth) << dev.writesPerSec
+                << "\n";
         }
     }
     // System activity stats
     if (check(report.activity, "system activity")) {
         const auto& act = *report.activity;
-        std::cout << "\n=== System Activity ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Context Switches:" << act.contextSwitches << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Interrupts:" << act.interruptsTotal << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Forks:" << act.processesForked << "\n";
+        out << "\n=== System Activity ===\n";
+        out << std::left << std::setw(labelWidth) << "Context Switches:" << act.contextSwitches << "\n";
+        out << std::left << std::setw(labelWidth) << "Interrupts:" << act.interruptsTotal << "\n";
+        out << std::left << std::setw(labelWidth) << "Forks:" << act.processesForked << "\n";
     }
     // System activity rates (live, sampled over kCpuSampleMs)
     if (check(report.activityRates, "system activity rates")) {
         const auto& rates = *report.activityRates;
-        std::cout << "\n=== System Activity Rates (" << kCpuSampleMs << " ms sample) ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Context Switches/s:"
-                  << std::fixed << std::setprecision(1) << rates.contextSwitchesPerSec << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Interrupts/s:"
-                  << std::fixed << std::setprecision(1) << rates.interruptsPerSec << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Forks/s:"
-                  << std::fixed << std::setprecision(1) << rates.processForkRate << "\n";
+        out << "\n=== System Activity Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << std::left << std::setw(labelWidth) << "Context Switches/s:"
+            << std::fixed << std::setprecision(1) << rates.contextSwitchesPerSec << "\n";
+        out << std::left << std::setw(labelWidth) << "Interrupts/s:"
+            << std::fixed << std::setprecision(1) << rates.interruptsPerSec << "\n";
+        out << std::left << std::setw(labelWidth) << "Forks/s:"
+            << std::fixed << std::setprecision(1) << rates.processForkRate << "\n";
     }
     return check.anySucceeded ? ExitStatus::ok : ExitStatus::error;
 }
@@ -674,7 +680,20 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
         const auto report = readSystemReport(analyzer);
-        if (args.watchIntervalSeconds) beginWatchFrame(firstFrame);
+        if (args.watchIntervalSeconds && beginWatchFrame(firstFrame)) {
+            winsize size{};
+            if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0 && size.ws_col > 0) {
+                std::ostringstream text;
+                std::ostringstream errors;
+                const int status = printSystemText(report, text, errors);
+                std::cerr << errors.view();
+                // Errors on the terminal need rows as well, and the last newline moves the cursor down one more.
+                const auto used = 1 + (::isatty(STDERR_FILENO) != 0 ? std::ranges::count(errors.view(), '\n') : 0);
+                const auto rows = std::max<std::ptrdiff_t>(size.ws_row - used, 0);
+                std::cout << fitReport(text.view(), static_cast<std::size_t>(rows), size.ws_col);
+                return status;
+            }
+        }
         return printSystemReport(report, /*asJson=*/false);
     });
 }
@@ -719,7 +738,9 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     std::erase(columns, "pid");
     if (args.topByMem) std::erase(columns, "rss");
     const bool needDetails = std::ranges::any_of(columns, [](const auto& column) { return column != "name"; });
-    const int metricWidth = args.topByMem ? ioWidth : args.topByIo ? (2 * ioWidth) + 1 : cpuWidth;
+    int metricWidth = cpuWidth;
+    if (args.topByMem) metricWidth = ioWidth;
+    else if (args.topByIo) metricWidth = (2 * ioWidth) + 1;
     const auto fieldWidth = static_cast<std::size_t>(screenWidth - pidWidth - metricWidth - separatorWidth);
     const auto header = asJson ? std::string{} : topTableFields(columns, fieldWidth);
     const auto fields = [&](const ProcessInfo& info) {
@@ -1232,7 +1253,7 @@ int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer
 } // namespace
 
 int printSystemReport(const SystemReport& report, bool asJson) {
-    return asJson ? printSystemJson(report) : printSystemText(report);
+    return asJson ? printSystemJson(report) : printSystemText(report, std::cout, std::cerr);
 }
 
 int runCommand(const ParsedArguments& args, ProcessAnalyzer& analyzer) {

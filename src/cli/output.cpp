@@ -9,6 +9,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <vector>
 #include <algorithm>
@@ -194,15 +195,24 @@ namespace {
         return displayValue(columnSpec(column), info).value_or("N/A");
     }
 
+    struct TextFit {
+        std::size_t codePoints = 0;
+        std::size_t cutAt = 0; // byte offset of the last code point that fits before '~'
+    };
+
+    TextFit measureText(std::string_view text, std::size_t width) {
+        TextFit fit;
+        for (std::size_t i = 0; i < text.size(); ++fit.codePoints) {
+            if (fit.codePoints + 1 == width) fit.cutAt = i;
+            i += std::max(validUtf8SequenceLength(text.substr(i)), std::size_t{1});
+        }
+        return fit;
+    }
+
     // Appends one cell and the space before it. Widths count code points. A text
     // that is cut ends in '~', any other long value moves the rest of its row.
     void appendCell(std::string& row, std::string_view text, std::size_t width, bool cut) {
-        std::size_t codePoints = 0;
-        std::size_t cutAt = 0;
-        for (std::size_t i = 0; i < text.size(); ++codePoints) {
-            if (codePoints + 1 == width) cutAt = i;
-            i += std::max(validUtf8SequenceLength(text.substr(i)), std::size_t{1});
-        }
+        const auto [codePoints, cutAt] = measureText(text, width);
         if (!row.empty()) row += ' ';
         if (cut && codePoints > width) {
             row.append(text.substr(0, cutAt)) += '~';
@@ -562,7 +572,7 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
     }
 }
 
-void printDiskTable(const std::vector<MountPointInfo>& mounts) {
+void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out) {
     constexpr std::size_t minDeviceWidth = 20;
     constexpr std::size_t minMountWidth = 24;
     std::size_t deviceWidth = minDeviceWidth;
@@ -573,7 +583,7 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts) {
     }
     const auto header = std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}", "Device", deviceWidth, "Mount Point", mountWidth,
                                     "Total", "Free", "Avail");
-    std::cout << header << '\n' << std::string(header.size(), '-') << '\n';
+    out << header << '\n' << std::string(header.size(), '-') << '\n';
     const auto formatSize = [](unsigned long long bytes) {
         constexpr double bytesPerMib = 1024.0 * 1024;
         constexpr double bytesPerGib = bytesPerMib * 1024;
@@ -585,10 +595,74 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts) {
         return std::format("{:.1f} GiB", gib);
     };
     for (const auto& mount : mounts) {
-        std::cout << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.device), deviceWidth,
-                                 escapeForTerminal(mount.mountPoint), mountWidth, formatSize(mount.totalSpaceBytes),
-                                 formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
+        out << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.device), deviceWidth,
+                           escapeForTerminal(mount.mountPoint), mountWidth, formatSize(mount.totalSpaceBytes),
+                           formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
     }
+}
+
+std::string fitReport(std::string_view report, std::size_t rows, std::size_t columns) {
+    struct Part {
+        std::vector<std::string> lines; // the heading first, then the header of a table
+        bool isTable = false;
+        std::size_t shown = 1;
+    };
+    std::vector<Part> parts;
+    bool inPart = false;
+    for (const auto range : report | std::views::split('\n')) {
+        const std::string_view line(range);
+        if (line.empty()) {
+            inPart = false;
+            continue;
+        }
+        if (!inPart) {
+            parts.push_back({.lines = {std::string(line)}});
+            inPart = true;
+            continue;
+        }
+        auto& part = parts.back();
+        const auto colon = line.find(':');
+        if (line.find_first_not_of('-') == std::string_view::npos) {
+            part.isTable = part.lines.size() == 2; // the line between heading and rule is the header
+        } else if (part.isTable || colon == std::string_view::npos) {
+            part.lines.emplace_back(line);
+        } else {
+            const auto value = std::min(line.find_first_not_of(' ', colon + 1), line.size());
+            auto pair = std::format("{} {}", line.substr(0, colon + 1), line.substr(value));
+            auto joined = part.lines.back() + "  " + pair;
+            if (part.lines.size() > 1 && measureText(joined, columns).codePoints <= columns) {
+                part.lines.back() = std::move(joined);
+            } else {
+                part.lines.push_back(std::move(pair));
+            }
+        }
+    }
+
+    // Every part gets its heading, and then one more line in turn as long as there is room.
+    if (parts.size() > rows) parts.resize(rows);
+    std::size_t room = rows - parts.size();
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (auto& part : parts) {
+            // The header of a table says nothing without a row below it.
+            const std::size_t cost = part.isTable && part.shown == 1 ? 2 : 1;
+            if (part.shown + cost > part.lines.size() || cost > room) continue;
+            part.shown += cost;
+            room -= cost;
+            changed = true;
+        }
+    }
+
+    std::string out;
+    for (auto& part : parts) {
+        const std::size_t hidden = part.lines.size() - part.shown - (part.isTable && part.shown == 1 ? 1 : 0);
+        if (hidden > 0) part.lines.front() += std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");
+        for (const auto& line : part.lines | std::views::take(part.shown)) {
+            const auto [codePoints, cutAt] = measureText(line, columns);
+            out.append(line, 0, codePoints > columns ? cutAt : line.size()).append(codePoints > columns ? "~\n" : "\n");
+        }
+    }
+    return out;
 }
 
 } // namespace process_analyzer

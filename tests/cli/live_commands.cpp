@@ -27,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -287,7 +288,8 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
     ASSERT_TRUE(onlyPid);
     EXPECT_EQ(commandOutput(mockRootPath, *onlyPid), "[{\"pid\": 200, \"rss_kb\": 300}]\n");
 
-    mockProc->createSystemStat(MockProc::SystemStatData{.btime = 1700000000});
+    constexpr unsigned long bootTime = 1700000000;
+    mockProc->createSystemStat(MockProc::SystemStatData{.btime = bootTime});
     const auto timed = parseCommand({"processAnalyzer", "top", "--mem", "--columns", "start-time,elapsed-time"});
     ASSERT_TRUE(timed);
     const auto timedTable = commandOutput(mockRootPath, *timed);
@@ -586,6 +588,22 @@ class WatchFrameTest : public CliCommandsTest {
     }
 
 protected:
+    [[nodiscard]] int terminalFd() const { return terminal.get(); }
+
+    void setWindow(unsigned short rows, unsigned short cols) {
+        const winsize size{.ws_row = rows, .ws_col = cols, .ws_xpixel = 0, .ws_ypixel = 0};
+        ASSERT_EQ(::ioctl(terminal.get(), TIOCSWINSZ, &size), 0);
+    }
+
+    static std::vector<MockProc::NetDevStats> makeInterfaces(std::size_t count) {
+        std::vector<MockProc::NetDevStats> interfaces;
+        interfaces.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            interfaces.push_back({.interface = std::format("eth{}", i)});
+        }
+        return interfaces;
+    }
+
     // Gives stdout back before the assertions, so that the terminal does not swallow their messages.
     int runOnTerminal(ProcessAnalyzer& target) {
         const StdoutFdCapture captureFd;
@@ -671,6 +689,166 @@ TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
     EXPECT_EQ(runOnTerminal(), ExitStatus::error);
     EXPECT_TRUE(frames.str().contains("USER") && frames.str().contains("CMDLINE")) << frames.str();
     EXPECT_TRUE(frames.str().contains("python3 worker.py")) << frames.str();
+}
+
+TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
+    constexpr std::size_t longHostnameLen = 100;
+    constexpr std::size_t longKernelLen = 150;
+    constexpr std::size_t cpuStatEntries = 17; // total and 16 cores
+    constexpr std::size_t interfaceCount = 12;
+    constexpr unsigned short smallRows = 24;
+    constexpr unsigned short smallCols = 80;
+    constexpr unsigned short largeRows = 60;
+    constexpr unsigned short largeCols = 200;
+
+    populateSystemTree();
+    mockProc.createFileAt("sys/kernel/hostname", std::string(longHostnameLen, 'h') + "\n");
+    mockProc.createVersion(std::string(longKernelLen, 'x'));
+    mockProc.createSystemStat(std::vector<MockProc::SystemStatData>(cpuStatEntries));
+    mockProc.createFileAt("mounts", "/dev/test / ext4 rw 0 0\n");
+    mockProc.createNetDev(makeInterfaces(interfaceCount));
+    args.command = "system";
+    setWindow(smallRows, smallCols);
+
+    class Frames : public std::stringbuf {
+    public:
+        std::string first;
+        int flushes = 0;
+        int sync() override {
+            if (++flushes > 20) return -1; // more than two frames need
+            if (!view().ends_with('\n')) return 0; // flush after clearing the screen
+            if (!first.empty()) return -1; // stop after the second report
+            first = str();
+            str("");
+            const winsize larger{.ws_row = largeRows, .ws_col = largeCols, .ws_xpixel = 0, .ws_ypixel = 0};
+            return ::ioctl(STDOUT_FILENO, TIOCSWINSZ, &larger);
+        }
+    } frames;
+    const ScopedCoutBuf redirect(&frames);
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    const std::string clear = "\033[2J\033[H";
+    const auto checkFrame = [&](std::string_view frame, int rows, std::size_t cols) {
+        ASSERT_TRUE(frame.starts_with(clear)) << frame;
+        frame.remove_prefix(clear.size());
+        EXPECT_LT(std::ranges::count(frame, '\n'), rows) << frame;
+        EXPECT_FALSE(frame.contains("\n\n")) << frame;
+        std::istringstream lines{std::string(frame)};
+        for (std::string line; std::getline(lines, line);) {
+            EXPECT_LE(line.size(), cols) << line;
+            EXPECT_FALSE(line.find_first_not_of('-') == std::string::npos) << line;
+        }
+        for (const auto* heading : {
+                 "=== System Information ===", "=== Load Average ===", "=== CPU Usage",
+                 "=== Memory (MiB) ===", "=== Disk Usage ===", "=== Network Interfaces ===",
+                 "=== Network Interface Rates", "=== Disk I/O Stats ===", "=== Disk I/O Rates",
+                 "=== System Activity ===", "=== System Activity Rates",
+             }) {
+            EXPECT_TRUE(frame.contains(heading)) << heading << '\n' << frame;
+        }
+    };
+    checkFrame(frames.first, smallRows, smallCols);
+    EXPECT_TRUE(frames.first.contains("(+")) << frames.first;
+    EXPECT_TRUE(frames.first.contains("~\n")) << frames.first;
+
+    checkFrame(frames.view(), largeRows, largeCols);
+    EXPECT_TRUE(frames.view().contains(std::string(longHostnameLen, 'h'))) << frames.view();
+    EXPECT_TRUE(frames.view().contains("Core 15:")) << frames.view();
+    EXPECT_TRUE(frames.view().contains(std::string(longKernelLen, 'x'))) << frames.view();
+    EXPECT_TRUE(frames.view().contains("eth11")) << frames.view();
+    EXPECT_FALSE(frames.view().contains("(+")) << frames.view();
+    EXPECT_FALSE(frames.view().contains('~')) << frames.view();
+}
+
+TEST_F(WatchFrameTest, SystemKeepsFullReportWithoutWatchInFileOrUnknownSize) {
+    constexpr std::size_t interfaceCount = 12;
+    constexpr unsigned short smallRows = 24;
+    constexpr unsigned short smallCols = 80;
+
+    populateSystemTree();
+    mockProc.createNetDev(makeInterfaces(interfaceCount));
+    args.command = "system";
+    const std::string clear = "\033[2J\033[H";
+
+    // Without --watch on a 24x80 terminal: full report, no screen clear.
+    setWindow(smallRows, smallCols);
+    args.watchIntervalSeconds.reset();
+    EXPECT_EQ(runOnTerminal(), ExitStatus::ok);
+    const std::string full = out.str();
+    EXPECT_TRUE(full.contains("eth11")) << full;
+    EXPECT_FALSE(full.contains(clear));
+
+    // With --watch into a file: full report, byte for byte.
+    args.watchIntervalSeconds = 0;
+    StopOnSecondMarkerBuf file("=== System Information ===\n");
+    {
+        const ScopedCoutBuf redirect(&file);
+        EXPECT_EQ(runInFile(), ExitStatus::error);
+    }
+    EXPECT_EQ(file.str(), full + "\n=== System Information ===\n");
+
+    // With --watch on a terminal whose size is 0x0: full report after clear, byte for byte.
+    setWindow(0, 0);
+    StopOnSecondMarkerBuf unknown(clear);
+    {
+        const ScopedCoutBuf redirect(&unknown);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    }
+    EXPECT_EQ(unknown.str(), clear + full + clear);
+}
+
+TEST_F(WatchFrameTest, SystemReservesRowsForTerminalStderrErrors) {
+    constexpr std::size_t cpuStatEntries = 17;
+    constexpr std::size_t interfaceCount = 12;
+    constexpr unsigned short smallRows = 24;
+    constexpr unsigned short smallCols = 80;
+
+    populateSystemTree(/*includeMeminfo=*/false);
+    mockProc.createSystemStat(std::vector<MockProc::SystemStatData>(cpuStatEntries));
+    mockProc.createNetDev(makeInterfaces(interfaceCount));
+    args.command = "system";
+    setWindow(smallRows, smallCols);
+
+    class ScopedStderrFd {
+    public:
+        explicit ScopedStderrFd(int targetFd) : saved(::dup(STDERR_FILENO)) {
+            EXPECT_GE(saved.get(), 0);
+            EXPECT_EQ(::dup2(targetFd, STDERR_FILENO), STDERR_FILENO);
+        }
+        ~ScopedStderrFd() {
+            if (saved.get() >= 0) {
+                EXPECT_EQ(::dup2(saved.get(), STDERR_FILENO), STDERR_FILENO);
+            }
+        }
+        ScopedStderrFd(const ScopedStderrFd&) = delete;
+        ScopedStderrFd& operator=(const ScopedStderrFd&) = delete;
+        ScopedStderrFd(ScopedStderrFd&&) = delete;
+        ScopedStderrFd& operator=(ScopedStderrFd&&) = delete;
+
+    private:
+        utils::ScopedFd saved;
+    };
+
+    const std::string clear = "\033[2J\033[H";
+    {
+        const ScopedStderrFd stderrOnTty(terminalFd());
+        StopOnSecondMarkerBuf screen(clear);
+        const ScopedCoutBuf redirect(&screen);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
+        EXPECT_EQ(std::ranges::count(frame, '\n'), 22) << frame;
+    }
+    EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
+
+    const utils::ScopedFd devNull(::open("/dev/null", O_WRONLY));
+    ASSERT_GE(devNull.get(), 0);
+    {
+        const ScopedStderrFd stderrOnFile(devNull.get());
+        StopOnSecondMarkerBuf screen(clear);
+        const ScopedCoutBuf redirect(&screen);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
+        EXPECT_EQ(std::ranges::count(frame, '\n'), 23) << frame;
+    }
 }
 
 TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
