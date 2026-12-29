@@ -1,0 +1,30 @@
+# Security Policy
+
+## Supported versions
+
+Security fixes go into the newest version only.
+
+## Reporting a vulnerability
+
+Report a security problem privately using "Report a vulnerability" on the [GitHub Security page](https://github.com/eserlxl/processAnalyzer/security) of this repository.
+
+Report bugs and all other problems as a public [GitHub issue](https://github.com/eserlxl/processAnalyzer/issues).
+
+## What to include
+
+- The output of `processAnalyzer --version`.
+- Your Linux distribution and kernel version.
+- The exact command you ran.
+- What happened.
+
+Remove passwords and secrets from command lines and environments before you send a report.
+
+## What counts as a security problem
+
+- Data of another process that makes `processAnalyzer` crash, hang, or control the terminal (for example, a command line or filename whose escape sequences run in the terminal).
+- An action on the wrong process (for example, `signal` sending a signal to a different process after PID reuse instead of stopping).
+- More rights than the caller has (for example, `processAnalyzer` reads or changes something that its user may not).
+
+## What does not count
+
+`processAnalyzer` shows what the kernel lets its user read (for example, command lines or process metadata of other users that `/proc` exposes).

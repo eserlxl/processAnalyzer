@@ -4,7 +4,7 @@ We welcome and appreciate contributions to the `processAnalyzer` project! Whethe
 
 ## How to Contribute
 
-1.  **Report Bugs**: If you find a bug, please open an issue on our GitHub repository. Provide a clear description of the bug, steps to reproduce it, and your environment details (OS, compiler, `processAnalyzer` version).
+1.  **Report Bugs**: If you find a bug, please open an issue on our GitHub repository. Provide a clear description of the bug, steps to reproduce it, and your environment details (OS, compiler, `processAnalyzer` version). Report security problems privately as described in [SECURITY.md](../SECURITY.md).
 2.  **Suggest Features**: Have an idea for a new feature or enhancement? Open an issue to discuss your idea. This allows for feedback and ensures alignment with the project's goals.
 3.  **Improve Documentation**: Spotted a typo, an unclear explanation, or missing information? Documentation improvements are always welcome.
 4.  **Submit Code**:

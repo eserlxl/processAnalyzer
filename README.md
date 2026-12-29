@@ -81,6 +81,7 @@ The [Code Examples](docs/code-examples.md) are complete programs, and the [API R
 - `signal`, `renice`, and `affinity` act on the real process at once and ask no question.
 - Without root, the program cannot read everything about the processes of other users, for example their open files and environment. Use `sudo` when you need these details.
 - Command lines and environment variables can contain passwords. Read an export before you share it.
+- Report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
