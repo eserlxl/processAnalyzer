@@ -49,7 +49,7 @@ enum class ProcessUsageMode : std::uint8_t { cpu, diskIo, cpuAndIo };
 struct ProcessUsage {
     int pid;
     long long startTimeTicks;
-    double cpuPercentage = 0.0;
+    double cpuPercentage = 0.0; // Share of one CPU: four busy threads give 400
     long long readBytesPerSec = 0;
     long long writeBytesPerSec = 0;
     bool ioAvailable = false;
