@@ -57,7 +57,12 @@ Follow these steps to clone the repository and compile the project:
     cmake -S . -B build/make -G "Unix Makefiles" && cmake --build build/make -j 4
     ```
 
-    All these builds use `Release` mode. For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`).
+    `CMAKE_BUILD_TYPE` defaults to `Release` only when `processAnalyzer` is the main project and the generator has a single configuration (such as Ninja or Make). For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`). With a multi-configuration generator, choose the configuration at build time with `cmake --build <folder> --config Release`.
+
+    To build the tests without a network, install GoogleTest 1.14 or newer and pass `-DFETCHCONTENT_FULLY_DISCONNECTED=ON`. Add `-DCMAKE_REQUIRE_FIND_PACKAGE_GTest=ON` to stop at once if a compatible GoogleTest package is missing:
+    ```bash
+    cmake --preset default -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_REQUIRE_FIND_PACKAGE_GTest=ON
+    ```
 
 ## Running Tests
 
@@ -68,6 +73,11 @@ To verify the build, run the unit tests. Tests are built automatically unless `-
     ctest --preset default --output-on-failure
     ```
     For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
+
+    `Program.EmbedsInAnotherProject` builds a second project with four compiler jobs at a time and can be slow on a small machine. A package build can leave it out:
+    ```bash
+    ctest --preset default -E EmbedsInAnotherProject --output-on-failure
+    ```
 
 2.  **Run tests directly**, with GoogleTest flags to select them. For Clang or Make, replace `build/` with `build/clang/` or `build/make/`.
 

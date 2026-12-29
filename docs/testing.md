@@ -25,6 +25,20 @@ These commands use the default build. For Clang or Make, use the [test commands 
     ./build/tests/ProcessAnalyzerTests --gtest_filter="UtilsTest.*"
     ```
 
+## Check an installed program
+
+These shell lines need no test framework:
+
+```sh
+processAnalyzer --version
+processAnalyzer --help
+processAnalyzer list --pid "$$" --output json
+status=0
+processAnalyzer show --pid 2147483647 >/dev/null || status=$?
+test "$status" -eq 1
+processAnalyzer summary --output json
+```
+
 ## Code Coverage
 
 Install `gcovr` and a reader matching your compiler's major version (`gcov` for GCC or `llvm-cov` for Clang). CMake tries versioned names such as `gcov-14` first and warns if no `llvm-cov` matches Clang. If you had to select a compiler for the default build, select it here again.
