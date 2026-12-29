@@ -233,11 +233,11 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         char firstLetter = 0;
         const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
-        // Without CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
+        // Without CAP_DAC_READ_SEARCH or CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
         const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
         if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
             std::cerr << "Note: some processes were skipped. Reading their executable paths and connections "
-                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_OVERRIDE).\n";
+                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_READ_SEARCH).\n";
             return;
         }
     }

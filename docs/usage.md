@@ -330,8 +330,8 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 Filters for executable paths and connections skip processes that may not be
 inspected, which without root are those of all other users and some of your own,
 such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
-them, and for connections also `CAP_DAC_OVERRIDE`, which containers usually
-have, or `CAP_DAC_READ_SEARCH`. Kernel threads have no path, so no path filter
+them, and for connections also `CAP_DAC_READ_SEARCH` or `CAP_DAC_OVERRIDE`.
+Containers usually have the latter. Kernel threads have no path, so no path filter
 matches them. The path of a program file that was replaced or removed ends in
 ` (deleted)`.
 

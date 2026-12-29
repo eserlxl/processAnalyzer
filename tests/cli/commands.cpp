@@ -565,10 +565,10 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         mockProc.createDirectoryAt(folder);
         fs::permissions(analyzer.getProcPath() / folder, fs::perms::none);
     }
-    EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
+    EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
     EXPECT_EQ(std::ranges::count(err.str(), '\n'), 1) << err.str();
     args.executablePathFilter = "/bin/worker";
-    EXPECT_TRUE(note().contains("CAP_DAC_OVERRIDE")) << err.str();
+    EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
     args.executablePathFilter = "/no such program";
     EXPECT_EQ(note(), "");
     args.networkLocalPort.reset();
