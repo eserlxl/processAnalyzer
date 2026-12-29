@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html); see [Compatibility](compatibility.md) for what stays stable in 1.x.
 
+## [Unreleased]
+
+### Changed
+
+- `summary`, `top`, and `system` follow the rule that the last `--output` counts, so `summary -o table -o json` prints JSON. An unknown format is still an error.
+- Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
+- `top` reads the list of processes, the boot time, and each account name once per frame. `top --mem --output json` needs less memory for large results.
+
+### Fixed
+
+- The hint after an unknown option names only options that the command accepts and that can still be added.
+- After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
+- When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
+- `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.
+
 ## [1.0.0] - 2026-12-29
 
 The first stable version. [Compatibility](compatibility.md) says what stays the same in all 1.x versions. Scripts and programs written for an alpha version need the changes in these tables.
@@ -20,7 +35,7 @@ Command line:
 | Exit status 1 for any other failure | 3 |
 | `list --network 8080`, also with `name` and `user` | `list --local-port 8080` |
 | A filter given twice, of which only the last one counted | Give each filter once |
-| A name or user that begins with a dash: `name -x`, `user -x` | `list --name -x`, `list --user -x` |
+| A name or user that begins with a dash: `name -x`, `user -x` | `list --brief --name -x`, `list --brief --user -x` |
 | CPU usage in `top` and `show --perf` as a share of the whole machine, 100 at most | Share of one CPU, as in `ps`: a process with four busy threads shows 400 |
 
 JSON, NDJSON, and CSV (`--columns`, `--field`, and `--sort-by` keep their names):
@@ -42,10 +57,12 @@ C++ library:
 | 1.0.0-alpha.2 | 1.0.0 |
 | --- | --- |
 | `ProcessAnalyzer`, `ProcessInfo`, ... and `utils::Result` | The same names in the namespace `process_analyzer` |
+| `utils::UtilsErrorCategory category` | The constructor is private. Use `const auto& category = process_analyzer::utils::utilsErrorCategory()` |
+| A file in place of a directory gave `fileNotFound` on file reads or system error `ENOTDIR` on directory lookups | Both give `UtilsError::notADirectory`. Compare with `std::errc::not_a_directory` to match the new code and the old `ENOTDIR` |
 | `analyzer.setProcPath(path)` | `process_analyzer::ProcessAnalyzer analyzer(path)` |
 | `setProcessPriority()` | `setProcessNiceValue()` |
-| `getProcessCpuUsage()`, `getAllProcessesCpuUsage()`, `getProcessDiskIoUsage()`, `getAllProcessesDiskIoUsage()` | `getProcessUsage()`, with `getPids()` for all processes. It returns a list of `ProcessUsage` records, without one for a process that has ended |
-| `cpuPercentage` of a process as a share of the whole machine | Share of one CPU: four busy threads give 400. Divide by the number of CPUs for the old value |
+| `getProcessCpuUsage()`, `getAllProcessesCpuUsage()`, `getProcessDiskIoUsage()`, `getAllProcessesDiskIoUsage()` | `getProcessUsage()`, with `getPids()` for all processes. It returns `ProcessUsage` records only for PIDs with readable `stat` records and the same start time in both scans. Zombies can still appear |
+| `cpuPercentage` of a process as a share of the whole machine | Share of one CPU. For the old value use `min(100.0, cpuPercentage / cpuCount)`, where `cpuCount` is the sampled machine's logical CPU count (at least 1) |
 | `residentMemory`, `virtualMemory` | `residentMemoryKB`, `virtualMemoryKB` |
 | `elapsedTime`, a text | `elapsedSeconds`, a number |
 | `MountPointInfo::device` | `mountSource` |
@@ -77,9 +94,9 @@ C++ library:
 - `--watch 2` starts a new frame every two seconds. The time of the sample came on top before.
 - `cmdline` holds at most 128 KiB of a command line, like `ps`. A few processes with very long arguments no longer make a search use much memory.
 - The disk table of `system` begins with the sizes, so that a small window cuts the names and not them. Disks below 0.05 GiB are shown in MiB.
-- `system --watch` shortens its report on a terminal, so that every part of it fits into the window.
-- In the library, functions that take a PID return the error of the proc directory if that cannot be read, instead of `analyzerProcessNotFound`.
-- `getProcessUsage()` leaves out threads and ended processes, returns an error if the proc directory cannot be read, and does not need `/proc/stat`.
+- `system --watch` shortens its report to fit the terminal. Very short windows show only the first headings.
+- Library scans need permission to list the proc directory. A direct PID lookup can succeed with search permission alone on that directory. If the PID directory is missing, the lookup checks the proc directory separately and reports any error opening it.
+- `getProcessUsage()` skips non-leader threads and processes whose `stat` record disappears, becomes unreadable or shows a different start time. Zombies can still appear. A nonempty request reports errors listing the proc directory. It no longer needs `/proc/stat`.
 - A stream of processes can outlive the analyzer that made it.
 - `UtilsError` lost the names that no function reported any more. Compare errors by name or with `std::errc`, not by number.
 - The build downloads GoogleTest by its commit, not by a tag.
@@ -87,7 +104,7 @@ C++ library:
 ### Fixed
 
 - `signal`, `renice`, and `affinity` do nothing if the status of the process cannot be read. They acted before, for example when no file descriptor was free, although the number could belong to a thread.
-- A file in the place of a directory gives `notADirectory` instead of `fileNotFound`.
+- A file in place of a directory gives `notADirectory` on both file reads and directory lookups.
 
 ## [1.0.0-alpha.2] - 2026-12-29
 

@@ -65,8 +65,9 @@ The `list` command enumerates, filters, and sorts readable processes. It is the
 default command; `name <text>` and `user <username>` apply `--name` and `--user`
 with the brief columns. `list` shows one row for each readable process, not one
 per thread as `ps -L` does; threads are in `show <PID> --threads`. Processes can
-end while the list is made. In a container, the list has only the processes of
-that container.
+end while the list is made. The mounted `/proc` determines which processes are
+visible. A container can have a private PID namespace or share one with other
+containers or the host.
 
 ```bash
 # List all processes owned by the user "www-data", sorted by memory usage
@@ -80,14 +81,13 @@ The `show` command reports details for one process (`show <PID>`,
 descendants, open files, sockets, threads, environment, maps, limits, cgroups,
 affinity, and live performance; some details require `sudo` (see [Safety](#safety)).
 
-The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and full command line.
+The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
 
-When `/proc` hides other users (`hidepid`, or `ProtectProc` in systemd), even
-user ID 0 does not see every process without the required capabilities, and
-`show` reports that there is no such process. In a container that sees the
-`/proc` of another PID namespace, `$$` of the shell is a number in the inner
-namespace while `processAnalyzer` reads the outer one; take the PID from `list`
-there.
+With `hidepid` or systemd's `ProtectProc`, even root can lack access.
+For a hidden PID, `show` can report no such process (status 1). If access to
+the PID directory or its `stat` file is denied, `show` reports permission denied
+(status 3). The `$$` examples assume `/proc` uses the shell's PID namespace.
+If it shows another namespace, take the PID from `list`.
 
 ```bash
 # Inspect the current shell, including its children and open files
@@ -125,9 +125,9 @@ For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#t
 ./processAnalyzer system --watch 1
 ```
 
-On a terminal, each frame is shortened to the size of the window. First every
-section gets its heading. The rows that are left go to the sections in turn, from
-the top, so the last ones show only a heading in a window of 24 rows.
+On a terminal, each frame is shortened to the size of the window. Each section
+gets a heading if there is room. In very short windows only the first headings
+fit. The remaining rows go to the sections in turn, starting at the top.
 `(+3 lines)` behind a heading says how many lines of its section are missing, and
 a `~` at the end of a line that it was cut. For the complete report, run `system`
 without `--watch`, or send the output of `system --watch` to a file or a pipe.
@@ -142,8 +142,8 @@ busy threads shows 400%. There is no upper limit. By contrast, `system` reports
 the whole machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU
 machine, 400% in `top` matches 100% total in `system`.
 For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
-scans and measures the time between reads for each process. It skips a process
-if its directory in `/proc` disappears or now belongs to another process.
+scans and measures the time between reads for each process. Within a sample,
+it skips a PID if its directory in `/proc` disappears or its start time changes.
 A zombie can still appear until its parent collects it. In all three rankings,
 ties stay in ascending PID order.
 
@@ -160,12 +160,15 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The counters of an ended child move to its parent when the parent collects its exit status, not when the child ends; the parent's rate can jump at that moment, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
 - `--columns <col1,col2,...>` — keep the PID and ranking values, then show the chosen [list columns](#column-reference) in place of the name. Include `name` to keep it. The PID and, with `--mem`, RSS appear only once, even if selected.
-- `--no-truncate-cmdline` — show the full command line in the `cmdline` column of the `top` table.
+- `--no-truncate-cmdline` — show the entire recorded command line (up to 128 KiB) in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if a frame takes longer, without catching up on missed ones. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
-To follow one process, run `top --pid <PID> --watch 1` (`show` has no `--watch`). For JSON samples, run `top --pid <PID> -o json` in a loop.
+`top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
+continues after an empty frame and can show a different process if Linux reuses
+the PID. For saved JSON samples, run `top --pid <PID> --columns name,start-time -o json`
+in a loop and [compare the PID and start time](#output-control).
 
 ```bash
 ./processAnalyzer top --columns user,cmdline
@@ -179,7 +182,7 @@ Select `cmdline` only when it is safe to display arguments. They can include
 passwords. An empty or unreadable command line gives an empty field. The table
 cuts the command line to at most 40 terminal columns, less when space is tight
 on an 80-column screen, unless you add `--no-truncate-cmdline`. A trailing `~`
-marks a cut. Many columns or untruncated command lines can still wrap.
+marks a cut. Many columns or long command lines can still wrap.
 
 ### `summary` Command
 
@@ -209,7 +212,9 @@ These commands take a process ID (the main thread's ID) and report
 and typically require sufficient privileges (run with `sudo` when
 targeting a process you do not own). They refuse a `/proc` of another PID
 namespace, such as the `/proc` of the host inside a container, because the same
-PID names a different process there.
+PID can name a different process there.
+
+In these examples, replace `PID` with the number of the process you intend to control.
 
 #### `signal` Command
 
@@ -221,10 +226,10 @@ command sends by PID only when `pidfd_open` is missing or a system call filter
 blocks it.
 
 ```bash
-./processAnalyzer signal 4242 TERM     # graceful termination
-./processAnalyzer signal 4242 KILL     # force kill (same as signal 9)
-./processAnalyzer signal 4242 9        # numeric form
-./processAnalyzer signal 4242 0        # existence/permission probe (sends nothing)
+./processAnalyzer signal PID TERM     # graceful termination
+./processAnalyzer signal PID KILL     # force kill (same as signal 9)
+./processAnalyzer signal PID 9        # numeric form
+./processAnalyzer signal PID 0        # existence/permission probe (sends nothing)
 ```
 
 #### `renice` Command
@@ -234,8 +239,8 @@ Change the nice value of a process's main thread (`-20` highest priority through
 elevated privileges.
 
 ```bash
-./processAnalyzer renice 4242 10       # deprioritize
-sudo ./processAnalyzer renice 4242 -5  # raise priority (needs privileges)
+./processAnalyzer renice PID 10       # deprioritize
+sudo ./processAnalyzer renice PID -5  # raise priority (needs privileges)
 ```
 
 #### `affinity` Command
@@ -247,8 +252,8 @@ set, without those that do not exist or are not allowed. Read the current affini
 with `show --pid <PID> --affinity`.
 
 ```bash
-./processAnalyzer affinity 4242 0,2-3  # restrict to CPUs 0, 2, and 3
-./processAnalyzer affinity 4242 0      # pin to a single CPU
+./processAnalyzer affinity PID 0,2-3  # restrict to CPUs 0, 2, and 3
+./processAnalyzer affinity PID 0      # pin to a single CPU
 ```
 
 `renice` and `affinity` always use the numeric PID. If Linux reuses the PID
@@ -259,11 +264,12 @@ between the check and the operation, the new process can be affected.
 ## ⚙️ Options Reference
 
 A long option can also take its value as `--option=VALUE`.
-Text filter options (`--name`, `--user`, `--cmdline`, `--exec-path`,
-`--remote-addr`, and their `-regex` forms) always take the next word as their
-value, even if it starts with `-`. The `name` and `user` commands reject an
-argument that starts with `-`; use `list --name TEXT` or `list --user TEXT`
-instead.
+Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--remote-addr`,
+`--name-regex`, `--cmdline-regex`, `--exec-path-regex`, and `--remote-addr-regex`)
+take the next word as their value, even if it starts with `-`. The `name` and
+`user` commands reject an argument that starts with `-`. Use
+`list --brief --name TEXT` or `list --brief --user TEXT` to keep the same columns.
+
 Give each filter option, including `-p`/`--pid`, at most once. For other options,
 the last value counts. This also applies when you mix `-o` and
 [`--output`](#output-control).
@@ -282,8 +288,9 @@ backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
 
 Text searches (`name`, `--name`, `--name-regex`, `--cmdline`, `--cmdline-regex`,
 `--exec-path`, and `--exec-path-regex`) leave out the running `processAnalyzer`,
-like `pgrep`, but not a `sudo` or shell that started it. A `list` without a text
-search still includes it.
+like `pgrep`, but not a `sudo` or shell that started it. A search by user alone
+can include it. Command line searches and sorting use the same recorded text,
+at most the first 128 KiB.
 To look for two strings in any order, use
 `--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
 `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
@@ -362,7 +369,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `vm` | Virtual memory size |
 | `threads` | Thread count |
 | `start-time` | Process start time |
-| `cmdline` | Full command line |
+| `cmdline` | Recorded command line (up to 128 KiB) |
 | `cwd` | Current working directory |
 | `exec-path` | Executable path |
 | `cpu-time` | Combined user and kernel CPU time |
@@ -391,7 +398,7 @@ Only the last format has to work with the command. For example,
 | `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table; `show` and `pid` default to a vertical report. `-o tree` shows only the rows that match the filters, grouped by parent PID in the requested sort order. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
-| `--no-truncate-cmdline` | Show the full command line when a table includes the `cmdline` column, and add command lines to trees. |
+| `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column and add it to trees. |
 | `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`) for `list`; `name` and `user` use it already. |
 
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
@@ -405,16 +412,20 @@ Because the kernel reuses process IDs, compare two saved reports by `pid` and
 Use `--output ndjson` for one record per process, with one JSON object per
 line and no enclosing array.
 
-When no processes match, JSON emits `[]`, CSV emits only the header, and
-NDJSON and `--field` emit nothing. Table, vertical, and tree output report
-that no processes matched. `list`, `name`, `user`, `top`, and `summary` exit
-with status 1 in this case and add a note on standard error if the text of a
+With no matches, `list`, `name`, `user`, and `top` emit `[]` in JSON. The
+`summary` JSON object has zero counts and totals and an empty `by_state` object.
+If a PID lookup fails, `show` and `pid` write nothing to standard output. They
+report the error on standard error and exit with status 1 for a missing PID.
+
+Empty listings print only the header in CSV and nothing in NDJSON or with
+`--field`. Table, vertical, and tree listings report that no processes matched.
+Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status 1
+when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
 had to skip processes that only root can inspect. With `top --watch`, each note
-appears in every empty frame on a terminal and once elsewhere. `show` and `pid`
-report a missing process on standard error and exit with status 1.
+appears in every empty frame on a terminal and once elsewhere.
 
 Unknown UIDs, usernames, start times, elapsed times, executable paths, working
 directories, and unreadable I/O counters appear as `N/A` in tables, vertical
@@ -422,9 +433,10 @@ reports, CSV, and `--field` output, and as `null` in JSON and NDJSON. An empty
 command line stays an empty string (`""` in JSON, NDJSON, and single-column
 CSV), because kernel threads and ended processes have none.
 
-JSON emits an array of objects, NDJSON emits one compact JSON object per line,
-and CSV emits a header row followed by one row per process. All three use the
-machine keys in [Column Reference](#column-reference) (snake_case with units
+For `list`, `name`, `user`, `show`, and `pid`, JSON emits an array of objects,
+NDJSON emits one compact JSON object per line, and CSV emits a header row
+followed by one row per process. All three use the machine keys in
+[Column Reference](#column-reference) (snake_case with units
 where applicable). Numeric columns are JSON numbers, not strings. `--columns`,
 `--field`, and `--sort-by` always take the column name, and `--field` prints
 the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
@@ -457,7 +469,7 @@ header use the machine key.
 | `pid` | `pid` | integer | Process ID. |
 | `ppid` | `ppid` | integer | Parent process ID. |
 | `uid` | `uid` | integer or `null` | Real numeric user ID. `null` (`N/A`) when the owner could not be read. |
-| `user` | `user` | string or `null` | Real username, or numeric UID if no account matches. `null` (`N/A`) when the owner could not be read. |
+| `user` | `user` | string or `null` | Real username, or numeric UID if no account matches or the lookup fails. `null` (`N/A`) when the owner could not be read. |
 | `name` | `name` | string | Process name (Linux cuts user process names to 15 bytes). |
 | `state` | `state` | string | State character (`R`, `S`, `D`, `Z`, `T`, `t`, …). |
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
@@ -622,9 +634,10 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 
 Use these options with the default detailed report from `show` or `pid`, which
 is also `--output vertical`, to include additional sections. Some sections may
-require `sudo` (see [Safety](#safety)). If a section cannot be read, the process has exited, or the PID
-now belongs to another process, the command skips that section and reports the
-error on standard error. It prints the other sections and exits with status 3.
+require `sudo` (see [Safety](#safety)). If a section cannot be read, the process
+record is gone, or the PID now belongs to another process, the command skips
+that section and reports the error on standard error. It prints the other
+sections and exits with status 3.
 Inspection options conflict with `--columns`, `--field`, and explicit table,
 CSV, JSON, NDJSON, or tree output.
 
@@ -664,12 +677,12 @@ The exit status follows `pgrep`:
 | Status | Meaning |
 | :--- | :--- |
 | `0` | Done. For `list`, `name`, `user`, `top`, `summary`, `show`, and `pid`, at least one process matched. For `system`, at least one section was read. |
-| `1` | No process matched, or no process has the given PID (`show`, `pid`, `signal`, `renice`, `affinity`). Searches still print their normal empty output. |
+| `1` | No process matched, or no process was found for the given PID (`show`, `pid`, `signal`, `renice`, `affinity`). Searches still print their normal empty output. |
 | `2` | Invalid command line: unknown command, option, or column, missing or invalid value, conflicting options, or invalid regular expression. |
 | `3` | Runtime failure: unreadable data, a refused operation, a missing requested section in `show`, failed output write, or an unhandled exception. |
 
 A runtime failure outweighs "no match". With `--watch`, a frame without a match keeps the command running; a failure ends it with status `3`.
-If `/proc` contains no process directories at all (for example when it is not mounted), `list`, `name`, `user`, `top`, and `summary` report an error on standard error, write nothing to standard output, and exit with status `3`.
+If `/proc` contains no process directories at all (for example when it is not mounted), `list`, `name`, `user`, `top`, and `summary` report an error on standard error, write nothing to standard output, and exit with status `3`. With an empty, readable `/proc`, `show` and `pid` report a missing PID and exit with status `1`.
 
 ---
 

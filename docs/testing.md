@@ -30,13 +30,16 @@ These commands use the default build. For Clang or Make, use the [test commands 
 These shell lines need no test framework:
 
 ```sh
-processAnalyzer --version
-processAnalyzer --help
-processAnalyzer list --pid "$$" --output json
-status=0
-processAnalyzer show --pid 2147483647 >/dev/null || status=$?
-test "$status" -eq 1
-processAnalyzer summary --output json
+(
+    set -e
+    processAnalyzer --version
+    processAnalyzer --help
+    processAnalyzer list --pid "$$" --output json
+    status=0
+    processAnalyzer show --pid 2147483647 >/dev/null || status=$?
+    test "$status" -eq 1
+    processAnalyzer summary --output json
+)
 ```
 
 ## Code Coverage

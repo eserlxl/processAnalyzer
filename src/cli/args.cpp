@@ -540,8 +540,9 @@ void printUsage() {
               << "                           Use distinct columns with table, csv, json, or ndjson.\n"
               << "                           In top, they take the place of the name.\n";
     printNames("                           Valid: ", columnNames(), "\n");
-    std::cout << "  --no-truncate-cmdline    Show full command lines in tables (needs the cmdline column)\n"
-              << "                           and add the command line to trees\n"
+    std::cout << "  --no-truncate-cmdline    Show the entire recorded command line (up to 128 KiB) in the\n"
+              << "                           cmdline table column and add it to trees.\n"
+              << "                           Searches and sorts use the same text.\n"
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Each value must name a listed format. The last value counts.\n"

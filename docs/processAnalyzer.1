@@ -15,15 +15,15 @@ Without a command, it runs
 .SH COMMANDS
 .IP "\fBlist\fR"
 List readable processes (default command).
-.IP "\fBshow\fR [\fB\-\-pid\fR \fIpid\fR | \fIpid\fR]"
+.IP "\fBshow\fR {\fIpid\fR | \fB\-\-pid\fR \fIpid\fR | \fB\-p\fR \fIpid\fR}"
 Show detailed information for one process.
 .TP
 \fBpid\fR \fIpid\fR
 Alias for \fBshow \-\-pid\fR \fIpid\fR.
 .IP "\fBname\fR \fIprocess_name\fR"
-Match part of a process name, ignoring ASCII case. Rejects a leading dash; use \fBlist \-\-name\fR \fITEXT\fR instead.
+Match part of a process name, ignoring ASCII case. For a leading dash, use \fBlist \-\-brief \-\-name\fR \fITEXT\fR.
 .IP "\fBuser\fR \fIusername\fR"
-Search processes by username or numeric user ID. Rejects a leading dash; use \fBlist \-\-user\fR \fITEXT\fR instead.
+Search processes by username or numeric user ID. For a leading dash, use \fBlist \-\-brief \-\-user\fR \fITEXT\fR.
 .IP "\fBsystem\fR"
 Show system information, load, CPU, memory, disks, network, and activity.
 .IP "\fBtop\fR"
@@ -42,7 +42,7 @@ Show the help text and exit with status 0.
 Long options also accept \fB\-\-option=\fIVALUE\fR.
 Filter options may be given at most once; for other options the last value wins.
 Text filters always take the next word as their value.
-Text searches exclude the running \fBprocessAnalyzer\fR process itself.
+Searches by process name, command line, or executable path exclude the running \fBprocessAnalyzer\fR itself.
 .SS Top command options
 .IP "\fB\-\-count\fR \fIN\fR"
 Limit the ranking to the top \fIN\fR processes (at least 1; default 15).
@@ -72,7 +72,8 @@ Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR u
 .IP "\fB\-\-columns\fR \fIc1,c2,...\fR"
 Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, they take the place of the name behind the PID and the ranking values. Valid: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
-Show full command lines in tables (including \fBtop\fR) when \fBcmdline\fR is included, and add command lines to trees.
+Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR, and add it to trees.
+Searches and sorts use the same recorded text.
 .SS Output options (list, name, user, show, pid)
 .IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
 Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR.
@@ -81,6 +82,8 @@ For \fBtop\fR, \fBsystem\fR, and \fBsummary\fR, the last format must be \fBjson\
 .IP "\fB\-\-field\fR \fINAME\fR"
 Print one raw column per process without a header or quoting. Cannot be combined with \fB\-\-output\fR or \fB\-\-columns\fR.
 .SS Inspection options (show, pid)
+These sections require the default vertical report or \fB\-\-output vertical\fR.
+They cannot be combined with \fB\-\-field\fR or \fB\-\-columns\fR.
 .IP "\fB\-\-children\fR"
 Show direct child processes.
 .IP "\fB\-\-descendants\fR"
@@ -168,11 +171,14 @@ The usage guide has the key tables of process lists, \fBtop\fR, \fBsummary\fR, a
 .IP "\fB0\fR"
 Done; at least one process matched, \fBsystem\fR read at least one section, or \fB\-\-help\fR/\fB\-\-version\fR was requested.
 .IP "\fB1\fR"
-No process matched, or no process with the given PID exists.
+No process matched, or no process was found for the given PID.
+This includes \fBshow\fR and \fBpid\fR with an empty, readable \fI/proc\fR.
 .IP "\fB2\fR"
 Invalid command line (unknown command, option, or column, missing or invalid value, conflicting options, or invalid regular expression).
 .IP "\fB3\fR"
-Runtime failure (unreadable data or empty \fI/proc\fR, refused operation, missing \fBshow\fR section, write error, or unexpected error). Failures outweigh no match. Under \fB\-\-watch\fR, an empty frame continues, while a failure exits with 3.
+Runtime failure (unreadable data, refused operation, missing \fBshow\fR section, write error, or unexpected error).
+An empty \fI/proc\fR gives status 3 for \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR.
+Failures outweigh no match. Under \fB\-\-watch\fR, an empty frame continues, while a failure exits with 3.
 .SH FILES
 .I /proc
 is read for process and system data. No configuration file is read.

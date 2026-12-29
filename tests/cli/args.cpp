@@ -1571,6 +1571,8 @@ TEST(PrintUsageTest, DocumentsBriefAndNoTruncateCmdline) {
     EXPECT_TRUE(cmdHelp.contains("cmdline")) << cmdHelp;
     EXPECT_TRUE(cmdHelp.contains("table")) << cmdHelp;
     EXPECT_TRUE(cmdHelp.contains("tree")) << cmdHelp;
+    EXPECT_TRUE(cmdHelp.contains("up to 128 KiB")) << cmdHelp;
+    EXPECT_TRUE(cmdHelp.contains("Searches and sorts")) << cmdHelp;
 }
 
 TEST(PrintUsageTest, DocumentsFieldOption) {

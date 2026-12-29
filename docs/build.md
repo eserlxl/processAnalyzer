@@ -59,7 +59,7 @@ Follow these steps to clone the repository and compile the project:
 
     `CMAKE_BUILD_TYPE` defaults to `Release` only when `processAnalyzer` is the main project and the generator has a single configuration (such as Ninja or Make). For a Debug build, override `CMAKE_BUILD_TYPE` when configuring (for example, `cmake --preset default -DCMAKE_BUILD_TYPE=Debug`). With a multi-configuration generator, choose the configuration at build time with `cmake --build <folder> --config Release`.
 
-    To build the tests without a network, install GoogleTest 1.14 or newer and pass `-DFETCHCONTENT_FULLY_DISCONNECTED=ON`. Add `-DCMAKE_REQUIRE_FIND_PACKAGE_GTest=ON` to stop at once if a compatible GoogleTest package is missing:
+    To build the tests without a network, install GoogleTest 1.14 or newer and pass `-DFETCHCONTENT_FULLY_DISCONNECTED=ON`. With CMake 3.22 or newer, add `-DCMAKE_REQUIRE_FIND_PACKAGE_GTest=ON` to stop at once if a compatible GoogleTest package is missing.
     ```bash
     cmake --preset default -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DCMAKE_REQUIRE_FIND_PACKAGE_GTest=ON
     ```

@@ -93,7 +93,7 @@ For more details on the API, refer to the [API Reference](api-reference.md).
 
 ## Monitoring Process Performance
 
-`getProcessUsage(pids, duration)` samples CPU and disk I/O together. It returns at once, without the wait, if none of the processes exists. This example measures the calling process over one 500 ms interval.
+`getProcessUsage(pids, duration)` samples CPU and disk I/O together. It skips the wait if the first scan finds no readable process records. This example uses `getpid()` to sample the caller for 500 ms, so `/proc` must use the caller's PID namespace. Otherwise, read the caller's PID from the `/proc/self` link.
 
 ```cpp
 #include <iostream>
