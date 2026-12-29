@@ -95,6 +95,7 @@ The [Code Examples](docs/code-examples.md) are complete programs, and the [API R
 | [Code Examples](docs/code-examples.md) | Programs that use the library |
 | [API Reference](docs/api-reference.md) | Classes, functions, and data types of the library |
 | [Utilities](docs/utils.md) | `Result`, errors, and internal helpers |
+| [Compatibility](docs/compatibility.md) | What stays stable in 1.x versions |
 | [Changelog](docs/changelog.md) | What changed in each version |
 
 **Maintainer docs**
