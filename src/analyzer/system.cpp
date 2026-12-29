@@ -141,7 +141,7 @@ utils::Result<long long> ProcessAnalyzer::getSystemBootTimeUnix() const {
 utils::Result<long> ProcessAnalyzer::getSystemClockTicksPerSecond() {
     long ticks = sysconf(_SC_CLK_TCK);
     if (ticks == -1) {
-        return std::unexpected(std::error_code(errno, std::system_category()));
+        return std::unexpected(std::error_code(errno, std::generic_category()));
     }
     return ticks;
 }

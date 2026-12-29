@@ -17,6 +17,7 @@ Checks: |
   -readability-braces-around-statements,
   -readability-simplify-boolean-expr,
   -readability-implicit-bool-conversion,
+  -readability-trailing-comma,
   portability-*,
   -portability-avoid-pragma-once
 
