@@ -1192,6 +1192,11 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
               "Device   Reads\n"
               "sda          1\n");
 
+    // Two pairs share a line if it is not longer than the window.
+    const std::string pairs = "=== A ===\nK:  1\nL:  2\nM:  3\n";
+    EXPECT_EQ(fitReport(pairs, 10, 10), "=== A ===\nK: 1  L: 2\nM: 3\n");
+    EXPECT_EQ(fitReport(pairs, 10, 9), "=== A ===\nK: 1\nL: 2\nM: 3\n");
+
     // Fewer rows than parts shows only the first headings.
     const std::string fiveParts =
         "=== A ===\nK:  1\n\n=== B ===\nK:  2\n\n=== C ===\nK:  3\n\n=== D ===\nK:  4\n\n=== E ===\nK:  5\n";
