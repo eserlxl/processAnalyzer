@@ -587,6 +587,18 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
     EXPECT_TRUE(table.view().contains("\n" + std::string(ruleWidth, '-') + "\n")) << table.view();
     const auto frame = fitReport("Disks\n" + table.str(), rows, 80);
     EXPECT_TRUE(frame.ends_with(" /dev/sda1\n")) << frame;
+
+    const MountPointInfo data{
+        .mountPoint = "/data", .filesystemType = "xfs", .mountSource = "/dev/sdb1",
+        .totalSpaceBytes = 1'000'000 * gib, .freeSpaceBytes = 100'000 * gib, .availableSpaceBytes = 10'000 * gib,
+    };
+    table.str("");
+    printDiskTable({root, data}, table);
+    EXPECT_EQ(table.view(),
+              "        Total          Free         Avail Mount Point              Device\n"
+              "---------------------------------------------------------------------------------------\n"
+              "      4.0 GiB       2.0 GiB       1.5 GiB /                        /dev/mapper/root\n"
+              "1000000.0 GiB  100000.0 GiB   10000.0 GiB /data                    /dev/sdb1\n");
 }
 
 TEST(OutputTest, DefaultColumnsFullDetails) {

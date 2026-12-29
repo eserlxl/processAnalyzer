@@ -615,17 +615,6 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
 }
 
 void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out) {
-    // The names come last, so that a small window cuts them and not the sizes.
-    constexpr std::size_t minMountWidth = 24;
-    constexpr std::size_t minDeviceWidth = 20;
-    std::size_t mountWidth = minMountWidth;
-    std::size_t deviceWidth = minDeviceWidth;
-    for (const auto& mount : mounts) {
-        mountWidth = std::max(mountWidth, displayWidth(escapeForTerminal(mount.mountPoint)));
-        deviceWidth = std::max(deviceWidth, displayWidth(escapeForTerminal(mount.mountSource)));
-    }
-    const auto header = std::format("{:>10} {:>10} {:>10} {} ", "Total", "Free", "Avail", paddedName("Mount Point", mountWidth));
-    out << header << "Device\n" << std::string(header.size() + deviceWidth, '-') << '\n';
     const auto formatSize = [](unsigned long long bytes) {
         constexpr double bytesPerMib = 1024.0 * 1024;
         constexpr double bytesPerGib = bytesPerMib * 1024;
@@ -636,9 +625,24 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
         }
         return std::format("{:.1f} GiB", gib);
     };
+    // The names come last, so that a small window cuts them and not the sizes.
+    constexpr std::size_t minSizeWidth = 10;
+    constexpr std::size_t minMountWidth = 24;
+    constexpr std::size_t minDeviceWidth = 20;
+    std::size_t sizeWidth = minSizeWidth;
+    std::size_t mountWidth = minMountWidth;
+    std::size_t deviceWidth = minDeviceWidth;
     for (const auto& mount : mounts) {
-        out << std::format("{:>10} {:>10} {:>10} {} {}\n", formatSize(mount.totalSpaceBytes),
-                           formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes),
+        sizeWidth = std::max(sizeWidth, formatSize(mount.totalSpaceBytes).size());
+        mountWidth = std::max(mountWidth, displayWidth(escapeForTerminal(mount.mountPoint)));
+        deviceWidth = std::max(deviceWidth, displayWidth(escapeForTerminal(mount.mountSource)));
+    }
+    const auto header = std::format("{:>{}} {:>{}} {:>{}} {} ", "Total", sizeWidth, "Free", sizeWidth,
+                                    "Avail", sizeWidth, paddedName("Mount Point", mountWidth));
+    out << header << "Device\n" << std::string(header.size() + deviceWidth, '-') << '\n';
+    for (const auto& mount : mounts) {
+        out << std::format("{:>{}} {:>{}} {:>{}} {} {}\n", formatSize(mount.totalSpaceBytes), sizeWidth,
+                           formatSize(mount.freeSpaceBytes), sizeWidth, formatSize(mount.availableSpaceBytes), sizeWidth,
                            paddedName(mount.mountPoint, mountWidth), escapeForTerminal(mount.mountSource));
     }
 }
