@@ -121,8 +121,9 @@ TEST_F(FileResultTest, StopsAtALimitWithinABlock) {
 }
 
 TEST_F(FileResultTest, LimitsReservationForLargeFiles) {
-    constexpr size_t limit = 128 * 1024;
-    writeFixtureFile(testDir / "large", std::string(1024 * 1024, 'x'));
+    constexpr size_t limit = size_t{128} * 1024;
+    constexpr size_t fileSize = size_t{1024} * 1024;
+    writeFixtureFile(testDir / "large", std::string(fileSize, 'x'));
     const auto text = utils::readTextFileAt(AT_FDCWD, testDir / "large", limit);
     ASSERT_TRUE(text.has_value());
     EXPECT_EQ(text->size(), limit);

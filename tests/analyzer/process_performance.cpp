@@ -342,8 +342,10 @@ TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
 TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // Multiple CPUs do not divide a process's share.
+    constexpr int firstPid = samplePid - 1;
+    mockProc->buildProcess(firstPid).withIoStats({.readBytes = 1}).create();
     MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
-    mockProc->createStat(samplePid, stat);
+    const auto firstStat = stat.toString();
     stat.utime += 1;
     stat.stime += 2;
     mockProc->createProcFile(samplePid, "stat.next", stat.toString());
@@ -353,13 +355,20 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
 
     const auto dir = mockRootPath / std::to_string(samplePid);
     const auto nextIo = dir / "io.next";
+    ASSERT_EQ(::mkfifo((dir / "stat").c_str(), 0600), 0);
     ASSERT_EQ(::mkfifo(nextIo.c_str(), 0600), 0);
     using Clock = std::chrono::steady_clock;
     constexpr std::chrono::milliseconds firstDelay{20};
-    const auto start = Clock::now();
     Clock::time_point firstIo;
     std::chrono::duration<double> maxCpuTime{};
     std::jthread writer([&] {
+        // The first PID already has both counters when the second PID starts its sample.
+        std::ofstream first(dir / "stat");
+        std::this_thread::sleep_for(firstDelay);
+        const auto start = Clock::now();
+        first << firstStat;
+        first.close();
+
         std::ofstream second(nextIo);
         // Both stat reads are complete. Keep the I/O interval longer even under load.
         maxCpuTime = Clock::now() - start;
@@ -372,13 +381,14 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
         fs::create_hard_link(nextIo, dir / "io");
         std::this_thread::sleep_for(firstDelay);
         firstIo = Clock::now();
-    }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait); });
+    }, [&] { return analyzer.getProcessUsage({firstPid, samplePid}, sampleWait); });
     writer.join();
     const std::chrono::duration<double> maxIoTime = Clock::now() - firstIo;
 
     ASSERT_TRUE(usages);
-    ASSERT_EQ(usages->size(), 1U);
-    const auto& usage = usages->front();
+    ASSERT_EQ(usages->size(), 2U);
+    const auto& usage = usages->back();
+    EXPECT_EQ(usage.pid, samplePid);
     EXPECT_EQ(usage.startTimeTicks, stat.starttime);
     const auto ticks = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
     const double percentPerTick = 100.0 / static_cast<double>(ticks);

@@ -801,7 +801,7 @@ TEST_F(ProcessRecordTest, GetProcessDetailsKeepsOriginalProcessAfterPidReuse) {
 
 TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     constexpr long long bootTime = 1700000000LL;
-    constexpr long long startTicks = 12345;
+    constexpr long long startTicks = 4'320'000'045LL;
     constexpr long pages = 7;
     const auto ticksPerSecond = ::sysconf(_SC_CLK_TCK);
     ASSERT_GT(ticksPerSecond, 0);
@@ -822,6 +822,7 @@ TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     EXPECT_TRUE(records->front().uidKnown);
     EXPECT_EQ(records->front().uid, 100U);
     EXPECT_TRUE(records->front().startTimeKnown);
+    EXPECT_EQ(records->front().startTimeTicks, startTicks);
     EXPECT_EQ(records->front().startTimeUnix, bootTime + (startTicks / ticksPerSecond));
     EXPECT_EQ(records->front().residentMemoryKB, pages * ::sysconf(_SC_PAGESIZE) / 1024);
     EXPECT_EQ(records->back().startTimeUnix, bootTime);

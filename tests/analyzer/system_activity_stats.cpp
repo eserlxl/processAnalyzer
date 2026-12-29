@@ -111,7 +111,8 @@ protected:
         const std::string& secondContent,
         std::chrono::milliseconds betweenReadsDelay,
         Fn&& sampleFn,
-        double& totalCallSeconds) {
+        double& totalCallSeconds,
+        std::chrono::milliseconds firstReadDelay = {}) {
         const auto fifoPath = analyzer.getProcPath() / relativePath;
         if (relativePath.has_parent_path()) {
             mockProc.createDirectoryAt(relativePath.parent_path());
@@ -139,10 +140,8 @@ protected:
                 if (first) {
                     // The first reader may still be open when the second write starts.
                     std::filesystem::rename(nextFifo, fifoPath);
-                } else {
-                    // Only the second reader is guaranteed to be inside the measured interval.
-                    std::this_thread::sleep_for(betweenReadsDelay);
                 }
+                std::this_thread::sleep_for(first ? firstReadDelay : betweenReadsDelay);
                 size_t written = 0;
                 while (written < content.size()) {
                     const ssize_t n = ::write(fd.get(), content.data() + written, content.size() - written);
@@ -441,16 +440,18 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
     auto result = runWithDelayedFifo(
         "net/dev", sample1, sample2, fifoHold,
         [&] { return analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1)); },
-        totalCallSeconds);
+        totalCallSeconds, fifoHold);
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 3ULL);
-    ASSERT_GT(totalCallSeconds, 0.0);
+    // Waiting for the first counters cannot count towards the sample.
+    const double maxSampleSeconds = totalCallSeconds - std::chrono::duration<double>(fifoHold).count();
+    ASSERT_GT(maxSampleSeconds, 0.0);
     const auto& iface = result->at(0);
     EXPECT_EQ(iface.interfaceName, "eth0");
     EXPECT_GT(iface.rxBytesPerSec, 0.0);
     EXPECT_LT(iface.rxBytesPerSec, 50000.0);
-    EXPECT_GE(iface.rxBytesPerSec, (1000.0 / totalCallSeconds) * 0.99);
+    EXPECT_GE(iface.rxBytesPerSec, (1000.0 / maxSampleSeconds) * 0.99);
     EXPECT_NEAR(iface.txBytesPerSec, iface.rxBytesPerSec * 3.0, 1e-6);
     EXPECT_NEAR(iface.rxPacketsPerSec, iface.rxBytesPerSec * 0.05, 1e-6);
     EXPECT_NEAR(iface.txPacketsPerSec, iface.rxBytesPerSec * 0.1, 1e-6);

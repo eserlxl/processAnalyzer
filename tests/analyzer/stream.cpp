@@ -121,6 +121,7 @@ TEST_F(StreamTest, StreamProcessesOnNonDirectoryYieldsNothingWithoutThrowing) {
 // directory enumeration order. Collect the stream WITHOUT re-sorting so the
 // assertion fails if listNumericDirectories() no longer sorts.
 TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
+    auto pidStream = analyzer.streamPids();
     // SetUp() already built kPidA(10) and kPidB(20); add more in non-ascending
     // creation order so directory enumeration is unlikely to be ascending by luck.
     constexpr int kPidHigh = 35;
@@ -135,7 +136,7 @@ TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
     mockProc->createDirectoryAt("-1");
 
     std::vector<int> pids;
-    for (int pid : analyzer.streamPids()) {
+    for (int pid : pidStream) {
         pids.push_back(pid);
     }
 

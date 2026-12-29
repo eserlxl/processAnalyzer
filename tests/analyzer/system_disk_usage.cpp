@@ -4,13 +4,33 @@
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
 #include "analyzer/system_model.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 
+#include <fcntl.h>
 #include <string>
+#include <string_view>
 #include <sys/statvfs.h>
 #include <vector>
 
 using namespace process_analyzer;
+
+// The library uses statvfs64 because it builds with _FILE_OFFSET_BITS=64.
+extern "C" int statvfs64(const char* file, struct statvfs64* buf) noexcept {
+    if (std::string_view(file) != "/mock-fragments") {
+        const utils::ScopedFd fd(::open(file, O_PATH | O_CLOEXEC));
+        return fd.get() < 0 ? -1 : ::fstatvfs64(fd.get(), buf);
+    }
+    constexpr unsigned long blockSize = 65536;
+    constexpr unsigned long fragmentSize = 4096;
+    *buf = {};
+    buf->f_bsize = blockSize;
+    buf->f_frsize = fragmentSize;
+    buf->f_blocks = 4;
+    buf->f_bfree = 2;
+    buf->f_bavail = 1;
+    return 0;
+}
 
 class GetSystemDiskUsageTest : public ::testing::Test {
 protected:
@@ -127,20 +147,22 @@ TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
 
 TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
     const std::string overlayPath = mockProc.getPath();
-    for (const auto* dir : {"ntfs", "sshfs", "fuse", "doc", "gvfs"}) mockProc.createDirectoryAt(dir);
+    for (const auto* dir : {"ntfs", "sshfs", "fuse", "doc", "gvfs", "nfs"}) mockProc.createDirectoryAt(dir);
     std::string mountsContent =
         "overlay " + overlayPath + " overlay rw,relatime 0 0\n"
         "/dev/sdb1 " + overlayPath + "/ntfs fuseblk rw,nosuid,nodev 0 0\n"
         "user@host:/srv " + overlayPath + "/sshfs fuse.sshfs rw,nosuid,nodev 0 0\n"
         "custom " + overlayPath + "/fuse fuse rw 0 0\n"
         "portal " + overlayPath + "/doc fuse.portal rw 0 0\n"
-        "gvfsd-fuse " + overlayPath + "/gvfs fuse.gvfsd-fuse rw 0 0\n";
+        "gvfsd-fuse " + overlayPath + "/gvfs fuse.gvfsd-fuse rw 0 0\n"
+        "server:/data " + overlayPath + "/nfs nfs rw 0 0\n"
+        "server:/home /mock-fragments nfs4 rw 0 0\n";
     mockProc.createFileAt("mounts", mountsContent);
 
     auto result = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(result.has_value());
     const auto& mounts = result.value();
-    ASSERT_EQ(mounts.size(), 6U);
+    ASSERT_EQ(mounts.size(), 8U);
     EXPECT_EQ(mounts[0].mountSource, "overlay");
     EXPECT_EQ(mounts[0].mountPoint, overlayPath);
     EXPECT_EQ(mounts[0].filesystemType, "overlay");
@@ -149,6 +171,15 @@ TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
     EXPECT_EQ(mounts[3].filesystemType, "fuse");
     EXPECT_EQ(mounts[4].filesystemType, "fuse.portal");
     EXPECT_EQ(mounts[5].filesystemType, "fuse.gvfsd-fuse");
+    EXPECT_EQ(mounts[6].filesystemType, "nfs");
+    EXPECT_EQ(mounts[6].mountSource, "server:/data");
+    EXPECT_EQ(mounts[6].mountPoint, overlayPath + "/nfs");
+    EXPECT_EQ(mounts[7].filesystemType, "nfs4");
+    EXPECT_EQ(mounts[7].mountSource, "server:/home");
+    EXPECT_EQ(mounts[7].mountPoint, "/mock-fragments");
+    EXPECT_EQ(mounts[7].totalSpaceBytes, 16384ULL);
+    EXPECT_EQ(mounts[7].freeSpaceBytes, 8192ULL);
+    EXPECT_EQ(mounts[7].availableSpaceBytes, 4096ULL);
     for (const auto& mount : mounts) EXPECT_GT(mount.totalSpaceBytes, 0ULL) << mount.filesystemType;
 }
 

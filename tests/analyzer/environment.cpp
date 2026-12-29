@@ -85,13 +85,14 @@ TEST(GetProcessEnvironmentEdgeCases, EntryWithEqualsInValuePreserved) {
     ProcessAnalyzer analyzer(mockProc.getPath());
     mockProc.buildProcess(kPid).withName("proc").withParent(1).create();
 
-    const std::string entry = "LS_COLORS=di=34:ln=36";
-    mockProc.createFileAt(std::to_string(kPid) + "/environ", entry + '\0');
+    constexpr size_t valueSize = size_t{64} * 1024;
+    const std::string value(valueSize, 'x');
+    mockProc.createEnviron(kPid, {{"A", value}, {"B", value}, {"LS_COLORS", "di=34:ln=36"}});
 
     auto result = analyzer.getProcessEnvironment(kPid);
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front(), entry);
+    ASSERT_EQ(result->size(), 3U);
+    EXPECT_EQ(result->back(), "LS_COLORS=di=34:ln=36");
 }
 
 TEST(GetProcessEnvironmentEdgeCases, EmptyEnvironReturnsEmptyVector) {

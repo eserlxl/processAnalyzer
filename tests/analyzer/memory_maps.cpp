@@ -24,7 +24,7 @@ protected:
     static constexpr uint64_t kStart = 0x7f0000000000ULL;
     static constexpr uint64_t kEnd = 0x7f0000010000ULL;
     static constexpr uint64_t kOffset = 0x1'0000'0000ULL;
-    static constexpr uint64_t kInode = 4294967321; // over 32 bits
+    static constexpr uint64_t kInode = 0x8000'0000'0000'0019ULL;
 
     void SetUp() override {
         mockProc->buildProcess(kPid).withName("mapproc").withParent(1).create();
@@ -92,13 +92,16 @@ TEST_F(GetProcessMemoryMapsTest, EscapedNewlineInMappedPathStaysSingleEntry) {
     entry.offset = kOffset;
     entry.dev = "08:01";
     entry.inode = kInode;
-    entry.pathname = "/tmp/real\n7f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake";
-    mockProc->createMaps(newlineMapPid, {entry});
+    entry.pathname = "/usr/lib/libexample.so.1";
+    constexpr size_t mapCount = 1500; // More than 128 KiB.
+    std::vector<MockProc::ProcMapEntry> entries(mapCount, entry);
+    entries.back().pathname = "/tmp/real\n7f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake";
+    mockProc->createMaps(newlineMapPid, entries);
 
     auto result = analyzer.getProcessMemoryMaps(newlineMapPid);
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value()[0].pathname,
+    ASSERT_EQ(result->size(), mapCount);
+    EXPECT_EQ(result->back().pathname,
               "/tmp/real\\0127f0000020000-7f0000030000 rw-p 00000000 00:00 0 /fake");
 }
 

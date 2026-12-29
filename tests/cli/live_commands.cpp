@@ -133,26 +133,40 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
 constexpr unsigned long hoursOfTicks = 1'000'000;
 
 TEST_F(UsageSamplingTest, PerfShowsUsage) {
-    constexpr unsigned long written = 1'000'000;
+    constexpr unsigned long long read = 1'000'000;
+    constexpr unsigned long long written = 5'000'000;
+    constexpr MockProc::ProcIoStats before{.readBytes = 1000, .writeBytes = 2000};
     const auto busy = MockProc::ProcStatData{.pid = workerPid, .comm = "worker", .utime = hoursOfTicks};
-    mockProc->buildProcess(workerPid).withStat(busy).withIoStats({.writeBytes = written}).create();
+    mockProc->buildProcess(workerPid).withStat(busy)
+        .withIoStats({.readBytes = before.readBytes + read, .writeBytes = before.writeBytes + written}).create();
     const auto args = parseCommand({"show", "--pid", std::to_string(workerPid), "--perf", "20"});
     ASSERT_TRUE(args.has_value());
     // The process record takes the first read.
     const auto dir = mockRootPath / std::to_string(workerPid);
-    const auto io = serveFirstReads(dir / "io", MockProc::ProcIoStats{}.toString(), 2);
+    const auto io = serveFirstReads(dir / "io", before.toString(), 2);
     const auto stat = serveFirstReads(dir / "stat", MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString(), 2);
+    const auto start = std::chrono::steady_clock::now();
     const auto output = commandOutput(mockRootPath, *args);
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
     std::smatch match;
     ASSERT_TRUE(std::regex_search(output, match, std::regex(
-        "\nPerformance \\(20 ms sample\\):\n  CPU:         ([0-9]+\\.[0-9])%\n  Read:        0 bytes/s\n  Write:       [1-9][0-9]* bytes/s\n$"))) << output;
+        "\nPerformance \\(20 ms sample\\):\n  CPU:         ([0-9]+\\.[0-9])%\n"
+        "  Read:        ([0-9]+) bytes/s\n  Write:       ([0-9]+) bytes/s\n$"))) << output;
     EXPECT_GT(std::stod(match[1]), 100.0) << output;
+    const auto expectRate = [&](unsigned long long rate, unsigned long long bytes) {
+        EXPECT_GE(rate, static_cast<unsigned long long>(bytes / elapsed.count())) << output;
+        EXPECT_LE(rate, 1000 * bytes / args->perfDurationMs) << output;
+    };
+    expectRate(std::stoull(match[2]), read);
+    expectRate(std::stoull(match[3]), written);
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
-    const auto busyTicks = static_cast<unsigned long>(ProcessAnalyzer::getSystemClockTicksPerSecond().value()) * 10;
+    const auto ticksPerSecond = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
+    const auto busyTicks = static_cast<unsigned long>(ticksPerSecond) * 10;
+    const double cpuSeconds = static_cast<double>(busyTicks) / ticksPerSecond;
     auto args = parseCommand({"top", "--count", "1"});
     ASSERT_TRUE(args);
     for (const auto& [withSystemStat, expected] : {
@@ -164,10 +178,15 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
         }
         mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = busyTicks});
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
+        const auto start = std::chrono::steady_clock::now();
         const auto output = commandOutput(mockRootPath, *args);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         std::smatch match;
         ASSERT_TRUE(std::regex_match(output, match, std::regex(expected))) << output;
-        EXPECT_GT(std::stod(match[1]), 100.0) << output;
+        const double percent = std::stod(match[1]);
+        constexpr double rounding = 0.05; // The table shows one decimal.
+        EXPECT_GE(percent, 100 * cpuSeconds / elapsed.count() - rounding) << output;
+        EXPECT_LE(percent, 100 * cpuSeconds / 0.5 + rounding) << output;
         args->outputFormat = "json";
     }
 }
@@ -309,9 +328,18 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
     EXPECT_TRUE(timedTable.contains("START-TIME (UTC)") && timedTable.contains("2023-11-14 22:13:20")) << timedTable;
     auto timedJson = *timed;
     timedJson.outputFormat = "json";
-    const auto jsonOut = commandOutput(mockRootPath, timedJson);
-    EXPECT_TRUE(jsonOut.contains("\"start_time\": \"2023-11-14T22:13:20Z\"")) << jsonOut;
-    EXPECT_TRUE(jsonOut.contains("\"elapsed_time_seconds\": ")) << jsonOut;
+    const auto checkTimes = [&] {
+        const auto jsonOut = commandOutput(mockRootPath, timedJson);
+        EXPECT_TRUE(jsonOut.contains("\"start_time\": \"2023-11-14T22:13:20Z\"")) << jsonOut;
+        EXPECT_TRUE(std::regex_search(jsonOut, std::regex(R"("elapsed_time_seconds": [0-9]+)"))) << jsonOut;
+    };
+    checkTimes();
+    mockProc->buildProcess(parentPid).withIoStats({}).create();
+    timedJson.topByMem = false;
+    timedJson.pid = parentPid;
+    checkTimes();
+    timedJson.topByIo = true;
+    checkTimes();
 }
 
 TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {

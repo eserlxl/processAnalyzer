@@ -151,12 +151,12 @@ TEST(GetNetworkConnectionsUdp, ParsesMatchingUdpConnection) {
     ProcessAnalyzer analyzer(mockProc.getPath());
 
     mockProc.buildProcess(kUdpPid).withName("udpproc").withParent(1)
-        .withFd(kUdpSocketFd, "socket:[55555]").create();
+        .withFd(kUdpSocketFd, "socket:[3000000123]").create();
 
-    // One entry on port 5353 (0x14E9) owned by inode 55555.
+    // A socket inode can exceed INT_MAX.
     const std::string udpContent =
         "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-        "   0: 00000000:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 55555 2 0000000000000000\n";
+        "   0: 00000000:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 3000000123 2 0000000000000000\n";
     mockProc.createSocketTable(kUdpPid, "udp", udpContent);
 
     auto result = analyzer.getNetworkConnections(kUdpPid);
@@ -165,6 +165,7 @@ TEST(GetNetworkConnectionsUdp, ParsesMatchingUdpConnection) {
     EXPECT_EQ(result.value().front().protocol, "UDP");
     EXPECT_EQ(result.value().front().socketType, SocketType::udp);
     EXPECT_EQ(result.value().front().localPort, kUdpLocalPort);
+    EXPECT_EQ(result.value().front().inode, 3'000'000'123ULL);
 }
 
 // Standalone test for TCP6 protocol — verifies net/tcp6 is read and that the matched
