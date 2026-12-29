@@ -544,7 +544,8 @@ void printUsage() {
               << "                           and add the command line to trees\n"
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
-              << "                           Top, system, and summary accept only json with --output.\n"
+              << "                           Each value must name a listed format. The last value counts.\n"
+              << "                           For top, system, and summary, the last format must be json.\n"
               << "  --field <NAME>           Print one raw column without a header or quoting.\n"
               << "                           Use without --output or --columns. Text can contain line breaks.\n"
               << "                           Use --output ndjson for one record per process.\n"
@@ -599,6 +600,24 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
     // Match a whole command name in the space-delimited scope lists.
     const std::string paddedCommand = " " + args.command + " ";
+    const bool jsonOnly = !processOutputCommands.contains(paddedCommand);
+    // Keep the original spelling for errors about the final format.
+    std::string_view outputOption;
+    std::string_view outputValue;
+    const auto rejectOutput = [&] {
+        if (jsonOnly) {
+            std::cerr << "Error: " << outputOption << ' ' << (outputValue.empty() ? "''" : outputValue)
+                      << " cannot be used with the '" << args.command << "' command. "
+                      << (args.command == "summary"
+                              ? "Use --output json or leave --output out.\n"
+                              : "Omit --output for text. Use --output json for a single report without --watch.\n");
+        } else {
+            std::cerr << "Error: Invalid output format '" << outputValue
+                      << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";
+        }
+        return std::nullopt;
+    };
+
     std::string_view inspectionOption;
     for (size_t i = 0; i < cliArgs.size(); ++i) {
         const std::string_view word = cliArgs[i];
@@ -615,7 +634,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             (isHelpOption(arg) ? args.showHelp : args.showVersion) = true;
-            return args;
+            break;
         }
         const auto scope = findOptionScope(arg);
         if (scope == optionScopes.end()) {
@@ -753,24 +772,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--output" || arg == "-o") {
             const auto value = readValue("--output");
             if (!value) return std::nullopt;
-            const std::string format = utils::toLower(*value);
-            if (!processOutputCommands.contains(paddedCommand)) {
-                if (format != "json") {
-                    std::cerr << "Error: " << arg << ' ' << (value->empty() ? "''" : *value)
-                              << " cannot be used with the '" << args.command << "' command. "
-                              << (args.command == "summary" ? "Use --output json or leave --output out.\n"
-                                  : "Omit --output for text. Use --output json for a single report without --watch.\n");
-                    return std::nullopt;
-                }
-                args.outputFormat = format;
-            } else if (format == "csv" || format == "json" || format == "table" ||
-                       format == "vertical" || format == "tree" || format == "ndjson") {
-                args.outputFormat = format;
-            } else {
-                std::cerr << "Error: Invalid output format '" << *value
-                          << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";
-                return std::nullopt;
+            outputOption = arg;
+            outputValue = *value;
+            auto format = utils::toLower(*value);
+            if (format != "csv" && format != "json" && format != "table" &&
+                format != "vertical" && format != "tree" && format != "ndjson") {
+                return rejectOutput();
             }
+            args.outputFormat = std::move(format);
         } else if (arg == "--children") {
             args.showChildren = true;
         } else if (arg == "--descendants") {
@@ -909,6 +918,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         }
     }
 
+    if (jsonOnly && args.outputFormat && args.outputFormat != "json") return rejectOutput();
+    if (args.showHelp || args.showVersion) return args;
     if (!validateOptions(args, inspectionOption)) return std::nullopt;
     return args;
 }

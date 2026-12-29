@@ -75,7 +75,9 @@ Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, th
 Show full command lines in tables (including \fBtop\fR) when \fBcmdline\fR is included, and add command lines to trees.
 .SS Output options (list, name, user, show, pid)
 .IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
-Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR. \fBtop\fR, \fBsystem\fR, and \fBsummary\fR accept only \fBjson\fR.
+Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR.
+Each value must name one of these formats.
+For \fBtop\fR, \fBsystem\fR, and \fBsummary\fR, the last format must be \fBjson\fR.
 .IP "\fB\-\-field\fR \fINAME\fR"
 Print one raw column per process without a header or quoting. Cannot be combined with \fB\-\-output\fR or \fB\-\-columns\fR.
 .SS Inspection options (show, pid)

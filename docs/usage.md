@@ -188,8 +188,8 @@ it cannot read. It reports the total count, counts by state, zombies, threads,
 and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
 several times, once per process that has them resident. The filters in
 [Filtering Options](#filtering-options) select what it counts, with the exception
-of the connection filters. The only other option is `--output json` (see
-[`summary` JSON](#summary-json)).
+of the connection filters. The only other option is `--output`. Its last value
+must be `json` (see [`summary` JSON](#summary-json)).
 
 ```bash
 # Summary of readable processes
@@ -264,8 +264,9 @@ Text filter options (`--name`, `--user`, `--cmdline`, `--exec-path`,
 value, even if it starts with `-`. The `name` and `user` commands reject an
 argument that starts with `-`; use `list --name TEXT` or `list --user TEXT`
 instead.
-Each filter option, including `-p`/`--pid`, can be given at most once; for all
-other options, the last value counts.
+Give each filter option, including `-p`/`--pid`, at most once. For other options,
+the last value counts. This also applies when you mix `-o` and
+[`--output`](#output-control).
 
 ### Filtering Options
 
@@ -374,9 +375,16 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 ### Output Control
 
 Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
-option applies only to `list`, `name`, and `user`. The `top`, `system`, and
-`summary` commands accept only `--output json` (or `-o json`) here;
+option applies only to `list`, `name`, and `user`. For `top`, `system`, and
+`summary`, omit `--output` for text. If you specify a format, the last one must
+be `json` (`--output json` or `-o json`). For `top --watch` and `system --watch`,
+omit `--output`.
 [`top`](#top-command) also accepts `--columns` and `--no-truncate-cmdline`.
+
+If you repeat `--output` or `-o`, every value must name a format in the table.
+Only the last format has to work with the command. For example,
+`summary -o table -o json` prints JSON. `summary -o text -o json` fails because
+`text` is an unknown format.
 
 | Option | Description |
 | :--- | :--- |

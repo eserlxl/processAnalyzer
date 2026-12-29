@@ -680,6 +680,20 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     EXPECT_EQ(list->selectedColumns, std::vector<std::string>{"name"});
     EXPECT_EQ(list->outputFormat, "json");
 
+    for (const std::string command : {"summary", "top", "system"}) {
+        SCOPED_TRACE(command);
+        for (const auto* format : {"table", "csv", "ndjson", "vertical", "tree"}) {
+            const auto argv = makeArgv({"processAnalyzer", command, "-o", format, "--output=JSON"});
+            const auto parsed = parseCommandLine(static_cast<int>(argv.size()), argv);
+            EXPECT_TRUE(parsed && parsed->outputFormat == "json") << format;
+        }
+        const auto error = " cannot be used with the '" + command + "' command.";
+        expectParse({command, "--output=json", "-o", "CSV"}, {"-o CSV" + error});
+        expectParse({command, "-o", "table", "--help"}, {"-o table" + error});
+        expectParse({command, "-o", "text", "--output=json"}, {"-o text" + error});
+        expectParse({command, "-o", "table", "--output=xml", "-o", "json"}, {"--output xml" + error});
+    }
+
     auto fieldArgv = makeArgv({"processAnalyzer", "list", "--field", "pid", "--field", "name"});
     const auto field = parseCommandLine(static_cast<int>(fieldArgv.size()), fieldArgv);
     ASSERT_TRUE(field);
@@ -722,6 +736,8 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
     const auto cases = std::to_array<Case>({
         {.args = {"top", "--output", "json", "--watch"}, .option = "--watch", .conflict = "--output json"},
         {.args = {"system", "--watch", "1", "-o", "JSON"}, .option = "--watch", .conflict = "--output json"},
+        {.args = {"top", "-o", "table", "--watch", "-o", "json"},
+         .option = "--watch cannot be combined with", .conflict = "--output json"},
         {.args = {"top", "--io", "--mem"}, .option = "--io", .conflict = "--mem"},
         {.args = {"list", "--output", "json", "--field", "pid"}, .option = "--field", .conflict = "--output"},
         {.args = {"list", "--field", "pid", "--output", "table"}, .option = "--field", .conflict = "--output"},
@@ -1493,6 +1509,8 @@ TEST(PrintUsageTest, DocumentsNdjsonOutputFormat) {
     // ndjson and tree, so the help text stays in sync with parseCommandLine.
     EXPECT_NE(out.find("ndjson"), std::string::npos);
     EXPECT_NE(out.find("tree"), std::string::npos);
+    EXPECT_TRUE(out.contains("Each value must name a listed format. The last value counts."));
+    EXPECT_TRUE(out.contains("For top, system, and summary, the last format must be json."));
 }
 
 TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
