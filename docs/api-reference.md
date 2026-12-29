@@ -73,11 +73,11 @@ Read and write rates are the increases in bytes divided by the seconds between t
 The three control calls can change real processes even with a mock proc tree and may require elevated privileges. They take the process ID (the main thread's ID) and return `analyzerProcessNotFound` for other thread IDs. They return `invalidArgument` if the PID is below 1 or `self/status` is missing or does not match the caller's PID and namespace. Kernel errors other than a missing process, denied access or an invalid argument keep their system code.
 
 -   `utils::Result<void> sendSignal(int pid, int signal) const` sends a signal to a process. It uses a PID file descriptor to guard against PID reuse, and sends by PID only if `pidfd_open` is unavailable (`ENOSYS`) or blocked (`EPERM`). An invalid signal number gives `invalidArgument`.
--   `utils::Result<void> setProcessPriority(int pid, int niceValue) const` sets the nice value of the process's main thread.
+-   `utils::Result<void> setProcessNiceValue(int pid, int niceValue) const` sets the nice value of the process's main thread.
 -   `utils::Result<CpuSet> getProcessCpuAffinity(int pid) const` reads the main thread's logical CPU IDs from `/proc/<pid>/status`.
 -   `utils::Result<void> setProcessCpuAffinity(int pid, const CpuSet& affinity) const` sets the main thread's CPU affinity. Supply at least one logical CPU ID, each in the range `[0, CPU_SETSIZE)`. Any other list, or one without a usable CPU, gives `invalidArgument`. The kernel leaves out CPUs that do not exist or are not allowed. Use `getProcessCpuAffinity` to read the resulting set.
 
-`setProcessPriority` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
+`setProcessNiceValue` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
 ### System-wide Information & Statistics
 -   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
@@ -152,7 +152,7 @@ if (!result) {
     std::cerr << "Error reading PID 1: " << result.error().message() << '\n';
     return 1;
 }
-std::cout << "RSS: " << result->residentMemory << " KB\n";
+std::cout << "RSS: " << result->residentMemoryKB << " KB\n";
 ```
 
 ---

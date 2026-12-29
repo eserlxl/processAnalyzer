@@ -23,7 +23,7 @@ int main() {
     std::cout << "--- Finding 'bash' processes, sorted by memory usage ---\n";
     for (const auto& proc : processStream) {
         std::cout << "PID: " << proc.pid
-                  << ", Memory: " << proc.residentMemory << " KB\n";
+                  << ", Memory: " << proc.residentMemoryKB << " KB\n";
     }
 
     return 0;
@@ -73,9 +73,9 @@ int main() {
         return 1;
     }
     std::cout << "System Memory:\n"
-              << "  - Total: " << mem->memTotal / 1024 << " MiB\n"
-              << "  - Free:  " << mem->memFree / 1024 << " MiB\n"
-              << "  - Available: " << mem->memAvailable / 1024 << " MiB\n";
+              << "  - Total: " << mem->totalKB / 1024 << " MiB\n"
+              << "  - Free:  " << mem->freeKB / 1024 << " MiB\n"
+              << "  - Available: " << mem->availableKB / 1024 << " MiB\n";
 
     auto load = analyzer.getSystemLoadAverage();
     if (!load) {

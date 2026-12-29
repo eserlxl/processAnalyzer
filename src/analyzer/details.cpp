@@ -73,8 +73,8 @@ bool parseStatFile(pid_t pid, std::string_view statContent, Info& info) {
 
         const auto pageKb = sysconf(_SC_PAGESIZE) / kilobyteSize;
         if (pageKb <= 0 || residentPages > std::numeric_limits<long long>::max() / pageKb) return false;
-        info.virtualMemory = static_cast<long long>(virtualBytes / kilobyteSize);
-        info.residentMemory = residentPages * pageKb;
+        info.virtualMemoryKB = static_cast<long long>(virtualBytes / kilobyteSize);
+        info.residentMemoryKB = residentPages * pageKb;
     }
     return true;
 }
@@ -96,7 +96,7 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
         } else if (label == "VmSize:" || label == "VmRSS:") {
             const auto fields = Internal::splitFields(values);
             if (fields.size() == 2 && fields[1] == "kB") {
-                parseCount(fields[0], label == "VmSize:" ? info.virtualMemory : info.residentMemory);
+                parseCount(fields[0], label == "VmSize:" ? info.virtualMemoryKB : info.residentMemoryKB);
             }
         } else if (label == "Threads:") {
             const auto fields = Internal::splitFields(values);

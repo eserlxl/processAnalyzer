@@ -35,8 +35,8 @@ ProcessInfo makeProcess() {
     info.username = "alice";
     info.name = "bash";
     info.state = "S";
-    info.residentMemory = kRss;
-    info.virtualMemory = kVm;
+    info.residentMemoryKB = kRss;
+    info.virtualMemoryKB = kVm;
     info.threadCount = kThreads;
     info.cmdline = "bash -c true";
     return info;
@@ -827,12 +827,12 @@ TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {
     constexpr long exactThreads = 9;
 
     ProcessInfo wide = makeProcess();
-    wide.virtualMemory = elevenDigitVm;
+    wide.virtualMemoryKB = elevenDigitVm;
     wide.threadCount = wideThreads;
 
     ProcessInfo exact = makeProcess();
     exact.pid = kPid + 1;
-    exact.virtualMemory = tenDigitVm;
+    exact.virtualMemoryKB = tenDigitVm;
     exact.threadCount = exactThreads;
 
     testing::internal::CaptureStdout();

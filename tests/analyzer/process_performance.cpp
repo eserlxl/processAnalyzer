@@ -21,7 +21,7 @@
 #include <unistd.h>
 #include <vector>
 
-TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
+TEST(SetProcessNiceValueTest, SetsNiceValueOnChild) {
     ChildProcess child;
     const ProcessAnalyzer analyzer;
     errno = 0;
@@ -34,7 +34,7 @@ TEST(SetProcessPriorityTest, SetsPriorityOnChild) {
     }
 
     const int targetNice = initialNice + 1;
-    auto result = analyzer.setProcessPriority(child.pid(), targetNice);
+    auto result = analyzer.setProcessNiceValue(child.pid(), targetNice);
     if (!result.has_value() &&
         result.error() == utils::make_error_code(utils::UtilsError::analyzerPermissionDenied)) {
         GTEST_SKIP() << "setpriority not permitted in this environment";

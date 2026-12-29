@@ -63,8 +63,8 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::queryProcesses(
         switch (sortBy) {
             case ProcessSortField::pid:             return a.pid < b.pid;
             case ProcessSortField::ppid:            return a.ppid < b.ppid;
-            case ProcessSortField::rss:             return a.residentMemory < b.residentMemory;
-            case ProcessSortField::vmsize:          return a.virtualMemory < b.virtualMemory;
+            case ProcessSortField::rss:             return a.residentMemoryKB < b.residentMemoryKB;
+            case ProcessSortField::vmsize:          return a.virtualMemoryKB < b.virtualMemoryKB;
             case ProcessSortField::startTime:       return a.startTimeTicks < b.startTimeTicks;
             case ProcessSortField::cpuTime:
                 return static_cast<unsigned long long>(a.cpuUserTimeTicks) + a.cpuKernelTimeTicks

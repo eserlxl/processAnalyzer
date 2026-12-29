@@ -19,8 +19,8 @@ struct ProcessInfo {
     std::string username = "Unknown";
     std::string name = "Unknown";
     std::string state = "?";
-    long long residentMemory = 0; // in KB
-    long long virtualMemory = 0;  // in KB
+    long long residentMemoryKB = 0;
+    long long virtualMemoryKB = 0;
     long threadCount = 0;
     std::string cmdline;
 

@@ -50,8 +50,8 @@ bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) 
     if (filter.uidFilter && (!pInfo.uidKnown || pInfo.uid != *filter.uidFilter)) return false;
     if (filter.userFilter && (!pInfo.uidKnown || pInfo.username != *filter.userFilter)) return false;
     if (!applyRangeFilter(filter.minThreads, filter.maxThreads, pInfo.threadCount)) return false;
-    if (!applyRangeFilter(filter.minResidentMemoryKB, filter.maxResidentMemoryKB, pInfo.residentMemory)) return false;
-    if (!applyRangeFilter(filter.minVirtualMemoryKB, filter.maxVirtualMemoryKB, pInfo.virtualMemory)) return false;
+    if (!applyRangeFilter(filter.minResidentMemoryKB, filter.maxResidentMemoryKB, pInfo.residentMemoryKB)) return false;
+    if (!applyRangeFilter(filter.minVirtualMemoryKB, filter.maxVirtualMemoryKB, pInfo.virtualMemoryKB)) return false;
     if (!applyRangeFilter(filter.minPriority, filter.maxPriority, pInfo.priority)) return false;
 
     // An empty path is an unknown one, so a pattern such as "not below /usr" must not take it for a match.

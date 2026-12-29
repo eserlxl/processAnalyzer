@@ -89,7 +89,7 @@ int runRenice(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::cerr << "Internal error: renice command requires a PID and a nice value.\n";
         return ExitStatus::error;
     }
-    auto result = analyzer.setProcessPriority(*args.pid, *args.niceValue);
+    auto result = analyzer.setProcessNiceValue(*args.pid, *args.niceValue);
     if (!result) {
         std::cerr << "Error setting nice value " << *args.niceValue
                   << " on process " << *args.pid << ": "
@@ -390,10 +390,10 @@ int printSystemJson(const SystemReport& report) {
     }
     if (const auto& r = report.memory; check(r, "memory")) {
         std::ostringstream s;
-        s << R"("memory_kb": {"total": )" << r->memTotal << ", \"free\": " << r->memFree
-          << ", \"available\": " << r->memAvailable << ", \"buffers\": " << r->buffers
-          << ", \"cached\": " << r->cached << ", \"swap_total\": " << r->swapTotal
-          << ", \"swap_free\": " << r->swapFree << "}";
+        s << R"("memory_kb": {"total": )" << r->totalKB << ", \"free\": " << r->freeKB
+          << ", \"available\": " << r->availableKB << ", \"buffers\": " << r->buffersKB
+          << ", \"cached\": " << r->cachedKB << ", \"swap_total\": " << r->swapTotalKB
+          << ", \"swap_free\": " << r->swapFreeKB << "}";
         members.push_back(s.str());
     }
     if (const auto& r = report.disks; check(r, "disk usage")) {
@@ -544,15 +544,15 @@ int printSystemText(const SystemReport& report) {
         const auto& mem = *report.memory;
         constexpr unsigned long kbPerMib = 1024;
         std::cout << "\n=== Memory (MiB) ===\n";
-        std::cout << std::left << std::setw(labelWidth) << "Total:" << mem.memTotal / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Free:" << mem.memFree / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Available:" << mem.memAvailable / kbPerMib
+        std::cout << std::left << std::setw(labelWidth) << "Total:" << mem.totalKB / kbPerMib << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Free:" << mem.freeKB / kbPerMib << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Available:" << mem.availableKB / kbPerMib
                   << " (usable by new programs)\n";
-        std::cout << std::left << std::setw(labelWidth) << "Buffers:" << mem.buffers / kbPerMib << "\n";
-        std::cout << std::left << std::setw(labelWidth) << "Cached:" << mem.cached / kbPerMib << "\n";
-        if (mem.swapTotal > 0) {
-            std::cout << std::left << std::setw(labelWidth) << "Swap Total:" << mem.swapTotal / kbPerMib << "\n";
-            std::cout << std::left << std::setw(labelWidth) << "Swap Free:" << mem.swapFree / kbPerMib << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Buffers:" << mem.buffersKB / kbPerMib << "\n";
+        std::cout << std::left << std::setw(labelWidth) << "Cached:" << mem.cachedKB / kbPerMib << "\n";
+        if (mem.swapTotalKB > 0) {
+            std::cout << std::left << std::setw(labelWidth) << "Swap Total:" << mem.swapTotalKB / kbPerMib << "\n";
+            std::cout << std::left << std::setw(labelWidth) << "Swap Free:" << mem.swapFreeKB / kbPerMib << "\n";
         }
     }
     // Disk usage
@@ -729,7 +729,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     const auto& p = procs[i];
                     if (i != 0) { out << ", "; }
                     out << R"({"pid": )" << p.pid
-                        << R"(, "rss_kb": )" << p.residentMemory
+                        << R"(, "rss_kb": )" << p.residentMemoryKB
                         << R"(, "name": ")" << jsonEscape(p.name) << "\"}";
                 }
                 out << "]";
@@ -744,7 +744,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& p = procs[i];
                 std::cout << std::left << std::setw(pidWidth) << p.pid
-                          << ' ' << std::right << std::setw(ioWidth) << p.residentMemory
+                          << ' ' << std::right << std::setw(ioWidth) << p.residentMemoryKB
                           << "  " << std::left << escapeForTerminal(p.name) << "\n";
             }
             return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;

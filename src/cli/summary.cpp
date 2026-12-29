@@ -17,8 +17,8 @@ ProcessSummary summarizeProcesses(const std::vector<ProcessInfo>& processes) {
             ++summary.zombieCount;
         }
         summary.totalThreads += info.threadCount;
-        summary.totalResidentMemoryKB += info.residentMemory;
-        summary.totalVirtualMemoryKB += info.virtualMemory;
+        summary.totalResidentMemoryKB += info.residentMemoryKB;
+        summary.totalVirtualMemoryKB += info.virtualMemoryKB;
     }
     return summary;
 }

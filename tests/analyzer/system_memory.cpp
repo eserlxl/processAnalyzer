@@ -35,13 +35,13 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
     auto result = analyzer.getSystemMemoryInfo();
     ASSERT_TRUE(result.has_value());
     const SystemMemoryInfo& info = result.value();
-    EXPECT_EQ(info.memTotal, kMemTotal);
-    EXPECT_EQ(info.memFree, kMemFree);
-    EXPECT_EQ(info.memAvailable, kMemAvailable);
-    EXPECT_EQ(info.buffers, kBuffers);
-    EXPECT_EQ(info.cached, kCached);
-    EXPECT_EQ(info.swapTotal, kSwapTotal);
-    EXPECT_EQ(info.swapFree, kSwapFree);
+    EXPECT_EQ(info.totalKB, kMemTotal);
+    EXPECT_EQ(info.freeKB, kMemFree);
+    EXPECT_EQ(info.availableKB, kMemAvailable);
+    EXPECT_EQ(info.buffersKB, kBuffers);
+    EXPECT_EQ(info.cachedKB, kCached);
+    EXPECT_EQ(info.swapTotalKB, kSwapTotal);
+    EXPECT_EQ(info.swapFreeKB, kSwapFree);
 }
 
 TEST_F(GetSystemMemoryInfoTest, MissingMeminfoReturnsError) {
@@ -60,7 +60,7 @@ TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {
 }
 
 TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoWithoutSwapFields) {
-    // Meminfo with no swap lines — swapTotal and swapFree must default to 0.
+    // Meminfo with no swap lines — swapTotalKB and swapFreeKB must default to 0.
     mockProc.createFileAt("meminfo",
         "MemTotal:      16384 kB\n"
         "MemFree:        8192 kB\n"
@@ -71,8 +71,8 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoWithoutSwapFields) {
     auto result = analyzer.getSystemMemoryInfo();
     ASSERT_TRUE(result.has_value());
     const SystemMemoryInfo& info = result.value();
-    EXPECT_EQ(info.memTotal, 16384UL);
-    EXPECT_EQ(info.memFree, 8192UL);
-    EXPECT_EQ(info.swapTotal, 0UL);
-    EXPECT_EQ(info.swapFree, 0UL);
+    EXPECT_EQ(info.totalKB, 16384UL);
+    EXPECT_EQ(info.freeKB, 8192UL);
+    EXPECT_EQ(info.swapTotalKB, 0UL);
+    EXPECT_EQ(info.swapFreeKB, 0UL);
 }

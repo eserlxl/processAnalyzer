@@ -39,8 +39,8 @@ ProcessInfo makeProcess() {
     p.cmdline = "/usr/bin/firefox --no-remote";
     p.executablePath = "/usr/bin/firefox";
     p.threadCount = kProcThreads;
-    p.residentMemory = kProcRssKb;
-    p.virtualMemory = kProcVmKb;
+    p.residentMemoryKB = kProcRssKb;
+    p.virtualMemoryKB = kProcVmKb;
     p.priority = 0;
     return p;
 }
@@ -227,8 +227,8 @@ TEST(FilterHelpersTest, MemoryRangeEdges) {
     filter.minVirtualMemoryKB = kProcVmKb - 1;
     filter.maxVirtualMemoryKB = kProcVmKb + 1;
     for (const auto& [field, memory] : {
-             std::pair{"resident", &ProcessInfo::residentMemory},
-             std::pair{"virtual", &ProcessInfo::virtualMemory},
+             std::pair{"resident", &ProcessInfo::residentMemoryKB},
+             std::pair{"virtual", &ProcessInfo::virtualMemoryKB},
          }) {
         for (const int offset : {-2, -1, 1, 2}) {
             SCOPED_TRACE(std::string(field) + " " + std::to_string(offset));

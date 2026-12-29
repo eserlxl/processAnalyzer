@@ -135,7 +135,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_EQ(info.state, "R"); // default stat state
     EXPECT_TRUE(info.uidKnown);
     EXPECT_EQ(info.uid, kUid);
-    EXPECT_EQ(info.residentMemory, kRssKb);
+    EXPECT_EQ(info.residentMemoryKB, kRssKb);
     EXPECT_EQ(info.threadCount, kThreads);
     EXPECT_EQ(info.cmdline, "myproc --flag");
     EXPECT_EQ(info.executablePath, "/usr/bin/myproc");
@@ -414,7 +414,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsDoesNotParseEscapedStatusNameAsField
 
     auto result = analyzer.getProcessDetails(escapedNamePid);
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().residentMemory, 0LL);
+    EXPECT_EQ(result.value().residentMemoryKB, 0LL);
 }
 
 class ProcessRecordTest : public MockProcTest {
@@ -467,7 +467,7 @@ TEST_F(RecordNumbersTest, IgnoresDigitGroupingInTheGlobalLocale) {
     ASSERT_TRUE(record.has_value());
     EXPECT_TRUE(record->uidKnown);
     EXPECT_EQ(record->uid, std::numeric_limits<uid_t>::max());
-    EXPECT_EQ(record->residentMemory, 2048);
+    EXPECT_EQ(record->residentMemoryKB, 2048);
     EXPECT_EQ(record->threadCount, 3);
     EXPECT_TRUE(record->ioAvailable);
     EXPECT_EQ(record->ioReadBytes, 1);
@@ -498,7 +498,7 @@ TEST_F(RecordNumbersTest, ConvertsUnsignedVirtualBytesBeforeStoringKilobytes) {
 
     const auto record = ProcessAnalyzer(mockRootPath).getProcessDetails(pid);
     ASSERT_TRUE(record.has_value());
-    EXPECT_EQ(record->virtualMemory, std::numeric_limits<uint64_t>::max() / 1024);
+    EXPECT_EQ(record->virtualMemoryKB, std::numeric_limits<uint64_t>::max() / 1024);
     EXPECT_EQ(record->priority, -3);
     EXPECT_EQ(record->nice, -2);
 }
@@ -535,8 +535,8 @@ TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
         const auto record = analyzer.getProcessDetails(pid);
         ASSERT_TRUE(record.has_value());
         EXPECT_FALSE(record->uidKnown);
-        EXPECT_EQ(record->virtualMemory, 2);
-        EXPECT_EQ(record->residentMemory, 0);
+        EXPECT_EQ(record->virtualMemoryKB, 2);
+        EXPECT_EQ(record->residentMemoryKB, 0);
         EXPECT_EQ(record->threadCount, 3);
         EXPECT_FALSE(record->ioAvailable);
     }
@@ -802,7 +802,7 @@ TEST_F(ProcessRecordTest, SnapshotOpensSystemStatOnce) {
     EXPECT_EQ(records->front().uid, 100U);
     EXPECT_TRUE(records->front().startTimeKnown);
     EXPECT_EQ(records->front().startTimeUnix, bootTime + (startTicks / ticksPerSecond));
-    EXPECT_EQ(records->front().residentMemory, pages * ::sysconf(_SC_PAGESIZE) / 1024);
+    EXPECT_EQ(records->front().residentMemoryKB, pages * ::sysconf(_SC_PAGESIZE) / 1024);
     EXPECT_EQ(records->back().startTimeUnix, bootTime);
 
     int opens = 0;

@@ -69,7 +69,7 @@ target_link_libraries(my_app PRIVATE processAnalyzerLib)
 int main() {
     ProcessAnalyzer analyzer;
     for (const auto& process : analyzer.streamProcesses()) {
-        std::cout << process.pid << " " << process.residentMemory << " KB\n";
+        std::cout << process.pid << " " << process.residentMemoryKB << " KB\n";
     }
 }
 ```

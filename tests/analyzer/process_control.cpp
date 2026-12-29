@@ -33,7 +33,7 @@ void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError rea
                    const CpuSet& affinity = CpuSet{{0}}) {
     const std::array results{
         target.sendSignal(pid, 0),
-        target.setProcessPriority(pid, 0),
+        target.setProcessNiceValue(pid, 0),
         target.setProcessCpuAffinity(pid, affinity),
     };
     for (const auto& result : results) {
@@ -191,7 +191,7 @@ TEST(ProcessControlGuardTest, ReportsRefusedPriority) {
     const ChildProcess child;
     EXPECT_EXIT({
         if (!refuseSystemCalls({SYS_setpriority}, EACCES)) ::_exit(2);
-        const auto result = analyzer.setProcessPriority(child.pid(), 0);
+        const auto result = analyzer.setProcessNiceValue(child.pid(), 0);
         ::_exit(!result && result.error() == utils::UtilsError::analyzerPermissionDenied ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }

@@ -48,8 +48,8 @@ TEST(SystemReportTest, ShowsEveryValue) {
         },
         .loadAverage = SystemLoadAverage{.oneMin = 0.25, .fiveMin = 1.5, .fifteenMin = 17.75},
         .memory = SystemMemoryInfo{
-            .memTotal = 16777216, .memFree = 2097152, .memAvailable = 8388608, .buffers = 524288, .cached = 4194304,
-            .swapTotal = 3145728, .swapFree = 1048576,
+            .totalKB = 16777216, .freeKB = 2097152, .availableKB = 8388608, .buffersKB = 524288, .cachedKB = 4194304,
+            .swapTotalKB = 3145728, .swapFreeKB = 1048576,
         },
         .disks = std::vector<MountPointInfo>{
             {.mountPoint = "/", .filesystemType = "ext4", .device = "/dev/sda1",
@@ -229,7 +229,7 @@ TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
     auto report = unreadableReport();
     report.perCpuUsage = PerCpuUsage{};
     constexpr SystemMemoryInfo withoutSwap{
-        .memTotal = 5120, .memFree = 4096, .memAvailable = 3072, .buffers = 2048, .cached = 1024,
+        .totalKB = 5120, .freeKB = 4096, .availableKB = 3072, .buffersKB = 2048, .cachedKB = 1024,
     };
     report.memory = withoutSwap;
     report.disks.emplace();

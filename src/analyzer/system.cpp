@@ -166,13 +166,13 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
 
     SystemMemoryInfo info;
     const auto targets = std::to_array<std::pair<std::string_view, unsigned long*>>({
-        {"MemTotal:", &info.memTotal},
-        {"MemFree:", &info.memFree},
-        {"MemAvailable:", &info.memAvailable},
-        {"Buffers:", &info.buffers},
-        {"Cached:", &info.cached}, // not "SwapCached:"
-        {"SwapTotal:", &info.swapTotal},
-        {"SwapFree:", &info.swapFree},
+        {"MemTotal:", &info.totalKB},
+        {"MemFree:", &info.freeKB},
+        {"MemAvailable:", &info.availableKB},
+        {"Buffers:", &info.buffersKB},
+        {"Cached:", &info.cachedKB}, // not "SwapCached:"
+        {"SwapTotal:", &info.swapTotalKB},
+        {"SwapFree:", &info.swapFreeKB},
     });
 
     std::istringstream iss{*content};
@@ -187,7 +187,7 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
             }
         }
     }
-    if (info.memTotal == 0) {
+    if (info.totalKB == 0) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
     }
     return info;

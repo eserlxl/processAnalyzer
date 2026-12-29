@@ -16,8 +16,8 @@ ProcessInfo makeProc(const std::string& state, long threads, long long rss, long
     ProcessInfo info;
     info.state = state;
     info.threadCount = threads;
-    info.residentMemory = rss;
-    info.virtualMemory = vm;
+    info.residentMemoryKB = rss;
+    info.virtualMemoryKB = vm;
     return info;
 }
 } // namespace

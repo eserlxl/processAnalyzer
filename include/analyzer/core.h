@@ -84,8 +84,8 @@ public:
     //- Process Control
     [[nodiscard]] utils::Result<void> sendSignal(int pid, int signal) const;
 
-    //- Process Performance. Priority and affinity belong to a thread: for a process, its main thread.
-    [[nodiscard]] utils::Result<void> setProcessPriority(int pid, int niceValue) const;
+    //- Process Performance. Nice value and affinity belong to a thread: for a process, its main thread.
+    [[nodiscard]] utils::Result<void> setProcessNiceValue(int pid, int niceValue) const;
     [[nodiscard]] utils::Result<CpuSet> getProcessCpuAffinity(int pid) const;
     [[nodiscard]] utils::Result<void> setProcessCpuAffinity(int pid, const CpuSet& affinity) const;
     [[nodiscard]] utils::Result<std::vector<ProcessUsage>> getProcessUsage(

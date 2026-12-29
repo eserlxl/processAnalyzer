@@ -10,13 +10,13 @@
 #include <cstdint>
 
 struct SystemMemoryInfo {
-    unsigned long memTotal = 0;       // In kB
-    unsigned long memFree = 0;        // In kB
-    unsigned long memAvailable = 0;   // In kB
-    unsigned long buffers = 0;        // In kB
-    unsigned long cached = 0;         // In kB
-    unsigned long swapTotal = 0;      // In kB
-    unsigned long swapFree = 0;       // In kB
+    unsigned long totalKB = 0;
+    unsigned long freeKB = 0;
+    unsigned long availableKB = 0;
+    unsigned long buffersKB = 0;
+    unsigned long cachedKB = 0;
+    unsigned long swapTotalKB = 0;
+    unsigned long swapFreeKB = 0;
 };
 
 struct SystemLoadAverage {

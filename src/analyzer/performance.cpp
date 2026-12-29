@@ -140,7 +140,7 @@ utils::Result<void> ProcessAnalyzer::setProcessCpuAffinity(int pid, const CpuSet
     return Internal::controlResult(::sched_setaffinity(pid, sizeof(mask), &mask));
 }
 
-utils::Result<void> ProcessAnalyzer::setProcessPriority(int pid, int niceValue) const {
+utils::Result<void> ProcessAnalyzer::setProcessNiceValue(int pid, int niceValue) const {
     const auto check = Internal::checkControlTarget(procPath, pid);
     if (!check) return check;
     return Internal::controlResult(::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceValue));
