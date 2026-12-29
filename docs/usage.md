@@ -20,6 +20,7 @@ This document provides detailed instructions for using the `processAnalyzer` com
   - [Sort Field Reference](#sort-field-reference)
   - [Output Control](#output-control)
   - [Column Reference](#column-reference)
+  - [Command JSON Formats](#command-json-formats)
   - [Inspection Options](#inspection-options)
   - [General Options](#general-options)
 - [Practical Examples](#-practical-examples)
@@ -89,7 +90,7 @@ The `show` command reports details for one process. `pid <PID>` is shorthand for
 **Description:**
 Use this command for detailed diagnostics of a specific process. You can include information about its children, open files, network connections, and threads. Accessing certain details may require `sudo` privileges.
 
-The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (ticks), CPU kernel time (ticks), I/O read bytes, I/O write bytes, and full command line.
+The vertical output includes: PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and full command line.
 
 **Example:**
 ```bash
@@ -109,7 +110,7 @@ The `system` command prints a snapshot of system-wide resource usage.
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls. `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available, buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — device, mount point and total, free and available space in GiB for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type. As in `df`, available is what ordinary users can still write. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets.
@@ -129,7 +130,7 @@ still prints the sections that succeeded (in both text and JSON output). It
 exits with status 1 only when no section could be read. When swap is disabled,
 the text report leaves it out and JSON reports `swap_total` and `swap_free` as 0.
 JSON gives memory in KB, filesystem space in bytes, and rates that can have a
-fraction.
+fraction. See [`system` JSON](#system-json) for every key.
 
 For **live monitoring**, pass `--watch [SECONDS]` to refresh the report until
 interrupted with Ctrl-C.
@@ -170,7 +171,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--count N` — limit the output to the top `N` processes (default 15).
 - `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a child process ends, its bytes move to its parent, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
-- `--output json` — emit the ranking as a JSON array instead of a table.
+- `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--watch [SECONDS]` — refresh the ranking until interrupted with Ctrl-C. The interval is a pause of whole seconds after each frame, 2 by default. On a terminal, the previous ranking stays visible during sampling. The screen clears just before the new ranking appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
@@ -188,7 +189,8 @@ it cannot read. It reports the total count, counts by state, zombies, threads,
 and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
 several times, once per process that has them resident. The filters in
 [Filtering Options](#filtering-options) select what it counts, with the exception
-of the connection filters. The only other option is `--output json`.
+of the connection filters. The only other option is `--output json` (see
+[`summary` JSON](#summary-json)).
 
 ```bash
 # Summary of readable processes
@@ -354,9 +356,9 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `cmdline` | Full command line |
 | `cwd` | Current working directory |
 | `exec-path` | Executable path |
-| `cpu-time` | Combined user+kernel CPU ticks |
-| `cpu-user-time` | User-space CPU ticks |
-| `cpu-kernel-time` | Kernel-space CPU ticks |
+| `cpu-time` | Combined user and kernel CPU time |
+| `cpu-user-time` | User-space CPU time |
+| `cpu-kernel-time` | Kernel-space CPU time |
 | `io-read` | Bytes fetched from storage |
 | `io-write` | Bytes handed over for storage, including cancelled writes |
 | `priority` | Kernel priority, not the nice value |
@@ -391,10 +393,20 @@ search for `tcp` or `udp`, or if a filter for executable paths or connections
 had to skip processes that only root can inspect. `show` and `pid` report a
 missing process on standard error and exit with status 1.
 
-Unknown UIDs, start times, elapsed times, and unreadable I/O counters appear
-as `N/A` in tables, vertical reports, CSV, and `--field` output, and as `null`
-in JSON and NDJSON. Executable paths and working directories that cannot be read
-stay empty in every format.
+Unknown UIDs, usernames, start times, elapsed times, executable paths, working
+directories, and unreadable I/O counters appear as `N/A` in tables, vertical
+reports, CSV, and `--field` output, and as `null` in JSON and NDJSON. An empty
+command line stays an empty string (`""` in JSON, NDJSON, and single-column
+CSV), because kernel threads and ended processes have none.
+
+JSON emits an array of objects, NDJSON emits one compact JSON object per line,
+and CSV emits a header row followed by one row per process. All three use the
+machine keys in [Column Reference](#column-reference) (snake_case with units
+where applicable). Numeric columns are JSON numbers, not strings. `--columns`,
+`--field`, and `--sort-by` always take the column name, and `--field` prints
+the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
+seconds for `elapsed-time`, seconds with two decimals for CPU times, and `N/A`
+when unknown).
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,
@@ -410,36 +422,163 @@ program without a diagnostic.
 
 ### Column Reference
 
-Use these names with `--columns` or `--field`.
+Use the column name with `--columns` or `--field`. JSON, NDJSON, and the CSV
+header use the machine key.
 
-| Column | Description |
-| :--- | :--- |
-| `pid` | Process ID |
-| `ppid` | Parent process ID |
-| `uid` | Numeric user ID |
-| `user` | Username |
-| `name` | Process name |
-| `state` | State character (R, S, D, Z, T, …) |
-| `rss` | Resident set size (KB) |
-| `vm` | Virtual memory size (KB) |
-| `threads` | Thread count |
-| `cmdline` | Command line, with a space between its arguments. Tables cut it to 40 characters unless you add `--no-truncate-cmdline`. |
-| `start-time` | Process start timestamp (UTC) |
-| `elapsed-time` | Elapsed wall-clock time since start |
-| `exec-path` | Path to the executable |
-| `nice` | Nice value, from -20 to 19 |
-| `cwd` | Current working directory |
-| `cpu-time` | Total user and kernel CPU time (clock ticks) |
-| `cpu-user-time` | User CPU time (clock ticks) |
-| `cpu-kernel-time` | Kernel CPU time (clock ticks) |
-| `io-read` | Total bytes fetched from storage, which excludes cached reads. Like `io-write`, it includes the bytes of ended child processes. |
-| `io-write` | Bytes the process handed over for storage (`write_bytes`), including data deleted before it reached disk. Another process can cancel a write, so the CLI does not subtract `cancelled_write_bytes`. |
-| `priority` | Kernel priority (lower values mean higher priority) |
+| Column | Machine key | Type and unit | Meaning |
+| :--- | :--- | :--- | :--- |
+| `pid` | `pid` | integer | Process ID. |
+| `ppid` | `ppid` | integer | Parent process ID. |
+| `uid` | `uid` | integer or `null` | Real numeric user ID. `null` (`N/A`) when the owner could not be read. |
+| `user` | `user` | string or `null` | Real username, or numeric UID if no account matches. `null` (`N/A`) when the owner could not be read. |
+| `name` | `name` | string | Process name (Linux cuts user process names to 15 bytes). |
+| `state` | `state` | string | State character (`R`, `S`, `D`, `Z`, `T`, `t`, …). |
+| `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
+| `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
+| `threads` | `threads` | integer | Thread count. |
+| `cmdline` | `cmdline` | string | Command line, with a space between arguments. Empty string when absent or unreadable; never `null`. Tables cut it to 40 characters unless you add `--no-truncate-cmdline`. |
+| `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
+| `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the start time is unknown. |
+| `exec-path` | `exec_path` | string or `null` | Path to the executable. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
+| `nice` | `nice` | integer | Nice value, from -20 to 19. |
+| `cwd` | `cwd` | string or `null` | Current working directory. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
+| `cpu-time` | `cpu_time_seconds` | number (s) | Total user and kernel CPU time, formatted with two decimals. |
+| `cpu-user-time` | `cpu_user_time_seconds` | number (s) | User CPU time, formatted with two decimals. |
+| `cpu-kernel-time` | `cpu_kernel_time_seconds` | number (s) | Kernel CPU time, formatted with two decimals. |
+| `io-read` | `io_read_bytes` | integer (bytes) or `null` | Total bytes fetched from storage (excludes cached reads; includes ended child processes). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
+| `io-write` | `io_write_bytes` | integer (bytes) or `null` | Bytes handed over for storage (`write_bytes`, including cancelled writes and ended child processes). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
+| `priority` | `priority` | integer | Kernel priority (lower values mean higher priority). |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
 process. `ps` shows the effective user, which differs for a running set-user-ID
-program such as `su`. One KB is 1024 bytes. One clock tick is 1/100 second on
-common systems, and `getconf CLK_TCK` prints the ticks per second.
+program such as `su`. One KB is 1024 bytes. CPU times become `null` (`N/A`)
+only if the system clock tick rate cannot be queried.
+
+### Command JSON Formats
+
+In the tables below, a dot shows nesting (`load_average.one`) and `[]` shows a
+JSON array.
+
+#### `top` JSON
+
+`top --output json` emits a JSON array of objects (`[]` when no process
+matches). Each object contains `pid`, `name`, and the metric key or keys for
+the selected mode.
+
+| Key | Type and unit | Meaning |
+| :--- | :--- | :--- |
+| `[].pid` | integer | Process ID. |
+| `[].name` | string | Process name. |
+| `[].cpu_percent` | number (%) | Share of total machine CPU capacity over the 500 ms sample (default mode). |
+| `[].rss_kb` | integer (KB) | Resident set size in KB (`--mem` mode). |
+| `[].read_bytes_per_sec` | integer (bytes/s) or `null` | Storage read rate over the 500 ms sample (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
+| `[].write_bytes_per_sec` | integer (bytes/s) or `null` | Storage write rate over the 500 ms sample, including cancelled writes (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
+
+#### `summary` JSON
+
+`summary --output json` emits a single JSON object. No value is `null`.
+
+| Key | Type and unit | Meaning |
+| :--- | :--- | :--- |
+| `process_count` | integer | Number of matching readable processes. |
+| `by_state` | object (`string -> integer`) | Process count for each observed state letter (`{}` when none matched). |
+| `zombie_count` | integer | Number of processes in state `Z`. |
+| `total_threads` | integer | Sum of thread counts. |
+| `total_rss_kb` | integer (KB) | Sum of resident memory in KB (shared pages can be counted more than once). |
+| `total_vm_kb` | integer (KB) | Sum of virtual memory in KB. |
+
+#### `system` JSON
+
+`system --output json` emits a single JSON object. No value is `null`. If a
+section cannot be read or parsed, `system` reports the error on standard error
+and omits that section's key (or omits `cpu_usage_percent`,
+`cpu_iowait_percent`, and `cpu_steal_percent` together). If all sections fail,
+nothing is written to standard output and the command exits with status 1. A
+readable list section with no entries is emitted as `[]`.
+
+Specifically, `system_info` is omitted if `/proc/uptime` or `/proc/version`
+fails; `load_average` if `/proc/loadavg` fails; `cpu_usage_percent` /
+`cpu_iowait_percent` / `cpu_steal_percent`, `per_cpu`, `cpu_ticks`,
+`system_activity`, and `system_activity_rates` if their `/proc/stat` reads
+fail; `memory_kb` if `/proc/meminfo` fails or has zero `MemTotal`; `disk_usage`
+if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
+`/proc/net/dev` fails; and `disk_io_stats` and `disk_io_rates` if
+`/proc/diskstats` fails.
+
+| Key | Type and unit | Meaning |
+| :--- | :--- | :--- |
+| `system_info.hostname` | string | System hostname (empty if unreadable). |
+| `system_info.os_name` | string | OS name from `os-release` (defaults to `"Linux"`). |
+| `system_info.kernel_version` | string | First line of `/proc/version`. |
+| `system_info.uptime_seconds` | integer (s) | Whole seconds since boot. |
+| `load_average.one` | number | 1-minute load average. |
+| `load_average.five` | number | 5-minute load average. |
+| `load_average.fifteen` | number | 15-minute load average. |
+| `cpu_usage_percent` | number (%) | Total CPU utilization over the 200 ms sample (includes steal). |
+| `cpu_iowait_percent` | number (%) | Share of CPU time in I/O wait over the 200 ms sample. |
+| `cpu_steal_percent` | number (%) | Share of CPU time stolen by the host over the 200 ms sample. |
+| `per_cpu[].cpu_id` | integer | Logical CPU index (`0`, `1`, …). |
+| `per_cpu[].usage_percent` | number (%) | Utilization of that logical CPU over the 200 ms sample. |
+| `cpu_ticks.user` | integer (ticks) | User-mode CPU ticks since boot (includes `guest`). |
+| `cpu_ticks.nice` | integer (ticks) | Niced user-mode CPU ticks since boot (includes `guest_nice`). |
+| `cpu_ticks.system` | integer (ticks) | Kernel-mode CPU ticks since boot. |
+| `cpu_ticks.idle` | integer (ticks) | Idle CPU ticks since boot. |
+| `cpu_ticks.iowait` | integer (ticks) | I/O-wait CPU ticks since boot. |
+| `cpu_ticks.irq` | integer (ticks) | Hardware-interrupt CPU ticks since boot. |
+| `cpu_ticks.softirq` | integer (ticks) | Software-interrupt CPU ticks since boot. |
+| `cpu_ticks.steal` | integer (ticks) | Stolen CPU ticks since boot. |
+| `cpu_ticks.guest` | integer (ticks) | Guest CPU ticks since boot. |
+| `cpu_ticks.guest_nice` | integer (ticks) | Niced guest CPU ticks since boot. |
+| `memory_kb.total` | integer (KB) | Total RAM (`MemTotal`). |
+| `memory_kb.free` | integer (KB) | Unused RAM (`MemFree`). |
+| `memory_kb.available` | integer (KB) | Estimate of RAM new programs can use (`MemAvailable`). |
+| `memory_kb.buffers` | integer (KB) | Kernel block buffers (`Buffers`). |
+| `memory_kb.cached` | integer (KB) | Page cache (`Cached`). |
+| `memory_kb.swap_total` | integer (KB) | Total swap space (`0` when swap is disabled). |
+| `memory_kb.swap_free` | integer (KB) | Free swap space (`0` when swap is disabled). |
+| `disk_usage[].mount_source` | string | Mount source from `/proc/mounts` (device path or filesystem source). |
+| `disk_usage[].mount_point` | string | Mount point path. |
+| `disk_usage[].filesystem_type` | string | Filesystem type (for example `ext4`, `overlay`). |
+| `disk_usage[].total_bytes` | integer (bytes) | Total filesystem capacity. |
+| `disk_usage[].free_bytes` | integer (bytes) | Total free space (including space reserved for root). |
+| `disk_usage[].available_bytes` | integer (bytes) | Free space available to ordinary users. |
+| `network_interfaces[].interface` | string | Network interface name. |
+| `network_interfaces[].rx_bytes` | integer (bytes) | Bytes received since interface creation. |
+| `network_interfaces[].tx_bytes` | integer (bytes) | Bytes transmitted since interface creation. |
+| `network_interfaces[].rx_packets` | integer | Packets received. |
+| `network_interfaces[].tx_packets` | integer | Packets transmitted. |
+| `network_interfaces[].rx_errors` | integer | Receive errors. |
+| `network_interfaces[].tx_errors` | integer | Transmit errors. |
+| `network_interfaces[].rx_dropped` | integer | Received packets dropped. |
+| `network_interfaces[].tx_dropped` | integer | Transmitted packets dropped. |
+| `network_interface_rates[].interface` | string | Network interface name. |
+| `network_interface_rates[].rx_bytes_per_sec` | number (bytes/s) | Receive byte rate over the 200 ms sample. |
+| `network_interface_rates[].tx_bytes_per_sec` | number (bytes/s) | Transmit byte rate over the 200 ms sample. |
+| `network_interface_rates[].rx_packets_per_sec` | number (packets/s) | Receive packet rate over the 200 ms sample. |
+| `network_interface_rates[].tx_packets_per_sec` | number (packets/s) | Transmit packet rate over the 200 ms sample. |
+| `disk_io_stats[].device` | string | Block device name from `/proc/diskstats`. |
+| `disk_io_stats[].reads_completed` | integer | Read operations completed. |
+| `disk_io_stats[].writes_completed` | integer | Write operations completed. |
+| `disk_io_stats[].sectors_read` | integer (sectors) | 512-byte sectors read. |
+| `disk_io_stats[].sectors_written` | integer (sectors) | 512-byte sectors written. |
+| `disk_io_stats[].reads_merged` | integer | Adjacent reads merged. |
+| `disk_io_stats[].writes_merged` | integer | Adjacent writes merged. |
+| `disk_io_stats[].read_time_ms` | integer (ms) | Total time spent reading. |
+| `disk_io_stats[].write_time_ms` | integer (ms) | Total time spent writing. |
+| `disk_io_stats[].ios_in_progress` | integer | I/O operations currently in progress. |
+| `disk_io_stats[].io_time_ms` | integer (ms) | Time spent with at least one I/O in progress. |
+| `disk_io_stats[].weighted_io_time_ms` | integer (ms) | I/O time weighted by concurrent I/O count. |
+| `disk_io_rates[].device` | string | Block device name from `/proc/diskstats`. |
+| `disk_io_rates[].reads_per_sec` | number (reads/s) | Completed reads per second over the 200 ms sample. |
+| `disk_io_rates[].writes_per_sec` | number (writes/s) | Completed writes per second over the 200 ms sample. |
+| `disk_io_rates[].sectors_read_per_sec` | number (sectors/s) | 512-byte sectors read per second over the 200 ms sample. |
+| `disk_io_rates[].sectors_written_per_sec` | number (sectors/s) | 512-byte sectors written per second over the 200 ms sample. |
+| `system_activity.context_switches` | integer | Context switches since boot. |
+| `system_activity.interrupts` | integer | Interrupts since boot. |
+| `system_activity.forks` | integer | Processes and threads created since boot. |
+| `system_activity_rates.context_switches_per_sec` | number (1/s) | Context switches per second over the 200 ms sample. |
+| `system_activity_rates.interrupts_per_sec` | number (1/s) | Interrupts per second over the 200 ms sample. |
+| `system_activity_rates.forks_per_sec` | number (1/s) | Processes and threads created per second over the 200 ms sample. |
 
 ### Inspection Options
 
@@ -455,7 +594,7 @@ CSV, JSON, NDJSON, or tree output.
 | :--- | :--- |
 | `--children` | Show direct child processes. |
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
-| `--threads` | Show the ID, state, CPU ticks in user and kernel mode, and name of each thread. |
+| `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
 | `--open-files` | List all files opened by the process. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
@@ -545,6 +684,9 @@ The process management commands `signal`, `renice`, and `affinity` accept positi
 
     # Count the number of processes using jq
     jq '. | length' myuser_processes.json
+
+    # List processes using more than 100 MiB of RSS
+    jq '.[] | select(.rss_kb > 102400) | {pid, name, rss_kb}' myuser_processes.json
     ```
 
 11. **Export specific columns to CSV**:
