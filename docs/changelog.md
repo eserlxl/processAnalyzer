@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `system` keeps the table of network interfaces aligned when a counter has more than 14 digits.
 - The hint after an unknown option names only options that the command accepts and that can still be added.
+- For a name or a user that begins with a dash, the message suggests `list --brief --name TEXT`, which prints the same five columns as `name`.
+- `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.

@@ -366,7 +366,7 @@ namespace {
             if (!value) return false;
             if (value->starts_with('-')) {
                 std::cerr << "Error: Expected a value for '" << command << "', got '"
-                          << *value << "'. Use list --" << command << " TEXT.\n";
+                          << *value << "'. Use list --brief --" << command << " TEXT.\n";
                 return false;
             }
             (command == "name" ? args.name : args.user) = *value;
@@ -735,6 +735,12 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             }
             args.stateFilter = state.front();
         } else if (arg == "--sort-by") {
+            const auto candidate = attachedValue.value_or(i + 1 < cliArgs.size() ? cliArgs[i + 1] : "");
+            if (candidate.starts_with('-') && stringToProcessSortField(candidate.substr(1))) {
+                std::cerr << "Error: Invalid sort field '" << candidate << "'. For descending order use --sort-by "
+                          << candidate.substr(1) << " --sort-order desc.\n";
+                return std::nullopt;
+            }
             const auto value = readValue("--sort-by");
             if (!value) return std::nullopt;
             args.sortBy = stringToProcessSortField(*value);

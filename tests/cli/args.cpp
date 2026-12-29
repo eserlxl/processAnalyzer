@@ -1152,6 +1152,11 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         ASSERT_TRUE(parsed->sortBy);
         EXPECT_EQ(*parsed->sortBy, expectedField);
 
+        const auto hint = std::format(
+            "Error: Invalid sort field '-{0}'. For descending order use --sort-by {0} --sort-order desc.\n", key);
+        expectRejection({"list", "--sort-by=-" + key}, {hint});
+        expectRejection({"list", "--sort-by", "-" + key}, {hint});
+
         for (const auto& [order, expectedOrder] : std::to_array<std::pair<const char*, SortOrder>>({
                  {"asc", SortOrder::asc}, {"desc", SortOrder::desc},
              })) {
@@ -1172,6 +1177,8 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         ASSERT_TRUE(field);
         EXPECT_EQ(field->singleField, key);
     }
+    expectRejection({"list", "--sort-by=-nice"}, {"Invalid sort field '-nice'.\n"});
+    expectRejection({"list", "--sort-by", "-nice"}, {"--sort-by needs a value, but '-nice' follows.\n"});
 }
 
 TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
@@ -1319,10 +1326,10 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
     EXPECT_EQ(attached->nameRegexPattern, "--brief");
 
     for (const char* dashWord : {"--brief", "--config", "-x", "-"}) {
-        expectRejection({"name", dashWord}, {std::string("'") + dashWord + "'", "Use list --name TEXT"});
-        expectRejection({"user", dashWord}, {std::string("'") + dashWord + "'", "Use list --user TEXT"});
+        expectRejection({"name", dashWord}, {std::string("'") + dashWord + "'", "Use list --brief --name TEXT"});
+        expectRejection({"user", dashWord}, {std::string("'") + dashWord + "'", "Use list --brief --user TEXT"});
     }
-    expectRejection({"user", "--name=worker"}, {"'--name=worker'", "Use list --user TEXT"});
+    expectRejection({"user", "--name=worker"}, {"'--name=worker'", "Use list --brief --user TEXT"});
 }
 
 TEST_F(OptionValueTest, ShowAcceptsPositionalPidAndRefusesSecondPid) {
