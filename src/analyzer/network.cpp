@@ -170,7 +170,7 @@ namespace {
 utils::Result<std::vector<NetworkConnection>> Internal::SocketTableCache::connections(pid_t pid) {
     std::error_code ec;
     std::filesystem::directory_iterator fds(procPath / std::to_string(pid) / "fd", ec);
-    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+    if (ec) return std::unexpected(processDirectoryError(procPath, ec));
 
     const auto directory = ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());

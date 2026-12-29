@@ -3,11 +3,17 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 #include "utils/types.h"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <cstring>
 #include <filesystem>
+#include <sys/inotify.h>
 #include <unistd.h>
 #include <vector>
 
@@ -91,4 +97,93 @@ TEST(LockedProcTest, ProcRootUnderLockedParentReturnsPermissionDenied) {
 
     auto stream = analyzer.streamPids();
     EXPECT_TRUE(stream.begin() == stream.end());
+}
+
+TEST(ProcRootErrorTest, PidFunctionsReportProcDirectoryErrorInsteadOfProcessNotFound) {
+    // Above Linux's PID_MAX_LIMIT so control calls can never target a real process.
+    constexpr int pid = 5000000;
+    const auto expectAllFailWith = [](const ProcessAnalyzer& analyzer, const std::error_code& expected) {
+        const auto check = [&](const auto& result, const char* call) {
+            ASSERT_FALSE(result.has_value()) << call;
+            EXPECT_EQ(result.error(), expected) << call << ": got " << result.error().message();
+        };
+        check(analyzer.getProcessDetails(pid), "getProcessDetails");
+        check(analyzer.getParentProcess(pid), "getParentProcess");
+        check(analyzer.getChildProcesses(pid), "getChildProcesses");
+        check(analyzer.getAllDescendantProcesses(pid), "getAllDescendantProcesses");
+        check(analyzer.getProcessThreads(pid), "getProcessThreads");
+        check(analyzer.getProcessEnvironment(pid), "getProcessEnvironment");
+        check(analyzer.getProcessMemoryMaps(pid), "getProcessMemoryMaps");
+        check(analyzer.getProcessResourceLimits(pid), "getProcessResourceLimits");
+        check(analyzer.getProcessCgroupInfo(pid), "getProcessCgroupInfo");
+        check(analyzer.getProcessOpenFileDetails(pid), "getProcessOpenFileDetails");
+        check(analyzer.getNetworkConnections(pid), "getNetworkConnections");
+        check(analyzer.getProcessCpuAffinity(pid), "getProcessCpuAffinity");
+        check(analyzer.sendSignal(pid, 0), "sendSignal");
+        check(analyzer.setProcessNiceValue(pid, 0), "setProcessNiceValue");
+        check(analyzer.setProcessCpuAffinity(pid, CpuSet{{0}}), "setProcessCpuAffinity");
+    };
+
+    MockProc mockProc("mock_proc_pid_root_errors");
+    const std::filesystem::path root = mockProc.getPath();
+
+    {
+        SCOPED_TRACE("missing proc directory");
+        expectAllFailWith(ProcessAnalyzer(root / "absent"),
+                          utils::make_error_code(utils::UtilsError::fileNotFound));
+    }
+    {
+        SCOPED_TRACE("regular file as proc directory");
+        mockProc.createFileAt("regular_file", "x");
+        expectAllFailWith(ProcessAnalyzer(root / "regular_file"),
+                          std::make_error_code(std::errc::not_a_directory));
+    }
+    if (::geteuid() != 0) {
+        for (const auto& [name, perms] : {
+                 std::pair{"locked", std::filesystem::perms::none},
+                 std::pair{"exec_only", std::filesystem::perms::owner_exec},
+             }) {
+            SCOPED_TRACE(name);
+            mockProc.createDirectoryAt(name);
+            const ScopedPermissionsGuard guard(root / name, perms);
+            expectAllFailWith(ProcessAnalyzer(root / name),
+                              utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+        }
+    }
+}
+
+TEST(ProcRootErrorTest, NormalProcessLookupDoesNotOpenProcDirectory) {
+    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+
+    MockProc mockProc("mock_proc_normal_lookup_no_root_open");
+    mockProc.buildProcess(kPidA).withName("parent").withParent(0).create();
+    mockProc.buildProcess(kPidB).withName("child").withParent(kPidA)
+        .withFd(3, "pipe:[12345]").create();
+    const ProcessAnalyzer analyzer(mockProc.getPath());
+    ASSERT_GE(::inotify_add_watch(events.get(), analyzer.getProcPath().c_str(), IN_OPEN), 0);
+
+    ASSERT_TRUE(analyzer.getProcessDetails(kPidB).has_value());
+    ASSERT_TRUE(analyzer.getParentProcess(kPidB).has_value());
+    ASSERT_TRUE(analyzer.getProcessOpenFileDetails(kPidB).has_value());
+    ASSERT_TRUE(analyzer.getNetworkConnections(kPidB).has_value());
+
+    constexpr std::size_t bufSize = (sizeof(inotify_event) + NAME_MAX + 1) * 8;
+    alignas(inotify_event) std::array<char, bufSize> buffer{};
+    int rootOpens = 0;
+    while (true) {
+        const ssize_t bytesRead = ::read(events.get(), buffer.data(), buffer.size());
+        if (bytesRead < 0) {
+            ASSERT_EQ(errno, EAGAIN);
+            break;
+        }
+        std::size_t offset = 0;
+        while (offset < static_cast<std::size_t>(bytesRead)) {
+            inotify_event event{};
+            std::memcpy(&event, buffer.data() + offset, sizeof(event));
+            if (event.len == 0) ++rootOpens;
+            offset += sizeof(event) + event.len;
+        }
+    }
+    EXPECT_EQ(rootOpens, 0);
 }

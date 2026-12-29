@@ -70,6 +70,7 @@ struct SocketTableCache {
 };
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);
+std::error_code processDirectoryError(const std::filesystem::path& procPath, const std::error_code& ec);
 bool isResourceExhaustion(const std::error_code& ec);
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);

@@ -270,7 +270,7 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
          !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
         if (const auto fd = utils::parseInteger<int>(it->path().filename().string())) fds.push_back(*fd);
     }
-    if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+    if (ec) return std::unexpected(Internal::processDirectoryError(procPath, ec));
 
     // In a saved proc tree a link can dangle. Below the real /proc it leads to its file until the descriptor is closed.
     struct statfs filesystem {};

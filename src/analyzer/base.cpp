@@ -16,15 +16,11 @@
 namespace {
 
 utils::Result<std::vector<ProcessInfo>> queryForParent(const ProcessAnalyzer& analyzer, int pid, const ProcessFilter& filter) {
-    const auto& procPath = analyzer.getProcPath();
-    const auto parent = Internal::checkDirectory(procPath / std::to_string(pid), utils::UtilsError::analyzerProcessNotFound);
-    if (parent) return analyzer.queryProcesses(filter);
-    if (parent.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(parent.error());
-
-    // A missing parent has no children, but the proc directory itself may be missing.
-    const auto check = Internal::checkDirectory(procPath);
-    if (!check) return std::unexpected(check.error());
-    return std::vector<ProcessInfo>{};
+    if (const auto parent = Internal::ProcessDirectory::open(analyzer.getProcPath(), pid); !parent) {
+        if (parent.error() == utils::UtilsError::analyzerProcessNotFound) return std::vector<ProcessInfo>{};
+        return std::unexpected(parent.error());
+    }
+    return analyzer.queryProcesses(filter);
 }
 
 } // namespace
@@ -60,9 +56,6 @@ std::generator<int> ProcessAnalyzer::streamPids() const {
 }
 
 utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
-    const auto check = Internal::checkDirectory(procPath);
-    if (!check) return std::unexpected(check.error());
-
     auto processInfoResult = getProcessDetails(pid);
     if (!processInfoResult) {
         return std::unexpected(processInfoResult.error());

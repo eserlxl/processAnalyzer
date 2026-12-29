@@ -24,12 +24,12 @@ namespace Internal {
 namespace {
 
 // The caller closes the descriptor.
-utils::Result<int> openDirectory(const fs::path& path, utils::UtilsError missingError) {
+utils::Result<int> openDirectory(const fs::path& path) {
     int fd;
     do {
         fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     } while (fd < 0 && errno == EINTR);
-    if (fd < 0) return std::unexpected(directoryError({errno, std::generic_category()}, missingError));
+    if (fd < 0) return std::unexpected(std::error_code(errno, std::generic_category()));
     return fd;
 }
 
@@ -40,8 +40,8 @@ utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath,
     if (utils::hasEmbeddedNul(path)) {
         return std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument));
     }
-    const auto fd = openDirectory(path, utils::UtilsError::analyzerProcessNotFound);
-    if (!fd) return std::unexpected(fd.error());
+    const auto fd = openDirectory(path);
+    if (!fd) return std::unexpected(processDirectoryError(procPath, fd.error()));
     return utils::Result<ProcessDirectory>{std::in_place, *fd, pid};
 }
 
@@ -101,6 +101,14 @@ std::error_code directoryError(const std::error_code& ec, utils::UtilsError miss
     return ec;
 }
 
+std::error_code processDirectoryError(const fs::path& procPath, const std::error_code& ec) {
+    const auto error = directoryError(ec, utils::UtilsError::analyzerProcessNotFound);
+    if (error == utils::UtilsError::analyzerProcessNotFound) {
+        if (const auto check = checkDirectory(procPath); !check) return check.error();
+    }
+    return error;
+}
+
 bool isResourceExhaustion(const std::error_code& ec) {
     return ec == std::errc::too_many_files_open || ec == std::errc::too_many_files_open_in_system
         || ec == std::errc::not_enough_memory;
@@ -132,7 +140,10 @@ utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(c
 }
 
 utils::Result<void> checkDirectory(const fs::path& path, utils::UtilsError missingError) {
-    return openDirectory(path, missingError).transform([](int fd) { ::close(fd); });
+    const auto fd = openDirectory(path);
+    if (!fd) return std::unexpected(directoryError(fd.error(), missingError));
+    ::close(*fd);
+    return {};
 }
 
 bool isNonLeaderThread(pid_t pid, std::string_view status) {
@@ -149,8 +160,11 @@ bool isNonLeaderThread(pid_t pid, std::string_view status) {
 
 utils::Result<void> checkControlTarget(const fs::path& procPath, pid_t pid) {
     const auto self = utils::readTextFile(procPath / "self/status");
-    // Any other failure, such as too many open files, says nothing about the proc tree.
-    if (pid > 0 && !self && self.error() != utils::UtilsError::fileNotFound) return std::unexpected(self.error());
+    if (pid > 0 && !self) {
+        if (const auto check = checkDirectory(procPath); !check) return std::unexpected(check.error());
+        // Any other failure, such as too many open files, says nothing about the proc tree.
+        if (self.error() != utils::UtilsError::fileNotFound) return std::unexpected(self.error());
+    }
     const auto number = std::to_string(::getpid());
     // NStgid lists the numbers of this process from the namespace of the mount down to its own, so a second
     // one means an outer namespace. A kernel without PID namespaces does not have that line.
