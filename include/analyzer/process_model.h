@@ -11,6 +11,7 @@
 #include <regex>
 #include <functional>
 #include <sys/types.h>
+#include "analyzer/network_model.h"
 
 struct ProcessInfo {
     pid_t pid = 0;
@@ -142,7 +143,8 @@ struct ProcessFilter {
         std::optional<uint16_t> remotePort;
         std::optional<std::string> remoteAddressContains; // Substring match
         std::optional<std::regex> remoteAddressRegex;    // Regex match
-        std::optional<std::string> protocol; // "TCP", "UDP", etc.
+        std::optional<SocketType> socketType;
+        std::optional<AddressFamily> addressFamily;
         std::optional<std::string> state;    // "LISTEN", "ESTABLISHED", etc.
     };
     std::optional<NetworkFilterCriteria> networkConnectionFilter;

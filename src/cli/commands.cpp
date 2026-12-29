@@ -179,7 +179,10 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
         netCrit.remotePort = args.networkRemotePort;
         if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
         if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);
-        netCrit.protocol = args.networkProtocol;
+        if (args.networkProtocol) {
+            netCrit.socketType = args.networkProtocol->starts_with("UDP") ? SocketType::udp : SocketType::tcp;
+            netCrit.addressFamily = args.networkProtocol->ends_with('6') ? AddressFamily::iPv6 : AddressFamily::iPv4;
+        }
         netCrit.state = args.networkState;
         filter.networkConnectionFilter = netCrit;
     }
@@ -214,7 +217,7 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
     if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
         const std::string protocol = *args.networkProtocol + "6";
         ProcessFilter ipv6 = filter;
-        ipv6.networkConnectionFilter->protocol = protocol;
+        ipv6.networkConnectionFilter->addressFamily = AddressFamily::iPv6;
         const auto matches = analyzer.queryProcesses(ipv6);
         if (matches && !matches->empty()) {
             std::cerr << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "

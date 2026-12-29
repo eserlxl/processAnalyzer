@@ -349,11 +349,18 @@ TEST_F(SocketTableTest, DecodesUdp6WithItsKind) {
     EXPECT_EQ(result->back().state, "ESTABLISHED");
 
     ProcessFilter filter;
-    filter.networkConnectionFilter.emplace().protocol = "UDP6";
+    auto& netFilter = filter.networkConnectionFilter.emplace();
+    netFilter.socketType = SocketType::udp;
+    netFilter.addressFamily = AddressFamily::iPv6;
     const auto matches = analyzer.queryProcesses(filter);
     ASSERT_TRUE(matches.has_value());
     ASSERT_EQ(matches->size(), 1U);
     EXPECT_EQ(matches->front().pid, pid);
+
+    netFilter.addressFamily = AddressFamily::iPv4;
+    const auto wrongFamily = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(wrongFamily.has_value());
+    EXPECT_TRUE(wrongFamily->empty());
 }
 
 class SocketNamespaceTest : public ::testing::Test {

@@ -46,14 +46,16 @@ ProcessInfo makeProcess() {
 }
 
 NetworkConnection makeConn(uint16_t localPort, const std::string& state,
-                           const std::string& protocol, const std::string& remoteAddr) {
+                           SocketType socketType, AddressFamily addressFamily,
+                           const std::string& remoteAddr) {
     NetworkConnection c;
-    c.protocol = protocol;
     c.localAddress = "127.0.0.1";
     c.remoteAddress = remoteAddr;
     c.localPort = localPort;
     c.remotePort = kHttpsRemotePort;
     c.state = state;
+    c.socketType = socketType;
+    c.addressFamily = addressFamily;
     return c;
 }
 
@@ -120,7 +122,9 @@ TEST(FilterHelpersTest, UnknownExecutablePathNeverMatches) {
 
 TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
     const auto process = makeProcess();
-    const std::vector<NetworkConnection> connections{makeConn(kSshPort, "LISTEN", "TCP", "10.0.0.5")};
+    const std::vector<NetworkConnection> connections{
+        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5")
+    };
     ProcessFilter filter;
     ProcessFilter::NetworkFilterCriteria networkFilter;
     struct StringFilterCase {
@@ -263,8 +267,8 @@ TEST(FilterHelpersTest, CustomPredicateGates) {
 
 TEST(FilterHelpersTest, NetworkFilterMatchesAnyConnection) {
     std::vector<NetworkConnection> conns{
-        makeConn(kSshPort, "LISTEN", "TCP", "0.0.0.0"),
-        makeConn(kAltHttpPort, "ESTABLISHED", "TCP", "10.0.0.5"),
+        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "0.0.0.0"),
+        makeConn(kAltHttpPort, "ESTABLISHED", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5"),
     };
     ProcessFilter::NetworkFilterCriteria crit;
     crit.localPort = kAltHttpPort;
@@ -273,7 +277,7 @@ TEST(FilterHelpersTest, NetworkFilterMatchesAnyConnection) {
 
 TEST(FilterHelpersTest, NetworkFilterNoMatch) {
     std::vector<NetworkConnection> conns{
-        makeConn(kSshPort, "LISTEN", "TCP", "0.0.0.0"),
+        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "0.0.0.0"),
     };
     ProcessFilter::NetworkFilterCriteria crit;
     crit.localPort = kUnusedPort;
@@ -286,7 +290,7 @@ TEST(FilterHelpersTest, FiltersMatchNoMoreThanTheyName) {
     EXPECT_FALSE(Internal::passesStaticFilters(filter, makeProcess()));
 
     // The connection has each of these values in another place or as a part of a longer one.
-    const std::vector connections{makeConn(kSshPort, "CLOSE_WAIT", "TCP6", "::ffff:10.0.0.5")};
+    const std::vector connections{makeConn(kSshPort, "CLOSE_WAIT", SocketType::tcp, AddressFamily::iPv6, "::ffff:10.0.0.5")};
     using Criteria = ProcessFilter::NetworkFilterCriteria;
     const auto matches = [&connections](auto member, const auto& value) {
         Criteria criteria;
@@ -295,10 +299,40 @@ TEST(FilterHelpersTest, FiltersMatchNoMoreThanTheyName) {
     };
     EXPECT_FALSE(matches(&Criteria::localPort, kHttpsRemotePort));
     EXPECT_FALSE(matches(&Criteria::remotePort, kSshPort));
-    EXPECT_FALSE(matches(&Criteria::protocol, "TCP"));
+    EXPECT_FALSE(matches(&Criteria::socketType, SocketType::udp));
+    EXPECT_FALSE(matches(&Criteria::addressFamily, AddressFamily::iPv4));
     EXPECT_FALSE(matches(&Criteria::state, "CLOSE"));
     EXPECT_FALSE(matches(&Criteria::remoteAddressContains, "127.0.0.1"));
     EXPECT_TRUE(matches(&Criteria::remoteAddressContains, "10.0.0")); // not only from the start
+}
+
+TEST(FilterHelpersTest, NetworkFilterMatchesSocketTypeAndAddressFamily) {
+    std::vector<NetworkConnection> conns{
+        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "0.0.0.0"),
+        makeConn(kAltHttpPort, "UNCONN", SocketType::udp, AddressFamily::iPv6, "*"),
+    };
+    // Protocol text is ignored; matching uses the typed fields only.
+    conns[0].protocol = "UDP6";
+    conns[1].protocol = "TCP";
+
+    ProcessFilter::NetworkFilterCriteria crit;
+    crit.socketType = SocketType::tcp;
+    EXPECT_TRUE(Internal::passesNetworkFilter(crit, conns));
+    crit.socketType = SocketType::unknown;
+    EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
+
+    crit = {};
+    crit.addressFamily = AddressFamily::iPv6;
+    EXPECT_TRUE(Internal::passesNetworkFilter(crit, conns));
+    crit.addressFamily = AddressFamily::unknown;
+    EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
+
+    crit.socketType = SocketType::tcp;
+    crit.addressFamily = AddressFamily::iPv4;
+    EXPECT_TRUE(Internal::passesNetworkFilter(crit, conns));
+
+    crit.addressFamily = AddressFamily::iPv6;
+    EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
 }
 
 TEST(FilterHelpersTest, NetworkFilterEmptyConnectionsFails) {
@@ -311,8 +345,8 @@ TEST(FilterHelpersTest, NetworkFilterRequiresAllCriteriaOnOneConnection) {
     // One connection matches the port, a different one matches the state;
     // no single connection matches both, so the filter must fail.
     std::vector<NetworkConnection> conns{
-        makeConn(kAltHttpPort, "LISTEN", "TCP", "0.0.0.0"),
-        makeConn(kSshPort, "ESTABLISHED", "TCP", "10.0.0.5"),
+        makeConn(kAltHttpPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "0.0.0.0"),
+        makeConn(kSshPort, "ESTABLISHED", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5"),
     };
     ProcessFilter::NetworkFilterCriteria crit;
     crit.localPort = kAltHttpPort;

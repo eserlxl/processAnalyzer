@@ -658,23 +658,29 @@ TEST_F(QueryNetworkFilterTest, FilterByConnectionStateNoMatch) {
     EXPECT_TRUE(result.value().empty());
 }
 
-TEST_F(QueryNetworkFilterTest, FilterByProtocolTcpMatches) {
+TEST_F(QueryNetworkFilterTest, FilterBySocketTypeAndAddressFamilyMatches) {
     ProcessFilter filter;
     ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.protocol = "TCP";
+    netCrit.socketType = SocketType::tcp;
+    netCrit.addressFamily = AddressFamily::iPv4;
     filter.networkConnectionFilter = netCrit;
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result.value().size(), 1U);
     EXPECT_EQ(result.value().front().pid, kNetPid);
+
+    filter.networkConnectionFilter->addressFamily = AddressFamily::iPv6;
+    auto ipv6Result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
+    ASSERT_TRUE(ipv6Result.has_value());
+    EXPECT_TRUE(ipv6Result.value().empty());
 }
 
-TEST_F(QueryNetworkFilterTest, FilterByProtocolUdpNoMatch) {
+TEST_F(QueryNetworkFilterTest, FilterBySocketTypeUdpNoMatch) {
     // The fixture only has a net/tcp entry; no UDP connections exist.
     ProcessFilter filter;
     ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.protocol = "UDP";
+    netCrit.socketType = SocketType::udp;
     filter.networkConnectionFilter = netCrit;
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);

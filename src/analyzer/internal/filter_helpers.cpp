@@ -71,7 +71,8 @@ bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
     return std::ranges::any_of(conns, [&netFilter](const NetworkConnection& conn) {
         if (netFilter.localPort && conn.localPort != *netFilter.localPort) return false;
         if (netFilter.remotePort && conn.remotePort != *netFilter.remotePort) return false;
-        if (netFilter.protocol && conn.protocol != *netFilter.protocol) return false;
+        if (netFilter.socketType && conn.socketType != *netFilter.socketType) return false;
+        if (netFilter.addressFamily && conn.addressFamily != *netFilter.addressFamily) return false;
         if (netFilter.state && conn.state != *netFilter.state) return false;
         return applyContainsFilter(netFilter.remoteAddressContains, conn.remoteAddress) &&
                applyRegexFilter(netFilter.remoteAddressRegex, conn.remoteAddress);

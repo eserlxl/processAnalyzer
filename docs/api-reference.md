@@ -113,7 +113,7 @@ System CPU percentages stay in 0–100% (whole machine for `getSystemCpuUsage()`
 | Process, parent, owner or state | `pidFilter`, `ppidFilter`, `uidFilter`, `userFilter`, `stateFilter` |
 | Case-sensitive substring or regular expression | `nameContains`, `nameRegex`, `cmdlineContains`, `cmdlineRegex`, `executablePathContains`, `executablePathRegex` |
 | Inclusive bounds | `minThreads`, `maxThreads`, `minPriority`, `maxPriority`, `minResidentMemoryKB`, `maxResidentMemoryKB`, `minVirtualMemoryKB`, `maxVirtualMemoryKB` |
-| At least one matching socket | `networkConnectionFilter` with `localPort`, `remotePort`, `remoteAddressContains`, `remoteAddressRegex`, `protocol` or `state` |
+| At least one matching socket | `networkConnectionFilter` with `localPort`, `remotePort`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily` or `state` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
 A process whose executable path is unknown, such as a kernel thread, matches no condition on the path, whatever the pattern.

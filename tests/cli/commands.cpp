@@ -288,8 +288,10 @@ protected:
 };
 
 TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
+    constexpr int ipv6Pid = 300;
     mockProc->buildProcess(parentPid).withName("server").withFd(3, "socket:[10001]").create();
     mockProc->buildProcess(workerPid).withName("client").withFd(3, "socket:[10002]").create();
+    mockProc->buildProcess(ipv6Pid).withName("server6").withFd(3, "socket:[10003]").withFd(4, "socket:[10004]").create();
     mockProc->createSocketTable(parentPid, "tcp",
         "header\n"
         "0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 10001\n");
@@ -297,12 +299,23 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     mockProc->createSocketTable(workerPid, "udp",
         "header\n"
         "0: 0100007F:C000 0A00000A:0035 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n");
+    mockProc->createSocketTable(ipv6Pid, "tcp6",
+        "header\n"
+        "0: 00000000000000000000000000000000:1F91 00000000000000000000000000000000:0000 02 "
+        "00000000:00000000 00:00000000 00000000 1000 0 10003\n");
+    mockProc->createSocketTable(ipv6Pid, "udp6",
+        "header\n"
+        "0: 00000000000000000000000000000000:1F92 00000000000000000000000000000000:0000 07 "
+        "00000000:00000000 00:00000000 00000000 1000 0 10004\n");
 
     expectPid("--local-port", "8080", parentPid);
     expectPid("--remote-port", "53", workerPid);
     expectPid("--remote-addr", "10.0.0", workerPid);
     expectPid("--remote-addr-regex", R"(^10\.)", workerPid);
+    expectPid("--net-protocol", "tcp", parentPid);
     expectPid("--net-protocol", "udp", workerPid);
+    expectPid("--net-protocol", "tcp6", ipv6Pid);
+    expectPid("--net-protocol", "udp6", ipv6Pid);
     expectPid("--net-state", "listen", parentPid);
 }
 
