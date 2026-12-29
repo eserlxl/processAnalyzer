@@ -28,9 +28,8 @@
 // Test suite for ProcessAnalyzer::queryProcesses (filtering + sorting).
 class QueryProcessesTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_query_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     // Named so the fixture data reads clearly and avoids magic-number literals.
     static constexpr pid_t kPidAlphaA = 10;
@@ -41,13 +40,7 @@ protected:
     static constexpr pid_t kRootPpid = 1;
     static constexpr pid_t kCharliePpid = 2;
 
-    QueryProcessesTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_query_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         // Two processes share the name "alpha" (different pids) so a descending
         // sort by name exercises the equal-key path that a strict-weak-ordering
         // violation in the comparator would corrupt.
@@ -58,11 +51,6 @@ protected:
         MockProc::ProcStatData sleeping;
         sleeping.state = 'S';
         mockProc->buildProcess(kPidCharlie).withName("charlie").withParent(kCharliePpid).withStat(sleeping).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 
     static std::vector<std::string> names(const std::vector<ProcessInfo>& procs) {
@@ -369,9 +357,8 @@ TEST_F(EmptyPredicateTest, StreamThrowsInvalidArgumentWhenIterationBegins) {
 // Fixture for filter integration tests requiring specific stat values.
 class QueryStatFilterTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_stat_filter_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr pid_t kLowPid = 600;
     static constexpr pid_t kHighPid = 601;
@@ -382,13 +369,7 @@ protected:
     static constexpr unsigned long kHighVsize = 100UL * 1024;
     static constexpr long kHighPriority = 15;
 
-    QueryStatFilterTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_stat_filter_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         MockProc::ProcStatData lowStat;
         lowStat.vsize = kLowVsize;
         lowStat.priority = kLowPriority;
@@ -398,11 +379,6 @@ protected:
         highStat.vsize = kHighVsize;
         highStat.priority = kHighPriority;
         mockProc->buildProcess(kHighPid).withName("high").withParent(1).withStat(highStat).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -465,29 +441,17 @@ TEST_F(QueryStatFilterTest, FilterByMaxPriorityExcludesHigh) {
 // Exercises the executablePathContains filter.
 class QueryExecPathFilterTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_exec_filter_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr pid_t kServerPid = 700;
     static constexpr pid_t kHelperPid = 701;
 
-    QueryExecPathFilterTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_exec_filter_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         mockProc->buildProcess(kServerPid).withName("server").withParent(1)
             .withExe("/usr/bin/server").create();
         mockProc->buildProcess(kHelperPid).withName("helper").withParent(1)
             .withExe("/usr/lib/helper").create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -587,9 +551,8 @@ TEST_F(SocketOwnerTest, UnsharedLookupsFitInMemoryWithManyUnrelatedSockets) {
 // should survive the filter.
 class QueryNetworkFilterTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_query_net_filter")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr pid_t kNetPid = 500;
     static constexpr pid_t kSilentPid = 501;
@@ -597,13 +560,7 @@ protected:
     static constexpr uint16_t kListeningPort = 8080;    // 0x1F90
     static constexpr uint16_t kNonListeningPort = 9999; // no process bound to this
 
-    QueryNetworkFilterTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_query_net_filter");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         mockProc->buildProcess(kNetPid).withName("netproc").withParent(1)
             .withFd(kSocketFd, "socket:[12345]").create();
         mockProc->buildProcess(kSilentPid).withName("silent").withParent(1).create();
@@ -613,11 +570,6 @@ protected:
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0\n";
         mockProc->createSocketTable(kNetPid, "tcp", tcpContent);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -944,9 +896,8 @@ TEST(QueryExecPathRegexFilter, FilterByExecPathRegexNoMatch) {
 
 class QueryNetworkRemoteFilterTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_query_net_remote")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr pid_t kListenPid = 840;
     static constexpr pid_t kEstabPid  = 841;
@@ -954,13 +905,7 @@ protected:
     static constexpr uint16_t kUnusedPort = 80;
     static constexpr int kSocketFdRemote = 10;
 
-    QueryNetworkRemoteFilterTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_query_net_remote");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         mockProc->buildProcess(kListenPid).withName("listener").withParent(1)
             .withFd(kSocketFdRemote, "socket:[22001]").create();
         mockProc->buildProcess(kEstabPid).withName("connected").withParent(1)
@@ -974,11 +919,6 @@ protected:
             "   1: 00000000:1F90 " + peer + " 01 00000000:00000000 00:00000000 00000000  1000        0 22002 1 0000000000000000 100 0 0 10 0\n";
         mockProc->createSocketTable(kListenPid, "tcp", tcpContent);
         mockProc->createSocketTable(kEstabPid, "tcp", tcpContent);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -1047,9 +987,8 @@ TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressContainsMatches) {
 // processes use numeric usernames.
 class QueryUidUserFilterTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_uid_user_filter_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr pid_t kLowUidPid    = 900;
     static constexpr pid_t kHighUidPid   = 901;
@@ -1057,22 +996,11 @@ protected:
     static constexpr uint32_t kHighUid   = 200;
     static constexpr uint32_t kAbsentUid = 999;
 
-    QueryUidUserFilterTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_uid_user_filter_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         mockProc->buildProcess(kLowUidPid).withName("low-uid").withParent(1)
             .withStatusField("Uid", "100\t200\t300\t400").create();
         mockProc->buildProcess(kHighUidPid).withName("high-uid").withParent(1)
             .withStatusField("Uid", "200\t100\t300\t400").create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 

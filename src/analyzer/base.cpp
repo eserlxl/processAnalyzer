@@ -31,10 +31,6 @@ utils::Result<std::vector<ProcessInfo>> queryForParent(const ProcessAnalyzer& an
 
 ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path path) : procPath(std::move(path)) {}
 
-void ProcessAnalyzer::setProcPath(const std::filesystem::path& newPath) {
-    procPath = newPath;
-}
-
 const std::filesystem::path& ProcessAnalyzer::getProcPath() const {
     return procPath;
 }

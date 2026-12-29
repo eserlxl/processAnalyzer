@@ -17,26 +17,15 @@
 
 class StreamTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_stream_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kPidA = 10;
     static constexpr int kPidB = 20;
 
-    StreamTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_stream_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPidA).withName("alpha").withParent(1).create();
         mockProc->buildProcess(kPidB).withName("bravo").withParent(1).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -115,11 +104,11 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
 TEST_F(StreamTest, StreamProcessesOnNonDirectoryYieldsNothingWithoutThrowing) {
     mockProc->createFileAt("not_a_directory", "x");
     const std::filesystem::path filePath = std::filesystem::path(mockProc->getPath()) / "not_a_directory";
-    analyzer.setProcPath(filePath);
+    const ProcessAnalyzer fileAnalyzer(filePath);
 
     std::vector<pid_t> pids;
     EXPECT_NO_THROW({
-        for (const auto& info : analyzer.streamProcesses()) {
+        for (const auto& info : fileAnalyzer.streamProcesses()) {
             pids.push_back(info.pid);
         }
     });
@@ -157,11 +146,11 @@ TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
 TEST_F(StreamTest, StreamPidsOnNonDirectoryYieldsNothingWithoutThrowing) {
     mockProc->createFileAt("not_a_directory_pids", "x");
     const std::filesystem::path filePath = std::filesystem::path(mockProc->getPath()) / "not_a_directory_pids";
-    analyzer.setProcPath(filePath);
+    const ProcessAnalyzer fileAnalyzer(filePath);
 
     std::vector<int> pids;
     EXPECT_NO_THROW({
-        for (int pid : analyzer.streamPids()) {
+        for (int pid : fileAnalyzer.streamPids()) {
             pids.push_back(pid);
         }
     });

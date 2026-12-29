@@ -168,10 +168,12 @@ protected:
         mockProc.createFileAt("diskstats", "   8       0 sda 10 0 20 1 30 0 40 2 0 3 3\n");
     }
 
-    void expectSuccess() {
-        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::ok);
+    void expectSuccess(ProcessAnalyzer& target) {
+        EXPECT_EQ(runCommand(args, target), ExitStatus::ok);
         EXPECT_TRUE(err.str().empty()) << err.str();
     }
+
+    void expectSuccess() { expectSuccess(analyzer); }
 
 private:
     std::ios outputFormat{nullptr};

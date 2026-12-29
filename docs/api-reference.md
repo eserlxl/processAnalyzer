@@ -25,10 +25,9 @@ ProcessAnalyzer analyzer;
 ```
 
 -   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
--   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads. Do not call it while you iterate over a stream, which keeps values of the old directory.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
-Several threads may call the const functions of one analyzer at the same time, but none while `setProcPath` runs. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
+Several threads may call any function of one analyzer at the same time. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
 
 ### Core Process Information
 

@@ -12,25 +12,14 @@
 
 class GetProcessCgroupInfoTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_cgroup_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kPid = 8200;
     static constexpr int kAbsentPid = 9999;
 
-    GetProcessCgroupInfoTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_cgroup_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPid).withName("cgroupproc").withParent(1).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 

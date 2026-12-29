@@ -641,10 +641,10 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
 
 TEST_F(WatchFrameTest, EmptyProcFolderStopsWatchAndLeavesScreenIntact) {
     MockProc emptyProc{"empty_watch_proc"};
-    analyzer.setProcPath(emptyProc.getPath());
+    ProcessAnalyzer empty(emptyProc.getPath());
     args.command = "top";
     args.topByMem = true;
-    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    EXPECT_EQ(runOnTerminal(empty), ExitStatus::error);
     EXPECT_EQ(err.str(), "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n");
     EXPECT_TRUE(out.str().empty()) << out.str();
 }
@@ -653,21 +653,21 @@ TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
     // Frame 1 has no match, then the proc folder disappears so frame 2 fails.
     class BreakProcOnFlushBuf : public std::stringbuf {
     public:
-        explicit BreakProcOnFlushBuf(ProcessAnalyzer& target) : analyzer(target) {}
+        explicit BreakProcOnFlushBuf(std::filesystem::path procFolder) : folder(std::move(procFolder)) {}
 
     protected:
         int sync() override {
-            analyzer.setProcPath(analyzer.getProcPath() / "absent");
+            std::filesystem::remove_all(folder);
             return 0;
         }
 
     private:
-        ProcessAnalyzer& analyzer;
+        std::filesystem::path folder;
     };
     args.command = "top";
     args.topByMem = true;
     args.name = "absent";
-    BreakProcOnFlushBuf buffer(analyzer);
+    BreakProcOnFlushBuf buffer(analyzer.getProcPath());
     const ScopedCoutBuf redirect(&buffer);
     EXPECT_EQ(runInFile(), ExitStatus::error);
     EXPECT_TRUE(buffer.str().starts_with("=== Top processes by resident memory ===\n")) << buffer.str();

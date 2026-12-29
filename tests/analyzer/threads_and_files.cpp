@@ -56,16 +56,10 @@ TEST_F(EndedProcessTest, MissingOrEmptyTaskFolderMeansTheProcessEnded) {
 
 class GetProcessThreadsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    GetProcessThreadsTest() : analyzer("/proc") {}
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_threads_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_threads_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPid).withName("main").withParent(1).create();
         // addProcess does not populate /proc/<pid>/task; each thread (including
         // the main thread, whose tid equals the pid) is added explicitly.
@@ -75,11 +69,6 @@ protected:
         MockProc::AddThreadOptions worker;
         worker.name = "worker";
         mockProc->addThread(kPid, kWorkerTid, worker);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -136,17 +125,10 @@ TEST_F(GetProcessThreadsTest, ReadsBothThreadsFromTheOriginalProcessAfterPidReus
 
 class GetOpenFilesTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
-
-    GetOpenFilesTest() : analyzer("/proc") {}
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_files_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_files_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         // A real regular file referenced by an absolute path so the fd target
         // begins with '/' and classifies as a file (the mock root is relative).
         mockProc->createFileAt("realfile", "x");
@@ -159,11 +141,6 @@ protected:
             .withFd(2, "anon_inode:[eventfd]")
             .withFd(3, realFile)
             .create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 

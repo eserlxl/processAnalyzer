@@ -17,27 +17,16 @@
 
 class GetProcessEnvironmentTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_environ_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kPid = 6000;
     static constexpr int kAbsentPid = 9999;
 
-    GetProcessEnvironmentTest() : analyzer("/proc") {}
-
     void SetUp() override {
         using namespace std::string_literals;
-        mockProc = std::make_unique<MockProc>("mock_proc_environ_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPid).withName("envproc").withParent(1).create();
         mockProc->createProcFile(kPid, "environ", "Z=first\0A=second\0Z=third\0Z=third\0DISPLAY=\0"s);
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 
@@ -58,8 +47,8 @@ TEST_F(GetProcessEnvironmentTest, ZombieHasAnEmptyEnvironment) {
     siginfo_t info{};
     ASSERT_EQ(::waitid(P_PID, static_cast<id_t>(child.pid()), &info, WEXITED | WNOWAIT), 0);
 
-    analyzer.setProcPath(originalProcPath);
-    const auto result = analyzer.getProcessEnvironment(child.pid());
+    ProcessAnalyzer realProc("/proc");
+    const auto result = realProc.getProcessEnvironment(child.pid());
     ASSERT_TRUE(result.has_value()) << result.error().message();
     EXPECT_TRUE(result->empty());
 
@@ -67,7 +56,7 @@ TEST_F(GetProcessEnvironmentTest, ZombieHasAnEmptyEnvironment) {
     args.command = "show";
     args.pid = child.pid();
     args.showEnv = true;
-    EXPECT_EQ(runCommand(args, analyzer), 0);
+    EXPECT_EQ(runCommand(args, realProc), 0);
 }
 
 TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {

@@ -68,9 +68,8 @@ extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, siz
 // Direct coverage for getProcessDetails parsing and the hierarchy/snapshot API.
 class ProcessDetailsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_details_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kInitPpid = 1;
     static constexpr int kStandalonePid = 4242;
@@ -83,13 +82,7 @@ protected:
     static constexpr long long kRssKb = 2048;
     static constexpr long kThreads = 4;
 
-    ProcessDetailsTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_details_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
-
         mockProc->buildProcess(kStandalonePid)
             .withName("myproc")
             .withParent(kInitPpid)
@@ -106,11 +99,6 @@ protected:
         mockProc->buildProcess(kChild1).withName("child1").withParent(kParent).create();
         mockProc->buildProcess(kChild2).withName("child2").withParent(kParent).create();
         mockProc->buildProcess(kGrand).withName("grand").withParent(kChild1).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 
     static std::vector<pid_t> sortedPids(const std::vector<ProcessInfo>& procs) {

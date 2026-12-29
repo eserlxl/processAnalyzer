@@ -13,9 +13,8 @@
 
 class GetProcessMemoryMapsTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_maps_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kPid = 7000;
     static constexpr int kNoMapsPid = 7001; // exists in mock but has no maps file
@@ -25,12 +24,7 @@ protected:
     static constexpr uint64_t kOffset = 0x1'0000'0000ULL;
     static constexpr uint64_t kInode = 4294967321; // over 32 bits
 
-    GetProcessMemoryMapsTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_maps_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPid).withName("mapproc").withParent(1).create();
 
         MockProc::ProcMapEntry fileMap;
@@ -53,11 +47,6 @@ protected:
 
         // Process with no maps file — used by MissingMapsFileReturnsError.
         mockProc->buildProcess(kNoMapsPid).withName("nomaps").withParent(1).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 

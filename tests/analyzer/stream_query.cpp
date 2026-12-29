@@ -18,28 +18,17 @@
 
 class StreamQueryProcessesTest : public ::testing::Test {
 protected:
-    ProcessAnalyzer analyzer;
-    std::filesystem::path originalProcPath;
-    std::unique_ptr<MockProc> mockProc;
+    std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_streamquery_test")};
+    ProcessAnalyzer analyzer{mockProc->getPath()};
 
     static constexpr int kPidAlpha = 100;
     static constexpr int kPidBravo = 200;
     static constexpr int kPidCharlie = 300;
 
-    StreamQueryProcessesTest() : analyzer("/proc") {}
-
     void SetUp() override {
-        mockProc = std::make_unique<MockProc>("mock_proc_streamquery_test");
-        originalProcPath = analyzer.getProcPath();
-        analyzer.setProcPath(mockProc->getPath());
         mockProc->buildProcess(kPidAlpha).withName("alpha_proc").withParent(1).create();
         mockProc->buildProcess(kPidBravo).withName("bravo_unique").withParent(1).create();
         mockProc->buildProcess(kPidCharlie).withName("charlie_proc").withParent(1).create();
-    }
-
-    void TearDown() override {
-        mockProc.reset();
-        analyzer.setProcPath(originalProcPath);
     }
 };
 

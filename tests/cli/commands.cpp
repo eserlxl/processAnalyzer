@@ -942,14 +942,14 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
 
 TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     const ChildProcess child; // It has the descriptors of this process and does not change them.
-    analyzer.setProcPath("/proc");
+    ProcessAnalyzer realProc("/proc");
     args.command = "show";
     args.pid = child.pid();
     args.selectedColumns.clear();
     args.showOpenFiles = true;
-    expectSuccess();
+    expectSuccess(realProc);
 
-    const auto files = analyzer.getProcessOpenFileDetails(child.pid()).value();
+    const auto files = realProc.getProcessOpenFileDetails(child.pid()).value();
     EXPECT_GT(files.size(), 1U);
     for (const auto& file : files) {
         EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: ", file.fd))) << file.fd << out.str();
@@ -990,7 +990,7 @@ TEST_F(CliCommandsTest, SectionsWithVerticalOutput) {
 }
 
 TEST_F(CliCommandsTest, UnreadableProcFolderExitsWithError) {
-    analyzer.setProcPath(analyzer.getProcPath() / "absent");
+    ProcessAnalyzer missing(analyzer.getProcPath() / "absent");
     for (const auto& words : std::to_array<std::vector<std::string>>({
              {"processAnalyzer", "list"}, {"processAnalyzer", "summary"}, {"processAnalyzer", "top"},
              {"processAnalyzer", "top", "--mem"}, {"processAnalyzer", "top", "--name", "worker"},
@@ -999,7 +999,7 @@ TEST_F(CliCommandsTest, UnreadableProcFolderExitsWithError) {
         err.str("");
         const auto parsed = parseCommand(words);
         ASSERT_TRUE(parsed);
-        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
+        EXPECT_EQ(runCommand(*parsed, missing), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with("Error ")) << err.str();
         EXPECT_EQ(out.str(), "");
     }
@@ -1305,21 +1305,21 @@ TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {
 
 TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
     const ChildProcess child;
-    analyzer.setProcPath("/proc");
+    ProcessAnalyzer realProc("/proc");
     args.command = "signal";
     args.pid = child.pid();
     args.signalNumber = 0;
-    expectSuccess();
+    expectSuccess(realProc);
     EXPECT_EQ(out.str(), "Process " + std::to_string(child.pid()) + " exists and can be signaled.\n");
 }
 
 TEST_F(CliCommandsTest, SignalReachesTheProcess) {
     const ChildProcess child;
-    analyzer.setProcPath("/proc");
+    ProcessAnalyzer realProc("/proc");
     args.command = "signal";
     args.pid = child.pid();
     args.signalNumber = SIGKILL; // A parent process cannot block this one.
-    expectSuccess();
+    expectSuccess(realProc);
     ASSERT_EQ(out.str(), std::format("Sent signal {} to process {}.\n", SIGKILL, child.pid()));
 
     int status = 0;
@@ -1334,11 +1334,11 @@ TEST_F(CliCommandsTest, ReniceSetsTheNiceValue) {
         GTEST_SKIP() << "setpriority() is not permitted here.";
     }
     const ChildProcess child;
-    analyzer.setProcPath("/proc");
+    ProcessAnalyzer realProc("/proc");
     args.command = "renice";
     args.pid = child.pid();
     args.niceValue = niceValue;
-    expectSuccess();
+    expectSuccess(realProc);
     EXPECT_EQ(out.str(), std::format("Set nice value of the main thread of process {} to {}.\n", child.pid(), niceValue));
     EXPECT_EQ(::getpriority(PRIO_PROCESS, static_cast<id_t>(child.pid())), niceValue);
 }
@@ -1386,11 +1386,11 @@ TEST_F(CliCommandsTest, ControlCommandsExitNoMatchForAbsentPid) {
 
 TEST_F(CliCommandsTest, AffinityPrintsTheCpusOfTheKernel) {
     const ChildProcess child;
-    analyzer.setProcPath("/proc");
+    ProcessAnalyzer realProc("/proc");
     args.command = "affinity";
     args.pid = child.pid();
     std::ranges::iota(args.affinityCpus.emplace(CPU_SETSIZE), 0); // more than this machine has
-    expectSuccess();
+    expectSuccess(realProc);
 
     cpu_set_t mask;
     ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
