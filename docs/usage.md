@@ -103,7 +103,7 @@ The `system` command prints a snapshot of system-wide resource usage (`./process
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
 - **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
-- **Disk Usage** — device, mount point, and total, free, and available space (in GiB, or MiB below 0.05 GiB) for each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
+- **Disk Usage** — total, free, and available space (in GiB, or MiB below 0.05 GiB), mount point, and device of each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
 - **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample), for the current network namespace. JSON adds the packets per second.
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`). The same disk can appear in several rows (disk, partition, mapped device), so do not add rows together.
@@ -125,11 +125,12 @@ For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#t
 ./processAnalyzer system --watch 1
 ```
 
-On a terminal, each frame is shortened to the size of the window, so that every
-section keeps its heading and a share of the rows. `(+3 lines)` behind a heading
-says how many lines of its section are missing, and a `~` at the end of a line
-that it was cut. For the complete report, run `system` without `--watch`, or send
-the output of `system --watch` to a file or a pipe.
+On a terminal, each frame is shortened to the size of the window. First every
+section gets its heading. The rows that are left go to the sections in turn, from
+the top, so the last ones show only a heading in a window of 24 rows.
+`(+3 lines)` behind a heading says how many lines of its section are missing, and
+a `~` at the end of a line that it was cut. For the complete report, run `system`
+without `--watch`, or send the output of `system --watch` to a file or a pipe.
 
 ---
 

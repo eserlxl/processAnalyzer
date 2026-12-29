@@ -573,17 +573,17 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
 }
 
 void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out) {
-    constexpr std::size_t minDeviceWidth = 20;
+    // The names come last, so that a small window cuts them and not the sizes.
     constexpr std::size_t minMountWidth = 24;
-    std::size_t deviceWidth = minDeviceWidth;
+    constexpr std::size_t minDeviceWidth = 20;
     std::size_t mountWidth = minMountWidth;
+    std::size_t deviceWidth = minDeviceWidth;
     for (const auto& mount : mounts) {
-        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.mountSource).size());
         mountWidth = std::max(mountWidth, escapeForTerminal(mount.mountPoint).size());
+        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.mountSource).size());
     }
-    const auto header = std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}", "Device", deviceWidth, "Mount Point", mountWidth,
-                                    "Total", "Free", "Avail");
-    out << header << '\n' << std::string(header.size(), '-') << '\n';
+    const auto header = std::format("{:>10} {:>10} {:>10} {:<{}} ", "Total", "Free", "Avail", "Mount Point", mountWidth);
+    out << header << "Device\n" << std::string(header.size() + deviceWidth, '-') << '\n';
     const auto formatSize = [](unsigned long long bytes) {
         constexpr double bytesPerMib = 1024.0 * 1024;
         constexpr double bytesPerGib = bytesPerMib * 1024;
@@ -595,9 +595,9 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
         return std::format("{:.1f} GiB", gib);
     };
     for (const auto& mount : mounts) {
-        out << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.mountSource), deviceWidth,
-                           escapeForTerminal(mount.mountPoint), mountWidth, formatSize(mount.totalSpaceBytes),
-                           formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
+        out << std::format("{:>10} {:>10} {:>10} {:<{}} {}\n", formatSize(mount.totalSpaceBytes),
+                           formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes),
+                           escapeForTerminal(mount.mountPoint), mountWidth, escapeForTerminal(mount.mountSource));
     }
 }
 

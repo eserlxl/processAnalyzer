@@ -124,10 +124,10 @@ Swap Total:         3072
 Swap Free:          1024
 
 === Disk Usage ===
-Device               Mount Point                   Total       Free      Avail
+     Total       Free      Avail Mount Point              Device
 ------------------------------------------------------------------------------
-/dev/sda1            /                         400.0 GiB  300.0 GiB  200.0 GiB
-/dev/sda2            /boot                       7.0 GiB    6.0 GiB    5.0 GiB
+ 400.0 GiB  300.0 GiB  200.0 GiB /                        /dev/sda1
+   7.0 GiB    6.0 GiB    5.0 GiB /boot                    /dev/sda2
 
 === Network Interfaces ===
 Interface             RX Bytes       TX Bytes     RX Packets     TX Packets

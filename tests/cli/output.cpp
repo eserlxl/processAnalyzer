@@ -560,14 +560,24 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
         .availableSpaceBytes = halfMibKib * kib,
     };
 
-    testing::internal::CaptureStdout();
-    printDiskTable({root, backup, small}, std::cout);
-    EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "Device                   Mount Point                       Total       Free      Avail\n"
+    std::ostringstream table;
+    printDiskTable({root, backup, small}, table);
+    EXPECT_EQ(table.view(),
+              "     Total       Free      Avail Mount Point                  Device\n"
               "--------------------------------------------------------------------------------------\n"
-              "/dev/mapper/root         /                               4.0 GiB    2.0 GiB    1.5 GiB\n"
-              "/dev/disk/by-label/yedek /run/media/alice/Yedek\\n2026 1024.0 GiB    1.0 GiB    0.0 MiB\n"
-              "/dev/sda1                /boot/efi                       0.1 GiB   51.0 MiB    0.5 MiB\n");
+              "   4.0 GiB    2.0 GiB    1.5 GiB /                            /dev/mapper/root\n"
+              "1024.0 GiB    1.0 GiB    0.0 MiB /run/media/alice/Yedek\\n2026 /dev/disk/by-label/yedek\n"
+              "   0.1 GiB   51.0 MiB    0.5 MiB /boot/efi                    /dev/sda1\n");
+
+    // A window that is too small for the names still shows every size.
+    constexpr std::size_t rows = 5;
+    constexpr std::size_t columns = 40;
+    EXPECT_EQ(fitReport("Disks\n" + table.str(), rows, columns),
+              "Disks\n"
+              "     Total       Free      Avail Mount ~\n"
+              "   4.0 GiB    2.0 GiB    1.5 GiB /     ~\n"
+              "1024.0 GiB    1.0 GiB    0.0 MiB /run/m~\n"
+              "   0.1 GiB   51.0 MiB    0.5 MiB /boot/~\n");
 }
 
 TEST(OutputTest, DefaultColumnsFullDetails) {
@@ -1043,10 +1053,10 @@ TEST(OutputTest, FitReportSharesRowsAndJoinsPairsAcrossSizes) {
         << "Buffers:            512\n"
         << "Cached:             4096\n"
         << "\n=== Disk Usage ===\n"
-        << "Device               Mount Point                   Total       Free      Avail\n"
+        << "     Total       Free      Avail Mount Point              Device\n"
         << "------------------------------------------------------------------------------\n"
-        << "/dev/sda1            /                         400.0 GiB  300.0 GiB  200.0 GiB\n"
-        << "/dev/sda2            /boot                       7.0 GiB    6.0 GiB    5.0 GiB\n"
+        << " 400.0 GiB  300.0 GiB  200.0 GiB /                        /dev/sda1\n"
+        << "   7.0 GiB    6.0 GiB    5.0 GiB /boot                    /dev/sda2\n"
         << "\n=== Network Interfaces ===\n"
         << "Interface             RX Bytes       TX Bytes     RX Packets     TX Packets\n"
         << "---------------------------------------------------------------------------\n"
