@@ -159,7 +159,9 @@ Each column key replaces \fB\-\fR with \fB_\fR and adds its unit (such as \fB_kb
 Numbers are emitted as numbers; start times are UTC ISO 8601 strings ending in \fBZ\fR, elapsed times are whole seconds, and CPU times are seconds with two decimals.
 Unknown values (such as unreadable owners, start times, executable paths, working directories, or I/O counters) are \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR; an empty command line stays empty text.
 Human-readable output escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.
-See \fIdocs/usage.md\fR for the key tables of process lists, \fBtop\fR, \fBsummary\fR, and \fBsystem\fR.
+The usage guide has the key tables of process lists, \fBtop\fR, \fBsummary\fR, and \fBsystem\fR:
+.br
+\%https://github.com/eserlxl/processAnalyzer/blob/main/docs/usage.md
 .SH EXIT STATUS
 .IP "\fB0\fR"
 Done; at least one process matched, \fBsystem\fR read at least one section, or \fB\-\-help\fR/\fB\-\-version\fR was requested.
@@ -190,8 +192,11 @@ processAnalyzer summary \-\-output json
 .SH REPORTING BUGS
 Report public bugs and feature requests at
 .br
-\%https://github.com/eserlxl/processAnalyzer/issues.
-Do not report security problems publicly; see \fISECURITY.md\fR in the repository.
+\%https://github.com/eserlxl/processAnalyzer/issues
+.br
+Do not report security problems publicly; see
+.br
+\%https://github.com/eserlxl/processAnalyzer/blob/main/SECURITY.md
 .SH SEE ALSO
 .BR ps (1),
 .BR pgrep (1),

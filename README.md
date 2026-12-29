@@ -34,7 +34,7 @@ This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If y
 ## Install
 
 ```bash
-sudo cmake --install build    # installs /usr/local/bin/processAnalyzer
+sudo cmake --install build    # installs /usr/local/bin/processAnalyzer and its manual page
 ```
 
 Without root, choose a folder of your own: `cmake --install build --prefix ~/.local` puts the program into `~/.local/bin`, which has to be in your `PATH`.

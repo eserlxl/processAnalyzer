@@ -33,7 +33,7 @@ Other OS errors keep their `std::generic_category()` code; compare them with `st
 ### `utils/file.h`
 
 - `Result<std::string> readTextFile(const std::filesystem::path& path)` — reads a file into a string.
-- `Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name)` — reads a file relative to an open directory.
+- `Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name, std::size_t limit = std::string::npos)` — reads at most `limit` bytes of a file relative to an open directory.
 
 ### `utils/scoped_fd.h`
 

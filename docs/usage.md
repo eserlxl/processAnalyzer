@@ -634,7 +634,7 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
-| `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. Treated like `--help` when combined with a command. |
+| `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command it prints only the version, and the command does not run, as with `--help`. |
 | `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
 `show <PID>` and `pid <PID>` already set the PID, so adding `--pid` or `-p` is rejected.
