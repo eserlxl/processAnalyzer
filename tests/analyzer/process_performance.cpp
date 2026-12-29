@@ -152,87 +152,60 @@ TEST(SetProcessCpuAffinityTest, SetsExactlyTheGivenCpus) {
     }
 }
 
-// ── getProcessCpuUsage ────────────────────────────────────────────────────────
+// ── getProcessUsage ───────────────────────────────────────────────────────────
 
-TEST(ProcessCpuUsageTest, ReturnsPercentageInRangeForSelf) {
+TEST(ProcessUsageTest, ReturnsUsageInRangeForSelf) {
     ProcessAnalyzer analyzer("/proc");
     const auto selfPid = static_cast<int>(::getpid());
-    auto result = analyzer.getProcessCpuUsage(selfPid, std::chrono::milliseconds(1));
+    auto result = analyzer.getProcessUsage({selfPid}, std::chrono::milliseconds(1));
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().pid, selfPid);
-    EXPECT_GE(result.value().cpuPercentage, 0.0);
-    EXPECT_LE(result.value().cpuPercentage, 100.0);
+    ASSERT_EQ(result->size(), 1U);
+    EXPECT_EQ(result->front().pid, selfPid);
+    EXPECT_GE(result->front().cpuPercentage, 0.0);
+    EXPECT_LE(result->front().cpuPercentage, 100.0);
+    EXPECT_GE(result->front().readBytesPerSec, 0LL);
+    EXPECT_GE(result->front().writeBytesPerSec, 0LL);
 }
 
-TEST(ProcessCpuUsageTest, AbsentPidReturnsError) {
-    MockProc mockProc("mock_proc_cpu_usage_pid_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    constexpr int kAbsentPid = 77777;
-    auto result = analyzer.getProcessCpuUsage(kAbsentPid, std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
-}
-
-// ── getProcessDiskIoUsage ─────────────────────────────────────────────────────
-
-TEST(ProcessDiskIoUsageTest, ReturnsNonNegativeRatesForSelf) {
+TEST(ProcessUsageTest, ReturnsUsageForAllPids) {
     ProcessAnalyzer analyzer("/proc");
-    const auto selfPid = static_cast<int>(::getpid());
-    auto result = analyzer.getProcessDiskIoUsage(selfPid, std::chrono::milliseconds(1));
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().pid, selfPid);
-    EXPECT_GE(result.value().readBytesPerSec, 0LL);
-    EXPECT_GE(result.value().writeBytesPerSec, 0LL);
-}
-
-TEST(ProcessDiskIoUsageTest, AbsentPidReturnsError) {
-    MockProc mockProc("mock_proc_disk_io_pid_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    constexpr int kAbsentPid = 77778;
-    auto result = analyzer.getProcessDiskIoUsage(kAbsentPid, std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
-}
-
-// ── getAllProcessesCpuUsage ───────────────────────────────────────────────────
-
-TEST(AllProcessesCpuUsageTest, ReturnsNonEmptyVectorInRange) {
-    ProcessAnalyzer analyzer("/proc");
-    auto result = analyzer.getAllProcessesCpuUsage(std::chrono::milliseconds(1));
+    auto pids = analyzer.getPids();
+    ASSERT_TRUE(pids.has_value());
+    auto result = analyzer.getProcessUsage(*pids, std::chrono::milliseconds(1));
     ASSERT_TRUE(result.has_value());
     EXPECT_FALSE(result->empty());
     for (const auto& entry : *result) {
         EXPECT_GE(entry.cpuPercentage, 0.0);
         EXPECT_LE(entry.cpuPercentage, 100.0);
-    }
-}
-
-TEST(AllProcessesCpuUsageTest, EmptyMockProcReturnsEmptyVector) {
-    MockProc mockProc("mock_proc_all_cpu_empty_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    mockProc.createFileAt("stat", "cpu  1000 0 500 8000 100 50 30 10 0 0\n");
-    auto result = analyzer.getAllProcessesCpuUsage(std::chrono::milliseconds(1));
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result->empty());
-}
-
-// ── getAllProcessesDiskIoUsage ────────────────────────────────────────────────
-
-TEST(AllProcessesDiskIoUsageTest, ReturnsNonNegativeRatesInRange) {
-    ProcessAnalyzer analyzer("/proc");
-    auto result = analyzer.getAllProcessesDiskIoUsage(std::chrono::milliseconds(1));
-    ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE(result->empty());
-    for (const auto& entry : *result) {
         EXPECT_GE(entry.readBytesPerSec, 0LL);
         EXPECT_GE(entry.writeBytesPerSec, 0LL);
     }
 }
 
-TEST(AllProcessesDiskIoUsageTest, EmptyMockProcReturnsEmptyVector) {
-    MockProc mockProc("mock_proc_all_disk_empty_test");
+TEST(ProcessUsageTest, EmptyRequestReturnsEmptyVector) {
+    MockProc mockProc("mock_proc_usage_empty_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
-    auto result = analyzer.getAllProcessesDiskIoUsage(std::chrono::milliseconds(1));
+    auto result = analyzer.getProcessUsage({}, std::chrono::milliseconds(1));
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
+}
+
+TEST(ProcessUsageTest, SkipsNonLeaderThreadId) {
+    const std::jthread worker([] {
+        const ProcessAnalyzer analyzer("/proc");
+        const auto pid = static_cast<int>(::getpid());
+        const auto tid = static_cast<int>(currentThreadId());
+        ASSERT_NE(tid, pid);
+
+        const auto both = analyzer.getProcessUsage({tid, pid}, std::chrono::milliseconds(1));
+        ASSERT_TRUE(both.has_value()) << both.error().message();
+        ASSERT_EQ(both->size(), 1U);
+        EXPECT_EQ(both->front().pid, pid);
+
+        const auto threadOnly = analyzer.getProcessUsage({tid}, std::chrono::milliseconds(1));
+        ASSERT_TRUE(threadOnly.has_value()) << threadOnly.error().message();
+        EXPECT_TRUE(threadOnly->empty());
+    });
 }
 
 namespace {
@@ -254,7 +227,7 @@ auto sampleWithChange(const fs::path& file, auto change, auto sample) {
     return sample();
 }
 
-TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
+TEST_F(UsageSamplingTest, ReusedPidIsSkipped) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->createSystemStat(MockProc::SystemStatData{});
     mockProc->createIo(samplePid, {.readBytes = 1});
@@ -269,19 +242,37 @@ TEST_F(UsageSamplingTest, ReusedPidIsLostForSingleCallsAndSkippedInBulk) {
         return sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); }, read);
     };
 
-    const auto missing = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
-    const auto cpu = sample([&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
-    ASSERT_FALSE(cpu);
-    EXPECT_EQ(cpu.error(), missing);
-    const auto io = sample([&] { return analyzer.getProcessDiskIoUsage(samplePid, sampleWait); });
-    ASSERT_FALSE(io);
-    EXPECT_EQ(io.error(), missing);
-    const auto allCpu = sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); }).value();
-    ASSERT_EQ(allCpu.size(), 1U);
-    EXPECT_EQ(allCpu.front().pid, laterPid);
-    const auto allIo = sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); }).value();
-    ASSERT_EQ(allIo.size(), 1U);
-    EXPECT_EQ(allIo.front().pid, laterPid);
+    for (const auto mode : {ProcessUsageMode::cpu, ProcessUsageMode::diskIo, ProcessUsageMode::cpuAndIo}) {
+        const auto usages = sample([&] {
+            return analyzer.getProcessUsage({samplePid, laterPid}, sampleWait, mode);
+        }).value();
+        ASSERT_EQ(usages.size(), 1U);
+        EXPECT_EQ(usages.front().pid, laterPid);
+    }
+}
+
+TEST_F(UsageSamplingTest, ReportsProcDirectoryErrorsForNonEmptyRequests) {
+    const ProcessAnalyzer missing(mockRootPath / "absent");
+    const auto emptyMissing = missing.getProcessUsage({}, sampleWait);
+    ASSERT_TRUE(emptyMissing);
+    EXPECT_TRUE(emptyMissing->empty());
+
+    const auto missingResult = missing.getProcessUsage({samplePid}, sampleWait);
+    ASSERT_FALSE(missingResult);
+    EXPECT_EQ(missingResult.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+
+    mockProc->createFileAt("not_a_dir", "x");
+    const auto fileResult = ProcessAnalyzer(mockRootPath / "not_a_dir").getProcessUsage({samplePid}, sampleWait);
+    ASSERT_FALSE(fileResult);
+    EXPECT_EQ(fileResult.error(), std::errc::not_a_directory);
+
+    if (::geteuid() != 0) {
+        mockProc->createDirectoryAt("locked");
+        const ScopedPermissionsGuard guard(mockRootPath / "locked", fs::perms::none);
+        const auto deniedResult = ProcessAnalyzer(mockRootPath / "locked").getProcessUsage({samplePid}, sampleWait);
+        ASSERT_FALSE(deniedResult);
+        EXPECT_EQ(deniedResult.error(), utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
+    }
 }
 
 TEST_F(UsageSamplingTest, SkipsProcessesThatEndedBeforeTheSample) {
@@ -313,7 +304,7 @@ TEST_F(UsageSamplingTest, ReportsDescriptorExhaustionOnSecondScan) {
         const auto usage = sampleWithChange(io, [] {
             const rlimit none{};
             if (::setrlimit(RLIMIT_NOFILE, &none) != 0) ::_exit(EXIT_FAILURE);
-        }, [&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); });
+        }, [&] { return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo); });
         ::_exit(usage == std::unexpected(std::errc::too_many_files_open) ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
@@ -325,7 +316,7 @@ TEST_F(UsageSamplingTest, UnchangedUserAndKernelTicksGiveZeroCpuUsage) {
     mockProc->createStat(samplePid, {.pid = samplePid, .comm = "worker", .utime = 2, .stime = 1});
     mockProc->createStat(otherPid, {.pid = otherPid, .comm = "other", .utime = 1, .stime = 2});
 
-    const auto usages = analyzer.getAllProcessesCpuUsage(sampleWait);
+    const auto usages = analyzer.getProcessUsage({samplePid, otherPid}, sampleWait, ProcessUsageMode::cpu);
     ASSERT_TRUE(usages);
     ASSERT_EQ(usages->size(), 2U);
     for (const auto& usage : *usages) {
@@ -419,14 +410,13 @@ TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
         mockProc->createProcFile(samplePid, "next", stat.toString());
         return sampleWithChange(dir / "stat", [&] { fs::rename(dir / "next", dir / "stat"); }, read);
     };
-    const auto usage = sample([&] { return analyzer.getProcessCpuUsage(samplePid, sampleWait); });
-    ASSERT_TRUE(usage);
-    EXPECT_EQ(usage->cpuPercentage, 100.0);
-    const auto all = sample([&] { return analyzer.getAllProcessesCpuUsage(sampleWait); });
-    ASSERT_TRUE(all);
-    ASSERT_EQ(all->size(), 1U);
-    EXPECT_EQ(all->front().pid, samplePid);
-    EXPECT_EQ(all->front().cpuPercentage, 100.0);
+    const auto cpu = sample([&] {
+        return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);
+    });
+    ASSERT_TRUE(cpu);
+    ASSERT_EQ(cpu->size(), 1U);
+    EXPECT_EQ(cpu->front().pid, samplePid);
+    EXPECT_EQ(cpu->front().cpuPercentage, 100.0);
     const auto disk = sample([&] {
         return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo);
     });
@@ -435,7 +425,7 @@ TEST_F(UsageSamplingTest, CpuShareEndsAtTheWholeMachine) {
     EXPECT_EQ(disk->front().cpuPercentage, 0.0); // This mode does not count the CPUs.
 }
 
-TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {
+TEST_F(UsageSamplingTest, DiskUsageReportsReadsAndWritesSeparately) {
     const ProcessAnalyzer analyzer(mockRootPath);
     mockProc->buildProcess(samplePid).create();
     const auto io = mockRootPath / std::to_string(samplePid) / "io";
@@ -449,16 +439,14 @@ TEST_F(UsageSamplingTest, DiskFunctionsReportReadsAndWritesSeparately) {
         }, read);
     };
 
-    const auto single = sample([&] { return analyzer.getProcessDiskIoUsage(samplePid, sampleWait); });
-    ASSERT_TRUE(single);
-    const auto all = sample([&] { return analyzer.getAllProcessesDiskIoUsage(sampleWait); });
-    ASSERT_TRUE(all);
-    ASSERT_EQ(all->size(), 1U);
-    for (const auto& usage : {*single, all->front()}) {
-        EXPECT_TRUE(usage.ioAvailable);
-        EXPECT_GT(usage.readBytesPerSec, 0);
-        EXPECT_GT(usage.writeBytesPerSec, usage.readBytesPerSec);
-    }
+    const auto disk = sample([&] {
+        return analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::diskIo);
+    });
+    ASSERT_TRUE(disk);
+    ASSERT_EQ(disk->size(), 1U);
+    EXPECT_TRUE(disk->front().ioAvailable);
+    EXPECT_GT(disk->front().readBytesPerSec, 0);
+    EXPECT_GT(disk->front().writeBytesPerSec, disk->front().readBytesPerSec);
 
     mockProc->createSystemStat(MockProc::SystemStatData{});
     const auto cpu = analyzer.getProcessUsage({samplePid}, sampleWait, ProcessUsageMode::cpu);

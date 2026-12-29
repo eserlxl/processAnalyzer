@@ -41,18 +41,6 @@ struct ProcessInfo {
     bool startTimeKnown = false;    // startTimeUnix and elapsedSeconds
 };
 
-struct ProcessCpuUsage {
-    int pid;
-    double cpuPercentage;
-};
-
-struct ProcessDiskIoUsage {
-    int pid;
-    long long readBytesPerSec;
-    long long writeBytesPerSec;
-    bool ioAvailable = false; // False when the process does not let us read its counters; the rates are 0 then
-};
-
 enum class ProcessUsageMode : std::uint8_t { cpu, diskIo, cpuAndIo };
 
 struct ProcessUsage {

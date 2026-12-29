@@ -297,7 +297,6 @@ TEST(SnapshotTest, OneFreeDescriptorAllowsListingButStopsProcessScans) {
         EXPECT_EQ(analyzer.queryProcesses(), exhausted);
         EXPECT_EQ(analyzer.snapshot(), exhausted);
         constexpr auto noWait = std::chrono::milliseconds(0);
-        EXPECT_EQ(analyzer.getAllProcessesCpuUsage(noWait), exhausted);
         EXPECT_EQ(analyzer.getProcessUsage({pid}, noWait), exhausted);
     };
     EXPECT_EXIT({
@@ -628,8 +627,7 @@ TEST_F(NiceAndUnknownTest, UnreadableIoCountersAreMarked) {
         SCOPED_TRACE(io);
         mockProc->createProcFile(pid, "io", io);
         EXPECT_EQ(analyzer.getProcessDetails(pid).value().ioAvailable, available);
-        EXPECT_EQ(analyzer.getProcessDiskIoUsage(pid, noWait).value().ioAvailable, available);
-        const auto usages = analyzer.getAllProcessesDiskIoUsage(noWait).value();
+        const auto usages = analyzer.getProcessUsage({pid}, noWait, ProcessUsageMode::diskIo).value();
         ASSERT_EQ(usages.size(), 1U);
         EXPECT_EQ(usages.front().ioAvailable, available);
     }

@@ -2,7 +2,7 @@
 
 Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. A process that has ended stays visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
-If the configured proc directory cannot be opened, `getPids()`, `snapshot()`, `queryProcesses()`, hierarchy lookups and all-process usage scans report the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file.
+If the configured proc directory cannot be opened, `getPids()`, `snapshot()`, `queryProcesses()`, hierarchy lookups and `getProcessUsage()` for a non-empty list report the cause. A missing directory gives `fileNotFound` and denied access gives `analyzerPermissionDenied`. Other errors keep their system code, such as `std::errc::not_a_directory` for a regular file.
 
 If reading a process fails with `std::errc::too_many_files_open`, `std::errc::too_many_files_open_in_system` or `std::errc::not_enough_memory`, queries, snapshots and usage scans stop and return that error.
 
@@ -61,13 +61,9 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 ### Process Performance Metrics
 
--   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. If the first scan finds none of them, it returns an empty list without the wait. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. `ProcessUsageMode::cpu` skips the I/O reads, so `ioAvailable` is false and both rates are zero. `ProcessUsageMode::diskIo` skips the system CPU count, so `cpuPercentage` is always zero.
--   `utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const` samples one process's CPU usage.
--   `utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const` samples CPU usage for all listed PIDs over one interval.
--   `utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const` samples one process's read and write rates.
--   `utils::Result<std::vector<ProcessDiskIoUsage>> getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const` samples read and write rates for all listed PIDs over one interval.
+-   `utils::Result<std::vector<ProcessUsage>> getProcessUsage(const std::vector<int>& pids, std::chrono::milliseconds duration, ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const` scans the requested PIDs twice with one wait between scans. For a non-empty list, it starts with `getPids()`, returns its error if the proc directory cannot be opened, and skips any ID not in that list, including ended processes and non-leader thread IDs. If the first scan finds none of the requested processes, it returns an empty list without the wait. Results follow input order. Each record contains `pid`, `startTimeTicks`, `cpuPercentage`, `readBytesPerSec`, `writeBytesPerSec` and `ioAvailable`. `ProcessUsageMode::cpu` skips the I/O reads, so `ioAvailable` is false and both rates are zero. `ProcessUsageMode::diskIo` skips the system CPU count, so `cpuPercentage` is always zero.
 
-The two reads must agree on PID and start ticks. If the process's directory in `/proc` is gone or now belongs to another process, the single-process calls return `analyzerProcessNotFound` and the vector calls omit it. A zombie can still appear in the results until its parent collects it.
+The two reads must agree on PID and start ticks. If the process's directory in `/proc` is gone or now belongs to another process, `getProcessUsage` omits it. A zombie can still appear in the results until its parent collects it.
 
 For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads, clock ticks per second and the number of `cpuN` lines in `/proc/stat` (at least one). The result is a percentage of the whole machine, limited to 0–100%.
 

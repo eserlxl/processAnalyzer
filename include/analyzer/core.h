@@ -91,10 +91,6 @@ public:
     [[nodiscard]] utils::Result<std::vector<ProcessUsage>> getProcessUsage(
         const std::vector<int>& pids, std::chrono::milliseconds duration,
         ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const;
-    [[nodiscard]] utils::Result<ProcessCpuUsage> getProcessCpuUsage(int pid, std::chrono::milliseconds duration) const;
-    [[nodiscard]] utils::Result<std::vector<ProcessCpuUsage>> getAllProcessesCpuUsage(std::chrono::milliseconds duration) const;
-    [[nodiscard]] utils::Result<ProcessDiskIoUsage> getProcessDiskIoUsage(int pid, std::chrono::milliseconds duration) const;
-    [[nodiscard]] utils::Result<std::vector<ProcessDiskIoUsage>> getAllProcessesDiskIoUsage(std::chrono::milliseconds duration) const;
 
     //- C++23 Streaming API (Generators)
     // The ProcessAnalyzer instance must outlive the returned generator.
