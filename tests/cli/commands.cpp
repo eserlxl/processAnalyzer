@@ -345,16 +345,52 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
     }
 }
 
-TEST_F(CommandLineFilterTest, CommandLineFiltersLeaveOutThisProgram) {
+TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     constexpr int otherPid = 300;
-    mockProc->buildProcess(parentPid).withName("worker").withCmdline({"worker", "--batch", "/data"}).create();
-    mockProc->buildProcess(workerPid).withName("processAnalyzer").withCmdline({"processAnalyzer", "list", "--cmdline", "batch"}).create();
-    mockProc->buildProcess(otherPid).withName("backup").withCmdline({"backup", "/data"}).create();
+    mockProc->buildProcess(parentPid).withName("worker").withCmdline({"worker", "--batch", "/data"})
+        .withExe("/usr/bin/worker-analyzer").create();
+    mockProc->buildProcess(workerPid).withName("processAnalyzer")
+        .withCmdline({"processAnalyzer", "list", "--cmdline", "batch"})
+        .withExe("/usr/bin/processAnalyzer").create();
+    mockProc->buildProcess(otherPid).withName("backup").withCmdline({"backup", "/data"})
+        .withExe("/usr/bin/backup").create();
     mockProc->createSymlinkAt("self", std::to_string(workerPid));
 
     expectPid("--cmdline", "batch", parentPid);
     expectPid("--cmdline-regex", "batch", parentPid);
-    expectPid("--name", "analyzer", workerPid);
+    expectPid("--name", "er", parentPid);
+    expectPid("--name-regex", "er$", parentPid);
+    expectPid("--exec-path", "nalyzer", parentPid);
+    expectPid("--exec-path-regex", "nalyzer$", parentPid);
+
+    const auto byName = parseCommand({"processAnalyzer", "name", "er", "--field", "pid"});
+    ASSERT_TRUE(byName);
+    EXPECT_EQ(commandOutput(mockRootPath, *byName), "100\n");
+
+    // Searching only for this program's own name finds nothing.
+    for (const auto& words : std::to_array<std::vector<std::string>>({
+             {"processAnalyzer", "list", "--name", "processAnalyzer", "--field", "pid"},
+             {"processAnalyzer", "name", "processAnalyzer", "--field", "pid"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        const auto selfOnly = parseCommand(words);
+        ASSERT_TRUE(selfOnly);
+        ProcessAnalyzer analyzer(mockRootPath);
+        std::ostringstream out;
+        const ScopedCoutBuf redirect(out.rdbuf());
+        EXPECT_EQ(runCommand(*selfOnly, analyzer), ExitStatus::noMatch);
+        EXPECT_EQ(out.str(), "");
+    }
+
+    // A listing without a text search still includes this program.
+    const auto plainList = parseCommand({"processAnalyzer", "list", "--field", "pid"});
+    ASSERT_TRUE(plainList);
+    EXPECT_EQ(commandOutput(mockRootPath, *plainList), "100\n200\n300\n");
+
+    const auto byPid = parseCommand({"processAnalyzer", "list", "--pid", std::to_string(workerPid), "--field", "pid"});
+    ASSERT_TRUE(byPid);
+    EXPECT_EQ(commandOutput(mockRootPath, *byPid), "200\n");
+
     // All three command lines match. The name leaves out one process, the link `self` another.
     const auto both = parseCommand({"processAnalyzer", "name", "er", "--cmdline-regex", "batch|data", "--field", "pid"});
     ASSERT_TRUE(both);

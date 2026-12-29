@@ -277,8 +277,10 @@ C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
 backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
 `\b`, while `\<` and `\|` stand for the characters `<` and `|`.
 
-`--cmdline` and `--cmdline-regex` leave out the running `processAnalyzer`, whose
-own command line contains the pattern, but not a `sudo` or shell that started it.
+Text searches (`name`, `--name`, `--name-regex`, `--cmdline`, `--cmdline-regex`,
+`--exec-path`, and `--exec-path-regex`) leave out the running `processAnalyzer`,
+like `pgrep`, but not a `sudo` or shell that started it. A `list` without a text
+search still includes it.
 To look for two strings in any order, use
 `--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
 `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command

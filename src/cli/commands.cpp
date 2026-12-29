@@ -124,8 +124,9 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     ProcessFilter filter;
     filter.pidFilter = args.pid;
     std::string self;
-    if (args.cmdlineFilter || args.cmdlineRegexPattern) {
-        // The text also stands on the command line of this program. Like pgrep, it leaves itself out.
+    if (args.name || args.nameRegexPattern || args.cmdlineFilter || args.cmdlineRegexPattern ||
+        args.executablePathFilter || args.executablePathRegexPattern) {
+        // Like pgrep, text searches leave this program itself out.
         std::error_code noLink;
         self = std::filesystem::read_symlink(analyzer.getProcPath() / "self", noLink);
     }
