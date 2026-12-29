@@ -28,8 +28,6 @@ inline pid_t currentThreadId() { return static_cast<pid_t>(::syscall(SYS_gettid)
 // False where no filter can be installed.
 [[nodiscard]] bool canRefuseSystemCalls();
 
-class MockProc; // Forward declaration
-
 class ProcessBuilder; // Forward declaration
 
 class MockProc {
@@ -228,7 +226,6 @@ protected:
 
     void SetUp() override;
     void TearDown() override;
-    [[nodiscard]] bool canCreateSymlinks() const;
 };
 
 // Gives a file or folder other permissions until the end of the scope.

@@ -123,12 +123,6 @@ std::string join(const std::vector<std::string>& parts, std::string_view delimit
 
 std::vector<std::string> split(std::string_view s, char delimiter, bool skipEmpty) {
     std::vector<std::string> tokens;
-    if (s.empty()) {
-        if (!skipEmpty) { // If s is empty and we don't skip empty, add an empty string.
-            tokens.emplace_back("");
-        }
-        return tokens;
-    }
     size_t start = 0;
     size_t end = s.find(delimiter);
 

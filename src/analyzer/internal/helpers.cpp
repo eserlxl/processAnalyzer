@@ -140,9 +140,9 @@ utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(c
     return entries;
 }
 
-utils::Result<void> checkDirectory(const fs::path& path, utils::UtilsError missingError) {
+utils::Result<void> checkDirectory(const fs::path& path) {
     const auto fd = openDirectory(path);
-    if (!fd) return std::unexpected(directoryError(fd.error(), missingError));
+    if (!fd) return std::unexpected(directoryError(fd.error(), utils::UtilsError::fileNotFound));
     ::close(*fd);
     return {};
 }

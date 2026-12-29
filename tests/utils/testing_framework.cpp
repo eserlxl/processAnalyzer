@@ -649,23 +649,6 @@ void TempDirTest::TearDown() {
     testDir.clear();
 }
 
-bool TempDirTest::canCreateSymlinks() const {
-    std::error_code ec;
-    const fs::path target = testDir / "symlink_test_target";
-    const fs::path link = testDir / "symlink_test_link";
-
-    if (!fs::exists(target, ec)) {
-        std::ofstream(target) << "test";
-    }
-
-    ec.clear();
-    fs::create_symlink(target, link, ec);
-    const bool ok = !ec;
-    fs::remove(link, ec);
-    fs::remove(target, ec);
-    return ok;
-}
-
 ScopedPermissionsGuard::ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
     : targetPath(std::move(path)) {
     std::error_code ec;
