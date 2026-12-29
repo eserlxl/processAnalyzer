@@ -74,7 +74,7 @@ int main() {
 }
 ```
 
-The [Code Examples](docs/code-examples.md) are complete programs, and the [API Reference](docs/api-reference.md) lists the functions and data types.
+A stream ends silently when the scan fails; `snapshot()` and `queryProcesses()` return the error. The [Code Examples](docs/code-examples.md) are complete programs, and the [API Reference](docs/api-reference.md) lists the functions and data types.
 
 ## Safety
 

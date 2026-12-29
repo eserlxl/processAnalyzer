@@ -4,7 +4,7 @@ These examples print PIDs because process names can contain line breaks and othe
 
 ## Streaming, Filtering, and Sorting Processes
 
-This query finds processes with "bash" in their name and lists them by decreasing resident memory (RSS). When iteration starts, the generator collects and sorts all matches before yielding the first one.
+This query finds processes with "bash" in their name and lists them by decreasing resident memory (RSS). When iteration starts, the generator collects and sorts all matches before yielding the first one. A stream ends silently when the scan fails; `snapshot()` and `queryProcesses()` return the error.
 
 ```cpp
 #include <iostream>
@@ -243,7 +243,7 @@ int main() {
 
 ## ⚡ Library Quick Start
 
-The C++ API allows you to integrate process and system monitoring directly into your applications. You can link against the library by adding the project as a subdirectory in your CMake configuration. Check values that come from users, such as PIDs, patterns, and paths, before you pass them to the library.
+Link `processAnalyzerLib` by adding this repository as a CMake subdirectory. Check values from users, such as PIDs, patterns, and paths, before passing them to the library.
 
 **Example `main.cpp`:**
 ```cpp
@@ -251,14 +251,14 @@ The C++ API allows you to integrate process and system monitoring directly into 
 #include "analyzer/core.h"
 
 int main() {
-    try {
-        ProcessAnalyzer analyzer;
-        for (const auto& process : analyzer.streamProcesses()) {
-            std::cout << "PID: " << process.pid << '\n';
-        }
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
+    ProcessAnalyzer analyzer;
+    auto result = analyzer.queryProcesses();
+    if (!result) {
+        std::cerr << "Error: " << result.error().message() << '\n';
         return 1;
+    }
+    for (const auto& process : *result) {
+        std::cout << "PID: " << process.pid << '\n';
     }
     return 0;
 }
