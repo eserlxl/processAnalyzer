@@ -65,9 +65,8 @@ namespace {
         {.name = "--columns", .commands = processOutputCommands},
         {.name = "--field", .commands = processOutputCommands},
         {.name = "--no-truncate-cmdline", .commands = processOutputCommands},
-        {.name = "--output", .commands = processOutputCommands},
-        {.name = "-o", .commands = processOutputCommands},
-        {.name = "--output json", .commands = " list name user show pid top system summary "},
+        {.name = "--output", .commands = " list name user show pid top system summary "},
+        {.name = "-o", .commands = " list name user show pid top system summary "},
         {.name = "--children", .commands = inspectionCommands},
         {.name = "--descendants", .commands = inspectionCommands},
         {.name = "--threads", .commands = inspectionCommands},
@@ -135,11 +134,30 @@ namespace {
         return std::nullopt;
     }
 
-    // An optional number still belongs to its option when it overflows the parser.
-    bool isIntegerArgument(std::string_view value) {
+    // Names the options that begin with the given text.
+    void reportUnknownOption(std::string_view word, std::string_view arg) {
+        std::cerr << "Error: Unknown option '" << word << "'.";
+        std::string_view before = " Did you mean ";
+        const auto suggest = [&](std::string_view name) {
+            if (arg.size() <= 2 || !name.starts_with(arg)) return;
+            std::cerr << before << name;
+            before = " or ";
+        };
+        suggest("--help");
+        suggest("--version");
+        for (const auto& scope : optionScopes) suggest(scope.name);
+        std::cerr << (before == " or " ? "?\n" : "\n");
+    }
+
+    // An optional number still belongs to its option when it has a fraction, a unit, or too many digits.
+    bool isNumericArgument(std::string_view value) {
         const auto trimmed = utils::trim(value);
         const size_t start = trimmed.starts_with('+') || trimmed.starts_with('-') ? 1 : 0;
-        return start < trimmed.size() && trimmed.find_first_not_of("0123456789", start) == std::string::npos;
+        return start < trimmed.size() && trimmed[start] >= '0' && trimmed[start] <= '9';
+    }
+
+    bool looksLikeOption(std::string_view value) {
+        return value.size() > 1 && value.starts_with('-') && !isNumericArgument(value);
     }
 
     template <typename T = int>
@@ -305,7 +323,7 @@ namespace {
 
         const bool hasPositionalShowPid =
             command == "show" && !cliArgs.empty() &&
-            (!std::string_view(cliArgs.front()).starts_with('-') || isIntegerArgument(cliArgs.front()));
+            (!std::string_view(cliArgs.front()).starts_with('-') || isNumericArgument(cliArgs.front()));
         if (hasPidOperand || hasPositionalShowPid) {
             if (!readPid(args, readOperand("PID value"))) return false;
             if (command == "pid" || command == "show") seenFilters.insert("--pid");
@@ -352,34 +370,7 @@ namespace {
         return true;
     }
 
-    bool validateOptions(const ParsedArguments& args, std::string_view paddedCommand,
-                         std::span<const std::string_view> options,
-                         std::unordered_set<std::string_view>& seenFilters) {
-        std::string_view inspectionOption;
-        for (const auto option : options) {
-            const bool isOutput = option == "--output" || option == "-o";
-            std::string_view scopeOption = option;
-            if (isOutput && args.outputFormat == "json") {
-                scopeOption = "--output json";
-            }
-            const auto scope = findOptionScope(scopeOption);
-            if (scope == optionScopes.end() || !scope->commands.contains(paddedCommand)) {
-                std::cerr << "Error: " << option;
-                if (isOutput) {
-                    std::cerr << ' ' << *args.outputFormat;
-                }
-                std::cerr << " cannot be used with the '" << args.command << "' command.\n";
-                return false;
-            }
-            if (!scope->filter.empty() && !seenFilters.insert(scope->filter).second) {
-                std::cerr << "Error: " << scope->filter << " was given more than once.\n";
-                return false;
-            }
-            if (scope->commands == inspectionCommands) {
-                inspectionOption = option;
-            }
-        }
-
+    bool validateOptions(const ParsedArguments& args, std::string_view inspectionOption) {
         if (args.command == "show" && !args.pid.has_value()) {
             std::cerr << "Error: 'show' command requires a PID (use 'show <pid>' or 'show --pid <pid>').\n";
             return false;
@@ -480,8 +471,7 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
 
 bool isKnownOption(std::string_view arg) {
     const auto option = arg.substr(0, optionEquals(arg));
-    // Value-specific scope entries apply after the value has been parsed.
-    return option.starts_with('-') && !option.contains(' ') &&
+    return option.starts_with('-') &&
            (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
 }
 
@@ -518,14 +508,15 @@ void printUsage() {
               << "                           rss, vm, threads, start-time, cmdline, exec-path, cwd,\n"
               << "                           cpu-time, cpu-user-time, cpu-kernel-time, io-read, io-write, priority)\n"
               << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
-              << "  -b, --brief              Use fewer default columns\n"
+              << "  -b, --brief              Use the short set of columns for list (name and user use it already)\n"
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"
               << "                           Use distinct columns with table, csv, json, or ndjson.\n"
               << "                           Valid: pid, ppid, uid, user, name, state, rss, vm,\n"
               << "                           threads, cmdline, start-time, elapsed-time, exec-path, nice, cwd,\n"
               << "                           cpu-time, cpu-user-time, cpu-kernel-time, io-read, io-write, priority\n"
-              << "  --no-truncate-cmdline    Show full command lines in tables and add them to trees\n"
+              << "  --no-truncate-cmdline    Show full command lines in tables (needs the cmdline column)\n"
+              << "                           and add the command line to trees\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Top, system, and summary accept only json with --output.\n"
               << "  --field <NAME>           Print one raw column without a header or quoting.\n"
@@ -582,7 +573,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
     // Match a whole command name in the space-delimited scope lists.
     const std::string paddedCommand = " " + args.command + " ";
-    std::vector<std::string_view> options;
+    std::string_view inspectionOption;
     for (size_t i = 0; i < cliArgs.size(); ++i) {
         const std::string_view word = cliArgs[i];
         const auto equals = optionEquals(word);
@@ -592,8 +583,42 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             attachedValue = word.substr(equals + 1);
         }
 
-        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument")
-            -> std::optional<std::string_view> {
+        if (isHelpOption(arg) || isVersionOption(arg)) {
+            if (attachedValue) {
+                std::cerr << "Error: " << arg << " does not take a value.\n";
+                return std::nullopt;
+            }
+            (isHelpOption(arg) ? args.showHelp : args.showVersion) = true;
+            return args;
+        }
+        const auto scope = findOptionScope(arg);
+        if (scope == optionScopes.end()) {
+            if (word.starts_with('-')) {
+                reportUnknownOption(word, arg);
+            } else {
+                std::cerr << "Error: Unexpected argument '" << word << "'.\n";
+            }
+            return std::nullopt;
+        }
+        if (!scope->commands.contains(paddedCommand)) {
+            if (arg == "--network" && listingCommands.contains(paddedCommand)) {
+                std::cerr << "Error: --network shows the sockets of one process (show, pid). "
+                             "To search for a local port, use --local-port.\n";
+            } else {
+                std::cerr << "Error: " << arg << " cannot be used with the '" << args.command << "' command.\n";
+            }
+            return std::nullopt;
+        }
+        if (!scope->filter.empty() && !seenFilters.insert(scope->filter).second) {
+            std::cerr << "Error: " << scope->filter << " was given more than once.\n";
+            return std::nullopt;
+        }
+        if (scope->commands == inspectionCommands) {
+            inspectionOption = arg;
+        }
+
+        const auto readValue = [&](std::string_view valueOption, std::string_view requirement = "an argument",
+                                   bool text = false) -> std::optional<std::string_view> {
             if (attachedValue) {
                 return std::exchange(attachedValue, std::nullopt);
             }
@@ -604,33 +629,36 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             const std::string_view next = cliArgs[i + 1];
-            if (requirement.empty() && !isIntegerArgument(next)) return std::nullopt;
+            if (requirement.empty() && !isNumericArgument(next)) return std::nullopt;
+            if (!text && !requirement.empty() && looksLikeOption(next)) {
+                std::cerr << "Error: " << valueOption << " needs a value, but '" << next << "' follows.\n";
+                return std::nullopt;
+            }
             ++i;
             return next;
         };
 
         constexpr std::string_view memoryArgument = "an argument (KB)";
-        const auto readLimit = [&]<typename T>(std::optional<T>& limit, std::string_view requirement = "an argument",
-                                               T minValue = 0) {
+        constexpr std::string_view memoryHint = "Use whole KB, for example 102400 for 100 MB.";
+        constexpr std::string_view threadsHint = "Use a whole number, 0 or more.";
+        constexpr std::string_view priorityHint = "Use a whole number.";
+        const auto readLimit = [&]<typename T>(std::optional<T>& limit, std::string_view requirement,
+                                               std::string_view hint, T minValue = 0) {
             const auto value = readValue(arg, requirement);
             if (!value) return false;
             limit = parseIntWithinRange<T>(*value);
             if (!limit || *limit < minValue) {
-                std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'.\n";
+                std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'. " << hint << '\n';
                 return false;
             }
             return true;
         };
         const auto readText = [&](std::string_view valueOption, std::optional<std::string>& target) {
-            target = readValue(valueOption);
+            target = readValue(valueOption, "an argument", true);
             return target.has_value();
         };
 
-        if (isHelpOption(arg)) {
-            args.showHelp = true;
-        } else if (isVersionOption(arg)) {
-            args.showVersion = true;
-        } else if (arg == "--pid" || arg == "-p") {
+        if (arg == "--pid" || arg == "-p") {
             if (!readPid(args, readValue("--pid"))) return std::nullopt;
         } else if (arg == "--name") {
             if (!readText(arg, args.name)) return std::nullopt;
@@ -699,12 +727,21 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--output" || arg == "-o") {
             const auto value = readValue("--output");
             if (!value) return std::nullopt;
-            std::string format = utils::toLower(*value);
-            if (format == "csv" || format == "json" || format == "table" ||
-                format == "vertical" || format == "tree" || format == "ndjson") {
+            const std::string format = utils::toLower(*value);
+            if (!processOutputCommands.contains(paddedCommand)) {
+                if (format != "json") {
+                    std::cerr << "Error: " << arg << ' ' << (value->empty() ? "''" : *value)
+                              << " cannot be used with the '" << args.command
+                              << "' command. Use --output json or leave --output out.\n";
+                    return std::nullopt;
+                }
+                args.outputFormat = format;
+            } else if (format == "csv" || format == "json" || format == "table" ||
+                       format == "vertical" || format == "tree" || format == "ndjson") {
                 args.outputFormat = format;
             } else {
-                std::cerr << "Error: Invalid output format '" << *value << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";
+                std::cerr << "Error: Invalid output format '" << *value
+                          << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";
                 return std::nullopt;
             }
         } else if (arg == "--children") {
@@ -724,20 +761,16 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--network") {
-            if (listingCommands.contains(paddedCommand)) {
-                std::cerr << "Error: --network shows the sockets of one process (show, pid). "
-                             "To search for a local port, use --local-port.\n";
-                return std::nullopt;
-            }
             args.showNetworkConnections = true;
-        } else if (arg == "--local-port") {
+        } else if (arg == "--local-port" || arg == "--remote-port") {
             const auto value = readValue(arg, "a port in 1-65535");
             if (!value) return std::nullopt;
-            args.networkLocalPort = parsePort(*value);
-            if (!args.networkLocalPort) {
-                std::cerr << "Error: Invalid port '" << *value << "' for --local-port. Use 1-65535.\n";
+            const auto port = parsePort(*value);
+            if (!port) {
+                std::cerr << "Error: Invalid port '" << *value << "' for " << arg << ". Use 1-65535.\n";
                 return std::nullopt;
             }
+            (arg == "--local-port" ? args.networkLocalPort : args.networkRemotePort) = port;
         } else if (arg == "--env" || arg == "--environment") {
             args.showEnv = true;
         } else if (arg == "--maps") {
@@ -752,8 +785,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             const auto value = readValue(arg, {});
             const auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
             if (value && (!interval || *interval <= 0)) {
+                const std::string_view unit = arg == "--perf" ? "milliseconds" : "seconds";
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value
-                          << "'. Use a positive integer up to 2147483647.\n";
+                          << "'. Use whole " << unit << " from 1 to 2147483647.\n";
                 return std::nullopt;
             }
             if (arg == "--perf") {
@@ -763,7 +797,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }
         } else if (arg == "--count") {
-            if (!readLimit(args.topCount, "a positive integer argument", 1)) return std::nullopt;
+            if (!readLimit(args.topCount, "a positive integer argument", "Use a whole number, 1 or more.", 1)) {
+                return std::nullopt;
+            }
         } else if (arg == "--io") {
             args.topByIo = true;
         } else if (arg == "--mem") {
@@ -785,25 +821,17 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--min-rss") {
-            if (!readLimit(args.minRssKb, memoryArgument)) return std::nullopt;
+            if (!readLimit(args.minRssKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--max-rss") {
-            if (!readLimit(args.maxRssKb, memoryArgument)) return std::nullopt;
+            if (!readLimit(args.maxRssKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--min-threads") {
-            if (!readLimit(args.minThreads)) return std::nullopt;
+            if (!readLimit(args.minThreads, "an argument", threadsHint)) return std::nullopt;
         } else if (arg == "--max-threads") {
-            if (!readLimit(args.maxThreads)) return std::nullopt;
+            if (!readLimit(args.maxThreads, "an argument", threadsHint)) return std::nullopt;
         } else if (arg == "--cmdline") {
             if (!readText(arg, args.cmdlineFilter)) return std::nullopt;
         } else if (arg == "--exec-path") {
             if (!readText(arg, args.executablePathFilter)) return std::nullopt;
-        } else if (arg == "--remote-port") {
-            const auto value = readValue("--remote-port", "a port argument");
-            if (!value) return std::nullopt;
-            args.networkRemotePort = parsePort(*value);
-            if (!args.networkRemotePort) {
-                std::cerr << "Error: --remote-port requires a port in 1-65535.\n";
-                return std::nullopt;
-            }
         } else if (arg == "--remote-addr") {
             if (!readText(arg, args.networkRemoteAddrFilter)) return std::nullopt;
         } else if (arg == "--net-protocol" || arg == "--net-state") {
@@ -824,7 +852,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             (isProtocol ? args.networkProtocol : args.networkState) = std::move(normalized);
         } else if (arg == "--name-regex" || arg == "--cmdline-regex" ||
                    arg == "--exec-path-regex" || arg == "--remote-addr-regex") {
-            const auto value = readValue(arg, "a pattern argument");
+            const auto value = readValue(arg, "a pattern argument", true);
             if (!value) return std::nullopt;
             std::string pattern(*value);
             if (!compileFilterRegex(pattern)) {
@@ -841,28 +869,20 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 args.networkRemoteAddrRegexPattern = std::move(pattern);
             }
         } else if (arg == "--min-vm") {
-            if (!readLimit(args.minVmKb, memoryArgument)) return std::nullopt;
+            if (!readLimit(args.minVmKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--max-vm") {
-            if (!readLimit(args.maxVmKb, memoryArgument)) return std::nullopt;
+            if (!readLimit(args.maxVmKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--min-priority" || arg == "--max-priority") {
             auto& priority = arg == "--min-priority" ? args.minPriority : args.maxPriority;
-            if (!readLimit(priority, "an argument", std::numeric_limits<int>::min())) return std::nullopt;
-        } else if (word.starts_with('-')) {
-            std::cerr << "Error: Unknown option '" << word << "'.\n";
-            return std::nullopt;
-        } else {
-            std::cerr << "Error: Unexpected argument '" << word << "'.\n";
-            return std::nullopt;
+            if (!readLimit(priority, "an argument", priorityHint, std::numeric_limits<int>::min())) return std::nullopt;
         }
         if (attachedValue) {
             std::cerr << "Error: " << arg << " does not take a value.\n";
             return std::nullopt;
         }
-        if (args.showHelp || args.showVersion) return args;
-        options.push_back(arg);
     }
 
-    if (!validateOptions(args, paddedCommand, options, seenFilters)) return std::nullopt;
+    if (!validateOptions(args, inspectionOption)) return std::nullopt;
     return args;
 }
 

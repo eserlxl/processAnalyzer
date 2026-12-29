@@ -388,8 +388,8 @@ option applies only to `list`, `name`, and `user`. The `top`, `system`, and
 | `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a detailed vertical report. The `tree` format groups processes by parent PID, keeping the requested sort order among roots and siblings. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
-| `--no-truncate-cmdline` | Show the full command line in the `cmdline` table column and add command lines to trees. |
-| `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`). |
+| `--no-truncate-cmdline` | Show the full command line when a table includes the `cmdline` column, and add command lines to trees. |
+| `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`) for `list`; `name` and `user` use it already. |
 
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
 `list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short

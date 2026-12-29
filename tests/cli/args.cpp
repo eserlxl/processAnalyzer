@@ -693,6 +693,16 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     EXPECT_EQ(perfReset->perfDurationMs, ParsedArguments::kDefaultPerfDurationMs);
 }
 
+TEST_F(OptionScopeTest, RefusesUnsupportedOptionBeforeJudgingValue) {
+    expectParse({"system", "--state", "Q"}, {"--state cannot be used with the 'system' command."});
+    expectParse({"system", "--state"}, {"--state cannot be used with the 'system' command."});
+    expectParse({"show", "1", "--name-regex", "["}, {"--name-regex cannot be used with the 'show' command."});
+    expectParse({"list", "--perf", "0"}, {"--perf cannot be used with the 'list' command."});
+    expectParse({"system", "--brief=yes"}, {"--brief cannot be used with the 'system' command."});
+    expectParse({"summary", "--network", "8080"}, {"--network cannot be used with the 'summary' command."});
+    expectParse({"top", "--network", "8080"}, {"--network cannot be used with the 'top' command."});
+}
+
 TEST_F(OptionScopeTest, ChecksConflictingOptions) {
     struct Case {
         std::vector<std::string> args;
@@ -1501,6 +1511,28 @@ TEST(PrintUsageTest, DocumentsSummaryCommand) {
 
 // The --field scalar output option must be advertised so users can discover it
 // without reading docs/usage.md.
+TEST(PrintUsageTest, DocumentsBriefAndNoTruncateCmdline) {
+    testing::internal::CaptureStdout();
+    printUsage();
+    const std::string out = testing::internal::GetCapturedStdout();
+
+    const auto briefPos = out.find("-b, --brief");
+    ASSERT_NE(briefPos, std::string::npos);
+    const auto briefLine = out.substr(briefPos, out.find('\n', briefPos) - briefPos);
+    EXPECT_TRUE(briefLine.contains("short")) << briefLine;
+    EXPECT_TRUE(briefLine.contains("list")) << briefLine;
+    EXPECT_TRUE(briefLine.contains("name")) << briefLine;
+    EXPECT_TRUE(briefLine.contains("user")) << briefLine;
+
+    const auto cmdPos = out.find("--no-truncate-cmdline");
+    ASSERT_NE(cmdPos, std::string::npos);
+    const auto cmdNext = out.find("\n  -", cmdPos);
+    const auto cmdHelp = out.substr(cmdPos, cmdNext - cmdPos);
+    EXPECT_TRUE(cmdHelp.contains("cmdline")) << cmdHelp;
+    EXPECT_TRUE(cmdHelp.contains("table")) << cmdHelp;
+    EXPECT_TRUE(cmdHelp.contains("tree")) << cmdHelp;
+}
+
 TEST(PrintUsageTest, DocumentsFieldOption) {
     testing::internal::CaptureStdout();
     printUsage();
@@ -1666,6 +1698,8 @@ protected:
         const auto argv = makeArgv(args);
         return parseCommandLine(static_cast<int>(argv.size()), argv);
     }
+
+    std::string lastError() const { return error.str(); }
 
     void expectRejection(const std::vector<std::string>& args,
                          std::initializer_list<std::string_view> diagnostics) {
@@ -2016,9 +2050,9 @@ TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
 }
 
 TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
-    for (const auto* port : {"0", "65536", "-1", "abc"}) {
+    for (const auto* port : {"0", "65536", "99999", "-1", "abc"}) {
         expectRejection({"list", "--local-port", port}, {"Invalid port", port, "--local-port", "1-65535"});
-        expectRejection({"list", "--remote-port", port}, {"--remote-port requires a port in 1-65535"});
+        expectRejection({"list", "--remote-port", port}, {"Invalid port", port, "--remote-port", "1-65535"});
     }
     constexpr uint16_t highestPort = 65535;
     for (const uint16_t port : {uint16_t{1}, highestPort}) {
@@ -2028,14 +2062,17 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
         EXPECT_EQ(ports->networkLocalPort, port);
         EXPECT_EQ(ports->networkRemotePort, port);
     }
-    constexpr std::string_view intervalRange = "Use a positive integer up to 2147483647.";
-    for (const auto* value : {"0", "2147483648"}) {
+    constexpr std::string_view watchHint = "Use whole seconds from 1 to 2147483647.";
+    constexpr std::string_view perfHint = "Use whole milliseconds from 1 to 2147483647.";
+    for (const auto* value : {"0", "0.5", "2147483648"}) {
         const auto quotedValue = "'" + std::string(value) + "'";
-        expectRejection({"system", "--watch", value}, {"--watch", quotedValue, intervalRange});
-        expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, intervalRange});
+        expectRejection({"system", "--watch", value}, {"--watch", quotedValue, watchHint});
+        expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, perfHint});
     }
-    expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", intervalRange});
-    expectRejection({"top", "--watch", "99999999999999999999"}, {"--watch", intervalRange});
+    expectRejection({"top", "--watch", "2s"}, {"--watch", "'2s'", watchHint});
+    expectRejection({"pid", "42", "--perf", "500ms"}, {"--perf", "'500ms'", perfHint});
+    expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", perfHint});
+    expectRejection({"top", "--watch", "99999999999999999999"}, {"--watch", watchHint});
 
     const auto watch = parse({"system", "--watch", "2147483647"});
     ASSERT_TRUE(watch);
@@ -2051,6 +2088,63 @@ TEST_F(NetworkOptionTest, LeavesOptionsAndWordsAfterOptionalNumbers) {
     EXPECT_EQ(parsed->watchIntervalSeconds, 2);
     EXPECT_EQ(parsed->stateFilter, 'Z');
     expectRejection({"pid", "42", "--perf", "fast"}, {"Unexpected argument 'fast'"});
+}
+
+TEST_F(OptionValueTest, MissingValueNamesFollowingOptionAndKeepsNegativeNumbers) {
+    expectRejection({"list", "--pid", "--brief"}, {"Error: --pid needs a value, but '--brief' follows."});
+    expectRejection({"list", "-p", "-b"}, {"Error: --pid needs a value, but '-b' follows."});
+    expectRejection({"list", "--state", "--output"}, {"Error: --state needs a value, but '--output' follows."});
+    expectRejection({"list", "--min-rss", "--brief"}, {"Error: --min-rss needs a value, but '--brief' follows."});
+    expectRejection({"list", "--local-port", "--remote-port", "443"},
+                    {"Error: --local-port needs a value, but '--remote-port' follows."});
+    expectRejection({"list", "--output", "--brief"}, {"Error: --output needs a value, but '--brief' follows."});
+    expectRejection({"top", "--count", "--io"}, {"Error: --count needs a value, but '--io' follows."});
+    expectRejection({"list", "--columns", "--brief"}, {"Error: --columns needs a value, but '--brief' follows."});
+    expectRejection({"list", "--field", "--brief"}, {"Error: --field needs a value, but '--brief' follows."});
+    expectRejection({"list", "--sort-by", "--brief"}, {"Error: --sort-by needs a value, but '--brief' follows."});
+
+    // Negative numbers remain values, not missing-value errors.
+    expectRejection({"list", "--pid", "-1"}, {"Invalid PID '-1'"});
+    expectRejection({"list", "--min-rss", "-1"}, {"Invalid value for --min-rss '-1'"});
+    const auto negPriority = parse({"list", "--min-priority", "-10"});
+    ASSERT_TRUE(negPriority);
+    EXPECT_EQ(negPriority->minPriority, -10);
+}
+
+TEST_F(OptionValueTest, LimitErrorsSayWhatTheyExpect) {
+    for (const std::string option : {"--min-rss", "--max-rss", "--min-vm", "--max-vm"}) {
+        expectRejection({"list", option, "100MB"},
+                        {option, "'100MB'", "Use whole KB, for example 102400 for 100 MB."});
+    }
+    expectRejection({"top", "--count", "0"}, {"--count", "'0'", "1 or more"});
+    for (const std::string option : {"--min-threads", "--max-threads"}) {
+        expectRejection({"list", option, "-1"}, {option, "'-1'", "0 or more"});
+    }
+    for (const std::string option : {"--min-priority", "--max-priority"}) {
+        expectRejection({"list", option, "high"}, {option, "'high'", "whole number"});
+    }
+}
+
+TEST_F(OptionValueTest, SuggestsLongOptionsMatchingPrefix) {
+    expectRejection({"list", "--sort-b"}, {"Error: Unknown option '--sort-b'. Did you mean --sort-by?"});
+    expectRejection({"list", "--sort-b=pid"}, {"Unknown option '--sort-b=pid'. Did you mean --sort-by?"});
+    expectRejection({"list", "--sort"}, {"Error: Unknown option '--sort'. Did you mean --sort-by or --sort-order?"});
+    expectRejection({"list", "--net"},
+                    {"Error: Unknown option '--net'. Did you mean --net-protocol or --net-state or --network?"});
+    expectRejection({"list", "--hel"}, {"Error: Unknown option '--hel'. Did you mean --help?"});
+
+    for (const char* noHint : {"--sort-yb", "--config-file", "--", "-x"}) {
+        expectRejection({"list", noHint}, {std::string("Unknown option '") + noHint + "'."});
+        EXPECT_FALSE(lastError().contains("Did you mean")) << lastError();
+    }
+}
+
+TEST_F(OptionValueTest, JsonOnlyCommandsSuggestJsonOutput) {
+    constexpr std::string_view hint = "Use --output json or leave --output out.";
+    expectRejection({"system", "-o", "text"}, {"-o text cannot be used with the 'system' command.", hint});
+    expectRejection({"top", "-o", "csv"}, {"-o csv cannot be used with the 'top' command.", hint});
+    expectRejection({"summary", "-o", "csv"}, {"-o csv cannot be used with the 'summary' command.", hint});
+    expectRejection({"system", "--output=table"}, {"--output table cannot be used with the 'system' command.", hint});
 }
 
 TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {
