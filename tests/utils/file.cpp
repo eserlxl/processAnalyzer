@@ -112,6 +112,14 @@ TEST_F(FileResultTest, ReadMultiChunkPreservesExactBytes) {
     EXPECT_EQ(textRes.value(), payload);
 }
 
+TEST_F(FileResultTest, StopsAtALimitWithinABlock) {
+    constexpr size_t limit = 10'000;
+    writeFixtureFile(testDir / "long", std::string(limit, 'a') + "b");
+    const auto text = utils::readTextFileAt(AT_FDCWD, testDir / "long", limit);
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(*text, std::string(limit, 'a'));
+}
+
 TEST_F(FileResultTest, LargeFilesFitInMemoryOnce) {
     constexpr size_t size = 5'000'000;
     writeFixtureFile(testDir / "large", std::string(size, 'x'));
