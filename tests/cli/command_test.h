@@ -22,7 +22,7 @@ using namespace process_analyzer;
 
 inline constexpr int parentPid = 100;
 inline constexpr int workerPid = 200;
-inline constexpr int absentPid = 999;
+inline constexpr int absentPid = 2147483647; // Above the Linux PID limit even if a control command reaches the kernel.
 
 class StopOnSecondMarkerBuf : public std::streambuf {
 public:

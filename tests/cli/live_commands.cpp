@@ -213,7 +213,13 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         for (const int pid : {parentPid, workerPid, bothPid}) {
             firstReads.push_back(serveFirstReads(mockRootPath / std::to_string(pid) / "io", zero));
         }
+        const auto start = std::chrono::steady_clock::now();
         const auto output = commandOutput(mockRootPath, *args);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        const auto expectRate = [&](unsigned long long rate, unsigned long long bytes) {
+            EXPECT_GE(rate, static_cast<unsigned long long>(bytes / elapsed.count())) << output;
+            EXPECT_LE(rate, 2 * bytes) << output; // At least 500 ms between reads.
+        };
 
         // Each process has its own time between two reads, so the printed rates decide which order is right.
         const std::regex row(json
@@ -223,8 +229,9 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
         for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
             const auto read = std::stoull((*match)[1]);
             const auto written = std::stoull((*match)[2]);
-            EXPECT_EQ(read > 0, (*match)[3] != "writer") << output;
-            EXPECT_EQ(written > 0, (*match)[3] != "reader") << output;
+            const auto bytes = (*match)[3] == "both" ? 3 * unit : 4 * unit;
+            expectRate(read, (*match)[3] == "writer" ? 0 : bytes);
+            expectRate(written, (*match)[3] == "reader" ? 0 : bytes);
             sums.push_back(read + written);
         }
         EXPECT_EQ(sums.size(), 3U) << output;
@@ -236,13 +243,19 @@ TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking
     mockProc->createSystemStat(MockProc::SystemStatData{});
     const std::string tail(60, 'x');
     mockProc->buildProcess(workerPid).withName("python3").withIoStats({})
-        .withStatusField("Uid", "0 1 1 1")
+        .withStatusField("Uid", "1000 1 1 1")
         .withCmdline({"python3", "a\nb\x1b", tail}).create();
-    const auto info = ProcessAnalyzer(mockRootPath).getProcessDetails(workerPid);
-    ASSERT_TRUE(info && info->uidKnown);
+    const std::regex owner(R"(\n200 +[0-9. ]+  alice\b)");
+    auto user = parseCommand({"processAnalyzer", "top", "--columns", "user"});
+    ASSERT_TRUE(user);
     auto args = parseCommand({"processAnalyzer", "top", "--columns", "user,cmdline"});
     ASSERT_TRUE(args);
     for (const auto& [mem, io] : {std::pair{false, false}, {false, true}, {true, false}}) {
+        user->topByMem = mem;
+        user->topByIo = io;
+        const auto ownerOnly = commandOutput(mockRootPath, *user);
+        EXPECT_TRUE(std::regex_search(ownerOnly, owner)) << ownerOnly;
+
         args->topByMem = mem;
         args->topByIo = io;
         args->noTruncateCmdline = false;
@@ -250,7 +263,7 @@ TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking
         EXPECT_TRUE(text.contains(mem ? "RSS (KB)" : io ? "Write B/s" : "CPU%")) << text;
         EXPECT_TRUE(text.contains("USER") && text.contains("CMDLINE")) << text;
         EXPECT_FALSE(text.contains("NAME")) << text;
-        EXPECT_TRUE(text.contains(info->username.substr(0, 14))) << text;
+        EXPECT_TRUE(std::regex_search(text, owner)) << text;
         EXPECT_TRUE(text.contains("python3 a\\nb\\x1b ")) << text;
         EXPECT_EQ(std::ranges::count(text, '\n'), 3);
         EXPECT_TRUE(text.ends_with("~\n")) << text;
@@ -1043,16 +1056,18 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     class FrameBuffer : public StopOnSecondMarkerBuf {
     public:
         using StopOnSecondMarkerBuf::StopOnSecondMarkerBuf;
+        Clock::time_point written;
         std::optional<Clock::time_point> flushed;
         std::optional<Clock::time_point> nextFrame;
 
         int sync() override {
-            flushed = Clock::now();
+            if (!flushed) flushed = Clock::now();
             return 0;
         }
 
         int_type overflow(int_type ch) override {
-            if (flushed && !nextFrame) nextFrame = Clock::now();
+            if (!flushed) written = Clock::now();
+            if (ch == '\n' && str().ends_with('\n')) nextFrame = Clock::now();
             return StopOnSecondMarkerBuf::overflow(ch);
         }
     };
@@ -1060,34 +1075,38 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     args.topByMem = true;
     args.watchIntervalSeconds = 1;
     FrameBuffer buffer("=== Top processes by resident memory ===\n");
-    const auto start = Clock::now();
+    Clock::time_point start;
     int result = 0;
     {
         // On a terminal every frame starts with a flush of its own.
         const StdoutFdCapture captureFd;
         const ScopedCoutBuf redirect(&buffer);
+        start = Clock::now();
         result = runCommand(args, analyzer);
     }
     EXPECT_EQ(result, ExitStatus::error);
 
     ASSERT_TRUE(buffer.flushed);
     ASSERT_TRUE(buffer.nextFrame);
-    EXPECT_GE(*buffer.nextFrame - start, std::chrono::seconds(1));
-    EXPECT_GT(*buffer.nextFrame - *buffer.flushed, std::chrono::milliseconds(100));
+    const auto pauseEnd = start + std::chrono::seconds(1);
+    EXPECT_GE(*buffer.nextFrame, pauseEnd);
+    // On a busy machine the first frame can take the whole interval.
+    EXPECT_TRUE(*buffer.flushed < pauseEnd || buffer.written >= pauseEnd);
 }
 
 TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
     using Clock = std::chrono::steady_clock;
     static constexpr std::chrono::milliseconds firstFrameTime{2100};
-    constexpr std::chrono::milliseconds halfInterval{500};
+    static constexpr std::chrono::milliseconds secondFrameTime{300};
     // The first frame takes longer than two intervals, and the third is the last.
-    class SlowFirstFrameBuf : public std::stringbuf {
+    class FrameBuffer : public std::stringbuf {
     public:
         std::vector<Clock::time_point> flushes;
 
     protected:
         int sync() override {
             if (flushes.empty()) std::this_thread::sleep_for(firstFrameTime);
+            else if (flushes.size() == 1) std::this_thread::sleep_for(secondFrameTime);
             flushes.push_back(Clock::now());
             return flushes.size() < 3 ? 0 : -1;
         }
@@ -1096,7 +1115,7 @@ TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
     args.topByMem = true;
     args.watchIntervalSeconds = 1;
     const auto isPaced = [&] {
-        SlowFirstFrameBuf frames;
+        FrameBuffer frames;
         int result = 0;
         {
             const StdoutFdCapture captureFd;
@@ -1105,10 +1124,11 @@ TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
         }
         EXPECT_EQ(result, ExitStatus::error);
         EXPECT_GE(frames.flushes.size(), 3U);
-        // The second frame starts at once, and the third does not make up for the lost time.
+        // The second frame starts at once. Its work counts towards the next interval.
         return frames.flushes.size() >= 3
             && frames.flushes[1] - frames.flushes[0] < std::chrono::seconds(1)
-            && frames.flushes[2] - frames.flushes[1] > halfInterval;
+            && frames.flushes[2] - frames.flushes[0] >= std::chrono::seconds(1)
+            && frames.flushes[2] - frames.flushes[1] < std::chrono::seconds(1);
     };
     // A busy machine can delay a frame.
     EXPECT_TRUE(isPaced() || isPaced() || isPaced());

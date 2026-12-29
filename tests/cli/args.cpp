@@ -525,6 +525,11 @@ TEST_F(PidOptionTest, RejectsNonPositivePids) {
 
 class OptionScopeTest : public ArgsTestFixture {
 protected:
+    static constexpr auto connectionFilters = std::to_array<std::pair<const char*, const char*>>({
+        {"--local-port", "8080"}, {"--remote-port", "443"}, {"--remote-addr", "10.0.0.1"},
+        {"--remote-addr-regex", R"(^10\.)"}, {"--net-protocol", "tcp"}, {"--net-state", "listen"},
+    });
+
     void expectParse(std::vector<std::string> args,
                      std::initializer_list<std::string_view> diagnostics = {}) {
         SCOPED_TRACE(testing::PrintToString(args));
@@ -552,7 +557,6 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     };
     const auto cases = std::to_array<Case>({
         {.args = {"summary", "--sort-by", "pid"}, .refusedOption = "--sort-by cannot be used with the 'summary' command."},
-        {.args = {"summary", "--local-port", "8080"}, .refusedOption = "--local-port"},
         {.args = {"summary", "--network"}, .refusedOption = "--network"},
         {.args = {"summary", "--output", "csv"}, .refusedOption = "--output csv"},
         {.args = {"summary", "--columns", "pid"}, .refusedOption = "--columns"},
@@ -563,7 +567,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {.args = {"system", "-o", "vertical"}, .refusedOption = "-o vertical"},
         {.args = {"top", "--sort-by", "pid"}, .refusedOption = "--sort-by"},
         {.args = {"top", "--sort-order", "desc"}, .refusedOption = "--sort-order"},
-        {.args = {"top", "--local-port", "8080"}, .refusedOption = "--local-port"},
+        {.args = {"top", "--field", "pid"}, .refusedOption = "--field"},
         {.args = {"top", "--network"}, .refusedOption = "--network"},
         {.args = {"show", "--pid", "1", "--name", "other"}, .refusedOption = "--name"},
         {.args = {"show", "--pid", "1", "--local-port", "8080"}, .refusedOption = "--local-port"},
@@ -597,6 +601,10 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         } else {
             expectParse(args, {refusedOption, "'" + args.front() + "' command"});
         }
+    }
+    for (const auto& [option, value] : connectionFilters) {
+        expectParse({"top", option, value}, {option, "'top' command"});
+        expectParse({"summary", option, value}, {option, "'summary' command"});
     }
 }
 
@@ -652,15 +660,12 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         {.first = "--max-vm", .second = "--max-vm", .value = "20", .canonical = "--max-vm"},
         {.first = "--min-priority", .second = "--min-priority", .value = "0", .canonical = "--min-priority"},
         {.first = "--max-priority", .second = "--max-priority", .value = "19", .canonical = "--max-priority"},
-        {.first = "--local-port", .second = "--local-port", .value = "8080", .canonical = "--local-port"},
-        {.first = "--remote-port", .second = "--remote-port", .value = "443", .canonical = "--remote-port"},
-        {.first = "--remote-addr", .second = "--remote-addr", .value = "10.0.0.1", .canonical = "--remote-addr"},
-        {.first = "--remote-addr-regex", .second = "--remote-addr-regex", .value = "^10\\.", .canonical = "--remote-addr-regex"},
-        {.first = "--net-protocol", .second = "--net-protocol", .value = "tcp", .canonical = "--net-protocol"},
-        {.first = "--net-state", .second = "--net-state", .value = "listen", .canonical = "--net-state"},
     });
     for (const auto& [first, second, value, canonical] : cases) {
         expectParse({"list", first, value, second, value}, {canonical + " was given more than once."});
+    }
+    for (const auto& [option, value] : connectionFilters) {
+        expectParse({"list", option, value, option, value}, {std::string(option) + " was given more than once."});
     }
     expectParse({"show", "--pid", "1", "-p", "2"}, {"--pid was given more than once."});
 
@@ -1505,10 +1510,12 @@ TEST(PrintUsageTest, DocumentsNdjsonOutputFormat) {
     printUsage();
     const std::string out = testing::internal::GetCapturedStdout();
 
-    // The --help output must advertise every format the parser accepts, including
-    // ndjson and tree, so the help text stays in sync with parseCommandLine.
-    EXPECT_NE(out.find("ndjson"), std::string::npos);
-    EXPECT_NE(out.find("tree"), std::string::npos);
+    const auto start = out.find("-o, --output <format>");
+    ASSERT_NE(start, std::string::npos);
+    const auto line = out.substr(start, out.find('\n', start) - start);
+    for (const char* format : {"table", "vertical", "csv", "json", "ndjson", "tree"}) {
+        EXPECT_TRUE(std::regex_search(line, std::regex(std::string("\\b") + format + "\\b"))) << format << ": " << line;
+    }
     EXPECT_TRUE(out.contains("Each value must name a listed format. The last value counts."));
     EXPECT_TRUE(out.contains("For top, system, and summary, the last format must be json."));
 }
@@ -1518,6 +1525,7 @@ TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
     printUsage();
     const std::string out = testing::internal::GetCapturedStdout();
 
+    EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  show <pid> +[^\n]*show --pid <pid>)"))) << out;
     const auto start = out.find("Inspection options");
     ASSERT_NE(start, std::string::npos);
     const auto inspection = out.substr(start, out.find("\n\n", start) - start);
