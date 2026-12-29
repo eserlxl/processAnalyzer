@@ -37,6 +37,8 @@ string(REPLACE "." "[.]" escaped_version "${PROJECT_VERSION}")
 add_program_test(VersionSucceeds --version 0 "^processAnalyzer ${escaped_version}\n$")
 add_program_test(ShortVersionSucceeds -V 0 "^processAnalyzer ${escaped_version}\n$")
 add_program_test(CommandWithVersionSucceeds "signal;--version" 0 "^processAnalyzer ${escaped_version}\n$")
+add_program_test(DefaultListsProcesses "" 0
+    "^PID +USER +NAME +STATE +RSS[(]KB[)] +VM[(]KB[)] +THREADS +CMDLINE *\n[- ]+\n[1-9][0-9]* ")
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(NoMatchExitsOne "list;--pid;2147483647;--field;pid" 1 "^$")
 add_program_test(UnknownCommandFails unknown-command 2 "^$" "Error: Unknown command 'unknown-command'.\n")

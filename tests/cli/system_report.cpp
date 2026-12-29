@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 using namespace process_analyzer;
 
@@ -237,6 +238,21 @@ TEST(SystemReportTest, AlignsLargeNetworkCounters) {
         "---------------------------------------------------------------------------------------------------\n"
         "eth0                 100000000000000                   20                   30                   40\n"
         "eth1                              50                   60 18446744073709551615                   80\n");
+
+    report.network->front().rxBytes = 10;
+    auto& second = report.network->back();
+    second.rxPackets = 70;
+    for (auto* counter : {&second.rxBytes, &second.txBytes, &second.rxPackets, &second.txPackets}) {
+        const auto small = std::exchange(*counter, 100'000'000'000'000ULL);
+        EXPECT_EQ(print(report, /*asJson=*/false).out, std::format(
+            "\n=== Network Interfaces ===\n"
+            "Interface              RX Bytes        TX Bytes      RX Packets      TX Packets\n"
+            "-------------------------------------------------------------------------------\n"
+            "eth0                         10              20              30              40\n"
+            "eth1            {:>15} {:>15} {:>15} {:>15}\n",
+            second.rxBytes, second.txBytes, second.rxPackets, second.txPackets));
+        *counter = small;
+    }
 }
 
 TEST(SystemReportTest, NamesUnreadableParts) {

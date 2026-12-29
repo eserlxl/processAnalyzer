@@ -16,9 +16,11 @@
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -392,6 +394,10 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     EXPECT_EQ(list->selectedColumns, std::vector<std::string>{"name"});
     EXPECT_EQ(list->outputFormat, "json");
 
+    const auto ascending = parseCommand({"list", "--sort-order", "desc", "--sort-order", "asc"});
+    ASSERT_TRUE(ascending);
+    EXPECT_EQ(ascending->sortOrder, SortOrder::asc);
+
     for (const std::string command : {"summary", "top", "system"}) {
         SCOPED_TRACE(command);
         for (const auto* format : {"table", "csv", "ndjson", "vertical", "tree"}) {
@@ -668,6 +674,7 @@ TEST(ArgsTest, ParseCommandLineRejectsOutOfRangeLongPid) {
 }
 
 TEST(ArgsTest, ParseCommandLineRejectsOutOfRangePositionalPid) {
+    EXPECT_FALSE(parseCommand({"pid", "4294967297"}));
     ASSERT_FALSE(parseCommand({"pid", "9223372036854775807"}));
 }
 
@@ -685,6 +692,7 @@ TEST(ArgsTest, ParseNumericLimits) {
         EXPECT_EQ(*value, expected);
     };
     check("--min-rss", &ParsedArguments::minRssKb, 1024LL);
+    if constexpr (sizeof(long) > sizeof(int)) check("--min-rss", &ParsedArguments::minRssKb, 2147483648LL);
     check("--max-rss", &ParsedArguments::maxRssKb, 8192LL);
     check("--min-vm", &ParsedArguments::minVmKb, 4096LL);
     check("--max-vm", &ParsedArguments::maxVmKb, 524288LL);
@@ -697,6 +705,7 @@ TEST(ArgsTest, ParseNumericLimits) {
 TEST(ArgsTest, RejectsMultipleLeadingSigns) {
     for (const char* option : {"--min-rss", "--min-priority"}) {
         EXPECT_FALSE(parseCommand({"list", option, "+-1"})) << option;
+        EXPECT_FALSE(parseCommand({"list", option, "++1"})) << option;
     }
 }
 
@@ -754,6 +763,7 @@ TEST(ArgsTest, ParseTextFilters) {
         std::optional<std::string> ParsedArguments::*member;
     };
     const auto cases = std::to_array<Case>({
+        {.option = "--name", .value = "[", .member = &ParsedArguments::name},
         {.option = "--name-regex", .value = "fire.*", .member = &ParsedArguments::nameRegexPattern},
         {.option = "--cmdline-regex", .value = "^/usr/bin/", .member = &ParsedArguments::cmdlineRegexPattern},
         {.option = "--exec-path", .value = "/usr/bin", .member = &ParsedArguments::executablePathFilter},
@@ -765,9 +775,7 @@ TEST(ArgsTest, ParseTextFilters) {
         SCOPED_TRACE(option);
         const auto parsed = parseCommand({"list", option, value});
         ASSERT_TRUE(parsed);
-        const auto& filter = (*parsed).*member;
-        ASSERT_TRUE(filter);
-        EXPECT_EQ(*filter, value);
+        EXPECT_EQ((*parsed).*member, std::string_view(value));
     }
 }
 
@@ -884,7 +892,7 @@ TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
         EXPECT_TRUE(inspection.contains(option)) << option;
     }
     EXPECT_FALSE(inspection.contains("--local-port"));
-    const auto filters = out.find("Connection filters for list, name and user");
+    const auto filters = out.find("Connection filters");
     ASSERT_NE(filters, std::string::npos);
     EXPECT_NE(out.find("--local-port <port>", filters), std::string::npos);
 }
@@ -1005,6 +1013,10 @@ TEST(ArgsTest, ParseSignalCommandWithNumber) {
     ASSERT_TRUE(parsed);
     ASSERT_TRUE(parsed->signalNumber);
     EXPECT_EQ(*parsed->signalNumber, SIGKILL); // signal 9 == SIGKILL
+
+    const auto last = parseCommand({"signal", "1234", "64"});
+    ASSERT_TRUE(last);
+    EXPECT_EQ(last->signalNumber, 64);
 }
 
 TEST(ArgsTest, ParseSignalCommandAllowsZeroAsExistenceProbe) {
@@ -1051,11 +1063,10 @@ TEST(ArgsTest, ParseAffinityCommandSingleCpu) {
 }
 
 TEST(ArgsTest, ParseAffinityCommandListWithRangeSortedUnique) {
-    const auto parsed = parseCommand({"affinity", "1234", "3,0,2-3"});
+    const auto parsed = parseCommand({"affinity", "1234", "3,0,2-3,5-5,1022-1023"});
     ASSERT_TRUE(parsed);
     ASSERT_TRUE(parsed->affinityCpus);
-    // 3,0,2-3 -> {0,2,3} sorted and de-duplicated.
-    EXPECT_EQ(*parsed->affinityCpus, (std::vector<int>{0, 2, 3}));
+    EXPECT_EQ(*parsed->affinityCpus, (std::vector<int>{0, 2, 3, 5, 1022, 1023}));
 }
 
 class OptionValueTest : public testing::Test {
@@ -1087,15 +1098,13 @@ TEST_F(OptionValueTest, AcceptsEveryOptionInHelp) {
         {"list"}, {"show", "1"}, {"top"}, {"system"}, {"summary"}, {"pid", "1"},
         {"name", "worker"}, {"user", "root"}, {"signal", "1", "0"}, {"renice", "1", "5"}, {"affinity", "1", "0"},
     });
-    const auto accepted = [&commands](const std::string& option) {
-        for (auto args : commands) {
-            args.push_back(option);
+    const auto accepts = [](std::vector<std::string> args, const std::string& option) {
+        args.push_back(option);
+        if (parseCommand(args)) return true;
+        args.emplace_back();
+        for (const auto* value : {"1", "pid", "R", "asc", "json", "tcp", "listen"}) {
+            args.back() = value;
             if (parseCommand(args)) return true;
-            args.emplace_back();
-            for (const auto* value : {"1", "pid", "R", "asc", "json", "tcp", "listen"}) {
-                args.back() = value;
-                if (parseCommand(args)) return true;
-            }
         }
         return false;
     };
@@ -1103,17 +1112,43 @@ TEST_F(OptionValueTest, AcceptsEveryOptionInHelp) {
     testing::internal::CaptureStdout();
     printUsage();
     std::istringstream lines(testing::internal::GetCapturedStdout());
-    bool found = false;
+    const std::regex commandList(" for ([a-z, ]+)");
+    std::vector<std::string> named;
+    std::map<std::string, std::set<std::string>> documented; // An option can stand below several headings.
     for (std::string line; std::getline(lines, line);) {
+        if (!line.starts_with(' ') && line.ends_with(':')) {
+            named.clear();
+            std::smatch match;
+            if (std::regex_search(line, match, commandList)) {
+                auto names = match[1].str();
+                std::ranges::replace(names, ',', ' ');
+                named = utils::split(names, ' ', true);
+                std::erase(named, "and");
+            } else if (line.ends_with(" command options:")) {
+                named.push_back(utils::toLower(line.substr(0, line.find(' '))));
+            }
+        }
         if (!line.starts_with("  -")) continue;
         std::istringstream words(line);
         for (std::string option; words >> option && option.starts_with('-');) {
             if (option.ends_with(',')) option.pop_back();
-            found = true;
-            EXPECT_TRUE(accepted(option)) << option;
+            auto& expected = documented[option];
+            for (const auto& name : named) {
+                if (!line.contains("(not for " + name + ")")) expected.insert(name);
+            }
         }
     }
-    EXPECT_TRUE(found);
+    for (const std::string option : {"-o", "--output"}) documented[option].insert({"top", "system", "summary"}); // Named below the option.
+
+    for (const auto& [option, expected] : documented) {
+        SCOPED_TRACE(option);
+        std::set<std::string> actual;
+        for (const auto& command : commands) {
+            if (accepts(command, option)) actual.insert(command.front());
+        }
+        EXPECT_FALSE(actual.empty());
+        if (!expected.empty()) { EXPECT_EQ(actual, expected); }
+    }
 }
 
 TEST_F(OptionValueTest, SortKeysAreColumns) {
@@ -1177,6 +1212,10 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         ASSERT_TRUE(field);
         EXPECT_EQ(field->singleField, key);
     }
+    const auto normalized = parseCommand({"list", "--sort-by", "PID", "--field", " PID "});
+    ASSERT_TRUE(normalized);
+    EXPECT_EQ(normalized->sortBy, ProcessSortField::pid);
+    EXPECT_EQ(normalized->singleField, "pid");
     expectRejection({"list", "--sort-by=-nice"}, {"Invalid sort field '-nice'.\n"});
     expectRejection({"list", "--sort-by", "-nice"}, {"--sort-by needs a value, but '-nice' follows.\n"});
 }
@@ -1229,11 +1268,11 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
     };
     for (const auto& [command, missing, invalid, values] : std::to_array<Case>({
              {.command = "signal", .missing = "'signal' command requires a signal name or number", .invalid = "Invalid signal",
-              .values = {"NOPE", "999", "-1"},},
+              .values = {"NOPE", "999", "65", "-1"},},
              {.command = "renice", .missing = "'renice' command requires a nice value (-20..19)", .invalid = "Invalid nice value",
               .values = {"20", "-21", "lots", "+-5", "+"},},
              {.command = "affinity", .missing = "'affinity' command requires a CPU list (e.g. 0,2-3)", .invalid = "Invalid CPU list",
-              .values = {"3-1", "0,x", "0-", "x-1"},},
+              .values = {"3-1", "0,x", "0-", "x-1", "0,,2", "0,"},},
          })) {
         expectRejection({command, "1234"}, {missing});
         for (const auto& value : values) {
@@ -1255,6 +1294,7 @@ TEST_F(OptionValueTest, PreservesTracingStopAndValidatesOtherStates) {
         EXPECT_EQ(parsed->stateFilter, expected);
     }
     expectRejection({"list", "--state", "A"}, {"Invalid state", "'A'"});
+    expectRejection({"list", "--state="}, {"Invalid state ''"});
 }
 
 TEST_F(OptionValueTest, RejectsNegativePpidMemoryAndThreadLimits) {
@@ -1315,12 +1355,12 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
     EXPECT_EQ(parsed->networkRemoteAddrRegexPattern, "--pid");
 
     const auto attached = parseCommand({
-        "list", "--name=--user", "--cmdline=--config", "--exec-path=--output json",
+        "list", "--name=--user", "--cmdline=--config=a", "--exec-path=--output json",
         "--remote-addr=", "--name-regex=--brief",
     });
     ASSERT_TRUE(attached);
     EXPECT_EQ(attached->name, "--user");
-    EXPECT_EQ(attached->cmdlineFilter, "--config");
+    EXPECT_EQ(attached->cmdlineFilter, "--config=a");
     EXPECT_EQ(attached->executablePathFilter, "--output json");
     EXPECT_EQ(attached->networkRemoteAddrFilter, "");
     EXPECT_EQ(attached->nameRegexPattern, "--brief");
@@ -1367,6 +1407,8 @@ TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
              {"user", "-h"}, {"system", "--help"}, {"top", "-h"}, {"summary", "--help"},
              {"signal", "--help"}, {"signal", "1", "--help"}, {"signal", "bad", "--help"}, {"renice", "1", "-h"},
              {"affinity", "1", "--help"}, {"name", "worker", "-h"},
+             {"show", "--threads", "--help"}, {"top", "--watch", "-o", "json", "--help"},
+             {"list", "--field", "pid", "-o", "json", "--help"},
              {"--help", "--bad"},
          })) {
         SCOPED_TRACE(testing::PrintToString(args));
@@ -1384,6 +1426,7 @@ TEST_F(OptionValueTest, VersionBehavesLikeHelpAndIsDocumented) {
              {"summary", "--version"}, {"signal", "--version"}, {"signal", "1", "--version"},
              {"renice", "1", "-V"}, {"affinity", "1", "--version"}, {"name", "worker", "-V"},
              {"signal", "1", "0", "--version"},
+             {"show", "--threads", "-V"}, {"top", "--io", "--mem", "--version"},
          })) {
         SCOPED_TRACE(testing::PrintToString(args));
         const auto parsed = parseCommand(args);
@@ -1504,7 +1547,7 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     for (const uint16_t port : {uint16_t{1}, highestPort}) {
         const auto text = std::to_string(port);
         const auto ports = parseCommand({"list", "--local-port", text, "--remote-port", text});
-        ASSERT_TRUE(ports);
+        ASSERT_TRUE(ports) << port;
         EXPECT_EQ(ports->networkLocalPort, port);
         EXPECT_EQ(ports->networkRemotePort, port);
     }

@@ -1107,6 +1107,9 @@ TEST_F(WatchFrameTest, SystemReservesRowsForTerminalStderrErrors) {
     const utils::ScopedFd devNull(::open("/dev/null", O_WRONLY));
     ASSERT_GE(devNull.get(), 0);
     checkRows(devNull.get(), 23);
+
+    setWindow(4, 40);
+    checkRows(terminalFd(), 0);
 }
 
 TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {

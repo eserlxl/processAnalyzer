@@ -344,7 +344,7 @@ TEST_F(UsageSamplingTest, CpuAndIoUseTheTimeBetweenTheirOwnReads) {
     mockProc->createFileAt("stat", "cpu  0 0 0 0\ncpu0 0 0 0 0\ncpu10 0 0 0 0\n"); // Multiple CPUs do not divide a process's share.
     constexpr int firstPid = samplePid - 1;
     mockProc->buildProcess(firstPid).withIoStats({.readBytes = 1}).create();
-    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 1};
+    MockProc::ProcStatData stat{.pid = samplePid, .comm = "worker", .starttime = 4320000045}; // After 500 days.
     const auto firstStat = stat.toString();
     stat.utime += 1;
     stat.stime += 2;

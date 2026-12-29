@@ -962,6 +962,9 @@ TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
         info.cmdline = prefix + "xy";
         EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + prefix + "~");
     }
+    auto invalid = makeProcess();
+    invalid.cmdline = "caf\xE9 --verbose";
+    EXPECT_EQ(topTableFields({"cmdline"}, width + 2, &invalid), "  caf\\xe9 ~");
 
     // Each é takes one column.
     constexpr int nameColWidth = 25;

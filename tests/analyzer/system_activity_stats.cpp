@@ -109,10 +109,9 @@ protected:
         const std::filesystem::path& relativePath,
         const std::string& firstContent,
         const std::string& secondContent,
-        std::chrono::milliseconds betweenReadsDelay,
+        std::chrono::milliseconds delayOfEachRead,
         Fn&& sampleFn,
-        double& totalCallSeconds,
-        std::chrono::milliseconds firstReadDelay = {}) {
+        double& maxSampleSeconds) {
         const auto fifoPath = analyzer.getProcPath() / relativePath;
         if (relativePath.has_parent_path()) {
             mockProc.createDirectoryAt(relativePath.parent_path());
@@ -141,7 +140,7 @@ protected:
                     // The first reader may still be open when the second write starts.
                     std::filesystem::rename(nextFifo, fifoPath);
                 }
-                std::this_thread::sleep_for(first ? firstReadDelay : betweenReadsDelay);
+                std::this_thread::sleep_for(delayOfEachRead);
                 size_t written = 0;
                 while (written < content.size()) {
                     const ssize_t n = ::write(fd.get(), content.data() + written, content.size() - written);
@@ -169,7 +168,8 @@ protected:
         const auto start = std::chrono::steady_clock::now();
         auto result = sampleFn();
         const auto end = std::chrono::steady_clock::now();
-        totalCallSeconds = std::chrono::duration<double>(end - start).count();
+        // Waiting for the first counters cannot count towards the sample.
+        maxSampleSeconds = std::chrono::duration<double>(end - start - delayOfEachRead).count();
 
         stop.store(true, std::memory_order_release);
         writer.join();
@@ -181,10 +181,10 @@ protected:
     // The first read gets another text than the second.
     auto runWithReplacedFile(const std::filesystem::path& relativePath, const std::string& firstContent,
                              const std::string& secondContent, const auto& sampleFn) {
-        double totalCallSeconds = 0.0;
+        double maxSampleSeconds = 0.0;
         auto result = runWithDelayedFifo(relativePath, firstContent, secondContent, std::chrono::milliseconds::zero(),
-                                         sampleFn, totalCallSeconds);
-        EXPECT_GE(totalCallSeconds, std::chrono::duration<double>(sampleWait).count());
+                                         sampleFn, maxSampleSeconds);
+        EXPECT_GE(maxSampleSeconds, std::chrono::duration<double>(sampleWait).count());
         return result;
     }
 };
@@ -373,18 +373,18 @@ TEST_F(SystemRatesTest, ActivityRatesUseMeasuredElapsedTime) {
         "ctxt 2000\n"
         "processes 300\n";
 
-    double totalCallSeconds = 0.0;
+    double maxSampleSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "stat", sample1, sample2, fifoHold,
         [&] { return analyzer.getSystemActivityRates(std::chrono::milliseconds(1)); },
-        totalCallSeconds);
+        maxSampleSeconds);
 
     ASSERT_TRUE(result.has_value());
-    ASSERT_GT(totalCallSeconds, 0.0);
+    ASSERT_GT(maxSampleSeconds, 0.0);
     // Requested sleep was 1 ms (which would yield 1,000,000 ctxt/s), while measured time was >= 150 ms.
     EXPECT_GT(result->contextSwitchesPerSec, 0.0);
     EXPECT_LT(result->contextSwitchesPerSec, 50000.0);
-    EXPECT_GE(result->contextSwitchesPerSec, (1000.0 / totalCallSeconds) * 0.99);
+    EXPECT_GE(result->contextSwitchesPerSec, (1000.0 / maxSampleSeconds) * 0.99);
     EXPECT_NEAR(result->interruptsPerSec, result->contextSwitchesPerSec * 2.0, 1e-6);
     EXPECT_NEAR(result->processForkRate, result->contextSwitchesPerSec * 0.2, 1e-6);
 }
@@ -397,20 +397,20 @@ TEST_F(SystemRatesTest, DiskIoRatesUseMeasuredElapsedTime) {
         "   8   0 sda 2000 0 9000 100 2500 0 8000 100 0 100 200 0 0 0 0 0 0\n"
         "   8  16 sdb 12000 0 58000 100 21000 0 64000 100 0 100 200 0 0 0 0 0 0\n";
 
-    double totalCallSeconds = 0.0;
+    double maxSampleSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "diskstats", sample1, sample2, fifoHold,
         [&] { return analyzer.getSystemDiskIoRates(std::chrono::milliseconds(1)); },
-        totalCallSeconds);
+        maxSampleSeconds);
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 2ULL);
-    ASSERT_GT(totalCallSeconds, 0.0);
+    ASSERT_GT(maxSampleSeconds, 0.0);
     const auto& dev = result->at(0);
     EXPECT_EQ(dev.deviceName, "sda");
     EXPECT_GT(dev.readsPerSec, 0.0);
     EXPECT_LT(dev.readsPerSec, 50000.0);
-    EXPECT_GE(dev.readsPerSec, (1000.0 / totalCallSeconds) * 0.99);
+    EXPECT_GE(dev.readsPerSec, (1000.0 / maxSampleSeconds) * 0.99);
     EXPECT_NEAR(dev.writesPerSec, dev.readsPerSec * 0.5, 1e-6);
     EXPECT_NEAR(dev.sectorsReadPerSec, dev.readsPerSec * 4.0, 1e-6);
     EXPECT_NEAR(dev.sectorsWrittenPerSec, dev.readsPerSec * 2.0, 1e-6);
@@ -436,16 +436,14 @@ TEST_F(SystemRatesTest, NetworkRatesUseMeasuredElapsedTime) {
         "  eth1:   12000     600    0    0    0     0          0         0   26000     800    0    0    0     0       0          0\n"
         "  eth2: 9007199254741057 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 
-    double totalCallSeconds = 0.0;
+    double maxSampleSeconds = 0.0;
     auto result = runWithDelayedFifo(
         "net/dev", sample1, sample2, fifoHold,
         [&] { return analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1)); },
-        totalCallSeconds, fifoHold);
+        maxSampleSeconds);
 
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 3ULL);
-    // Waiting for the first counters cannot count towards the sample.
-    const double maxSampleSeconds = totalCallSeconds - std::chrono::duration<double>(fifoHold).count();
     ASSERT_GT(maxSampleSeconds, 0.0);
     const auto& iface = result->at(0);
     EXPECT_EQ(iface.interfaceName, "eth0");
