@@ -934,12 +934,19 @@ TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
     constexpr std::size_t longArgLen = 500;
     ProcessInfo info = makeProcess();
     info.cmdline = "cmd --flag=" + std::string(longArgLen, 'x');
+    const std::string prefix(39, 'a');
+    ProcessInfo padded = makeProcess();
+    padded.cmdline = prefix + "\u0301";
+    ProcessInfo wide = makeProcess();
+    wide.cmdline = prefix + "网";
 
     testing::internal::CaptureStdout();
-    printProcessTable({info}, {"cmdline", "pid"}, /*noTruncateCmdline=*/true);
+    printProcessTable({info, padded, wide}, {"cmdline", "pid"}, /*noTruncateCmdline=*/true);
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(out.find(info.cmdline + " 1234"), std::string::npos) << out;
+    EXPECT_TRUE(out.contains(padded.cmdline + "  1234")) << out;
+    EXPECT_TRUE(out.contains(wide.cmdline + " 1234")) << out;
 }
 
 TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
@@ -1252,6 +1259,7 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
               "Name: \xC3\xA9\xC3\xA9~\n");
     EXPECT_EQ(fitReport(utf8Report, 10, 10), "=== UTF-8~\nName: éé~\n");
     EXPECT_EQ(fitReport(utf8Report, 10, 11), "=== UTF-8 ~\nName: éé🚀~\n");
+    EXPECT_EQ(fitReport("System\nOS: cafe\u0301OS\n", 2, 9), "System\nOS: cafe\u0301~\n");
 
     const std::string system = "System\nHostname: dbsrv01\nOS: 银河麒麟高级服务器操作系统\n";
     EXPECT_EQ(fitReport(system, 3, 40), system);

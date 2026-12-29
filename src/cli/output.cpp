@@ -235,10 +235,11 @@ namespace {
     }
 
     std::size_t appendText(std::string& out, std::string_view text, std::size_t width, bool cut) {
-        const auto used = displayWidth(text);
-        if (!cut || used <= width) {
+        const auto size = fittingPrefix(text, width);
+        const bool fits = size.bytes == text.size();
+        if (!cut || fits) {
             out += text;
-            return used;
+            return fits ? size.columns : width;
         }
         if (width == 0) return 0;
         const auto prefix = fittingPrefix(text, width - 1);
