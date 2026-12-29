@@ -51,7 +51,7 @@ Run examples that start with `./processAnalyzer` from the build directory.
 **Common Commands:**
 
 -   `./processAnalyzer list`: List all readable processes.
--   `./processAnalyzer show --pid <PID>`: Get detailed information about a specific process.
+-   `./processAnalyzer show <PID>`: Get detailed information about a specific process (also `show --pid <PID>`).
 -   `./processAnalyzer system`: Show system-wide information (memory, CPU load, disk, network).
 -   `./processAnalyzer --help`: Display all available commands and options.
 
@@ -81,10 +81,12 @@ Use this command to get an overview of system activity. You can customize the ou
 
 ### `show` Command
 
-The `show` command reports details for one process. `pid <PID>` is shorthand for `show --pid <PID>`.
+The `show` command reports details for one process. Pass the PID directly
+(`show <PID>`) or with `--pid` / `-p`. `pid <PID>` is shorthand for `show <PID>`.
 
 **Syntax:**
 ```text
+./processAnalyzer show <PID> [options]
 ./processAnalyzer show --pid <PID> [options]
 ```
 
@@ -624,7 +626,8 @@ CSV, JSON, NDJSON, or tree output.
 | `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. Treated like `--help` when combined with a command. |
 | `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
-`pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
+`show <PID>` and `pid <PID>` already set the PID, so adding `--pid` or `-p` is rejected.
+`signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
 `system` also rejects these options.
 The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help or version flags only.
 

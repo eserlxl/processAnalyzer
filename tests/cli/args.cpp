@@ -734,6 +734,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
     // Shell wrappers and pipelines are stripped, and PID placeholders use example values.
     const auto examples = std::to_array<std::vector<std::string>>({
         {"list"},
+        {"show", "1"},
         {"show", "--pid", "1"},
         {"system"},
         {"--help"},
@@ -1851,6 +1852,35 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
         expectRejection({"user", dashWord}, {std::string("'") + dashWord + "'", "Use list --user TEXT"});
     }
     expectRejection({"user", "--name=worker"}, {"'--name=worker'", "Use list --user TEXT"});
+}
+
+TEST_F(OptionValueTest, ShowAcceptsPositionalPidAndRefusesSecondPid) {
+    const auto plain = parse({"show", "1234"});
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(plain->command, "show");
+    EXPECT_EQ(plain->pid, 1234);
+
+    const auto withFlags = parse({"show", "1234", "--threads", "--network"});
+    ASSERT_TRUE(withFlags);
+    EXPECT_EQ(withFlags->command, "show");
+    EXPECT_EQ(withFlags->pid, 1234);
+    EXPECT_TRUE(withFlags->showThreads);
+    EXPECT_TRUE(withFlags->showNetworkConnections);
+
+    const auto withOption = parse({"show", "--pid", "1234"});
+    ASSERT_TRUE(withOption);
+    EXPECT_EQ(withOption->pid, 1234);
+
+    const auto help = parse({"show", "1234", "--help"});
+    ASSERT_TRUE(help);
+    EXPECT_TRUE(help->showHelp);
+
+    expectRejection({"show", "1234", "--pid", "5678"}, {"--pid was given more than once."});
+    expectRejection({"show", "1234", "-p", "5678"}, {"--pid was given more than once."});
+    expectRejection({"show", "--pid", "1234", "--pid", "5678"}, {"--pid was given more than once."});
+    for (const char* bad : {"0", "-1", "abc"}) {
+        expectRejection({"show", bad}, {std::string("Invalid PID '") + bad + "'"});
+    }
 }
 
 TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {

@@ -255,7 +255,8 @@ namespace {
         return true;
     }
 
-    bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs) {
+    bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs,
+                             std::unordered_set<std::string_view>& seenFilters) {
         if (cliArgs.empty() || std::string_view(cliArgs.front()).starts_with('-')) {
             args.command = "list";
             return true;
@@ -302,7 +303,13 @@ namespace {
             return operand;
         };
 
-        if (hasPidOperand && !readPid(args, readOperand("PID value"))) return false;
+        const bool hasPositionalShowPid =
+            command == "show" && !cliArgs.empty() &&
+            (!std::string_view(cliArgs.front()).starts_with('-') || isIntegerArgument(cliArgs.front()));
+        if (hasPidOperand || hasPositionalShowPid) {
+            if (!readPid(args, readOperand("PID value"))) return false;
+            if (command == "pid" || command == "show") seenFilters.insert("--pid");
+        }
         if (hasTextOperand) {
             const auto value = readOperand(command == "name" ? "process name" : "username");
             if (!value) return false;
@@ -312,6 +319,7 @@ namespace {
                 return false;
             }
             (command == "name" ? args.name : args.user) = *value;
+            seenFilters.insert(command == "name" ? "--name" : "--user");
         } else if (command == "signal") {
             const auto value = readOperand("signal name or number");
             if (!value) return false;
@@ -345,12 +353,9 @@ namespace {
     }
 
     bool validateOptions(const ParsedArguments& args, std::string_view paddedCommand,
-                         std::span<const std::string_view> options) {
+                         std::span<const std::string_view> options,
+                         std::unordered_set<std::string_view>& seenFilters) {
         std::string_view inspectionOption;
-        std::unordered_set<std::string_view> seenFilters;
-        if (args.command == "pid") seenFilters.insert("--pid");
-        if (args.command == "name") seenFilters.insert("--name");
-        if (args.command == "user") seenFilters.insert("--user");
         for (const auto option : options) {
             const bool isOutput = option == "--output" || option == "-o";
             std::string_view scopeOption = option;
@@ -376,7 +381,7 @@ namespace {
         }
 
         if (args.command == "show" && !args.pid.has_value()) {
-            std::cerr << "Error: 'show' command requires a PID using --pid or -p.\n";
+            std::cerr << "Error: 'show' command requires a PID (use 'show <pid>' or 'show --pid <pid>').\n";
             return false;
         }
         if (args.topByIo && args.topByMem) {
@@ -484,8 +489,8 @@ void printUsage() {
     std::cout << "Usage: processAnalyzer [command] [options]\n"
               << "Commands:\n"
               << "  list                     List readable processes (default command)\n"
-              << "  show --pid <pid>         Show detailed information for a specific process\n"
-              << "  pid <pid>                Alias for 'show --pid <pid>'\n"
+              << "  show <pid>               Show detailed information for one process (also show --pid <pid>)\n"
+              << "  pid <pid>                Alias for 'show <pid>'\n"
               << "  name <process_name>      Match part of a process name, ignoring ASCII case\n"
               << "  user <username>          Search processes by user\n"
               << "  system                   Display system-wide information and statistics\n"
@@ -571,7 +576,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
     ParsedArguments args;
     std::span<char* const> cliArgs;
     if (argc > 1) cliArgs = argv.subspan(1, static_cast<std::size_t>(argc - 1));
-    if (!readCommandOperands(args, cliArgs)) return std::nullopt;
+    std::unordered_set<std::string_view> seenFilters;
+    if (!readCommandOperands(args, cliArgs, seenFilters)) return std::nullopt;
     if (args.showHelp || args.showVersion) return args;
 
     // Match a whole command name in the space-delimited scope lists.
@@ -856,7 +862,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         options.push_back(arg);
     }
 
-    if (!validateOptions(args, paddedCommand, options)) return std::nullopt;
+    if (!validateOptions(args, paddedCommand, options, seenFilters)) return std::nullopt;
     return args;
 }
 
