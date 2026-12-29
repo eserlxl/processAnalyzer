@@ -84,12 +84,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
 void printUsage();
 
-// True when any static process-filter criterion is set (name/substring, name or
-// cmdline regex, user, state, uid, ppid, thread/memory/priority ranges). The `top`
-// command uses this to decide whether to restrict its ranking to matching processes
-// (mirroring `list`). Centralizing the predicate keeps it in lockstep with the
-// ProcessFilter populated in makeProcessFilter, so a newly added filter can never be silently
-// omitted from the gate (as the name/cmdline regex filters once were).
+// True when any process filter accepted by `top` is set; keep in sync with makeProcessFilter.
+// Without a filter, `top` reads only PIDs and stat/io instead of full process records.
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);
 
 } // namespace process_analyzer

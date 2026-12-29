@@ -1562,28 +1562,6 @@ TEST(HasStaticProcessFilterTest, FalseWhenNoFilterSet) {
     EXPECT_FALSE(hasStaticProcessFilter(args));
 }
 
-TEST(HasStaticProcessFilterTest, TrueForEachStaticCriterion) {
-    { ParsedArguments a; a.pid = 1; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.name = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.nameRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.cmdlineFilter = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.cmdlineRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.executablePathFilter = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.executablePathRegexPattern = "x"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.user = "root"; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.stateFilter = 'R'; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.uidFilter = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.ppidFilter = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minRssKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxRssKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minVmKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxVmKb = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minThreads = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxThreads = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.minPriority = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-    { ParsedArguments a; a.maxPriority = 0; EXPECT_TRUE(hasStaticProcessFilter(a)); }
-}
-
 TEST_F(ArgsTestFixture, ParseSignalCommandWithSignalName) {
     std::vector<char*> argv = makeArgv({"processAnalyzer", "signal", "1234", "TERM"});
     std::optional<ParsedArguments> parsedArgs =

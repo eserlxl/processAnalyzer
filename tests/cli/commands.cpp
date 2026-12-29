@@ -335,6 +335,8 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         int pid;
     };
     constexpr auto cases = std::to_array<FilterCase>({
+        {.option = "--pid", .value = "100", .pid = parentPid},
+        {.option = "--name", .value = "worker", .pid = workerPid},
         {.option = "--uid", .value = "42", .pid = workerPid},
         {.option = "--ppid", .value = "100", .pid = workerPid},
         {.option = "--state", .value = "S", .pid = parentPid},
@@ -354,7 +356,25 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
     });
     for (const auto& [option, value, pid] : cases) {
+        SCOPED_TRACE(option);
         expectPid(option, value, pid);
+
+        const bool isParent = pid == parentPid;
+        const auto summary = parseCommand({"processAnalyzer", "summary", option, value, "--output", "json"});
+        ASSERT_TRUE(summary);
+        EXPECT_EQ(commandOutput(mockRootPath, *summary),
+                  isParent ? "{\"process_count\": 1, \"by_state\": {\"S\": 1}, \"zombie_count\": 0, "
+                             "\"total_threads\": 1, \"total_rss_kb\": 120, \"total_vm_kb\": 3000}\n"
+                           : "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
+                             "\"total_threads\": 4, \"total_rss_kb\": 300, \"total_vm_kb\": 1200}\n");
+
+        const auto top = parseCommand({"processAnalyzer", "top", "--mem", option, value, "--output", "json"});
+        ASSERT_TRUE(top);
+        EXPECT_EQ(commandOutput(mockRootPath, *top),
+                  std::format(R"([{{"pid": {}, "rss_kb": {}, "name": "{}"}}])" "\n", pid, isParent ? 120 : 300,
+                              isParent ? "parent" : "worker"));
+        // Only then do the rankings by CPU and I/O use the filter. Trying both would take a second for each case.
+        EXPECT_TRUE(hasStaticProcessFilter(*top));
     }
 }
 
