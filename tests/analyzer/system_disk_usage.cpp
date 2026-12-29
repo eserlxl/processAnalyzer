@@ -30,7 +30,7 @@ TEST_F(GetSystemDiskUsageTest, ParsesRealMountPoint) {
     const auto& mounts = result.value();
     ASSERT_FALSE(mounts.empty());
     const MountPointInfo& mp = mounts[0];
-    EXPECT_EQ(mp.device, "/dev/sda1");
+    EXPECT_EQ(mp.mountSource, "/dev/sda1");
     EXPECT_EQ(mp.mountPoint, mountPoint);
     EXPECT_EQ(mp.filesystemType, "ext4");
     struct statvfs stats{};
@@ -115,12 +115,12 @@ TEST_F(GetSystemDiskUsageTest, ListsMountPathWithSpace) {
     ASSERT_TRUE(result.has_value());
     const auto& mounts = result.value();
     ASSERT_EQ(mounts.size(), 3U);
-    EXPECT_EQ(mounts[0].device, "/dev/sda1");
+    EXPECT_EQ(mounts[0].mountSource, "/dev/sda1");
     EXPECT_EQ(mounts[0].mountPoint, plainPath);
-    EXPECT_EQ(mounts[1].device, "label#disk 1");
+    EXPECT_EQ(mounts[1].mountSource, "label#disk 1");
     EXPECT_EQ(mounts[1].mountPoint, realPath);
     EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
-    EXPECT_EQ(mounts[2].device, "/dev/sd\\040\t1\nx");
+    EXPECT_EQ(mounts[2].mountSource, "/dev/sd\\040\t1\nx");
     EXPECT_EQ(mounts[2].mountPoint, specialRealPath);
     EXPECT_GT(mounts[2].totalSpaceBytes, 0ULL);
 }
@@ -141,7 +141,7 @@ TEST_F(GetSystemDiskUsageTest, ListsOverlayWithCapacity) {
     ASSERT_TRUE(result.has_value());
     const auto& mounts = result.value();
     ASSERT_EQ(mounts.size(), 6U);
-    EXPECT_EQ(mounts[0].device, "overlay");
+    EXPECT_EQ(mounts[0].mountSource, "overlay");
     EXPECT_EQ(mounts[0].mountPoint, overlayPath);
     EXPECT_EQ(mounts[0].filesystemType, "overlay");
     EXPECT_EQ(mounts[1].filesystemType, "fuseblk");
@@ -171,11 +171,11 @@ TEST_F(GetSystemDiskUsageTest, KeepsLastMountAtOnePath) {
     ASSERT_TRUE(result.has_value());
     const auto& mounts = result.value();
     ASSERT_EQ(mounts.size(), 2U);
-    EXPECT_EQ(mounts[0].device, "/dev/sdb1");
+    EXPECT_EQ(mounts[0].mountSource, "/dev/sdb1");
     EXPECT_EQ(mounts[0].mountPoint, overmountedPath);
     EXPECT_EQ(mounts[0].filesystemType, "xfs");
     EXPECT_GT(mounts[0].totalSpaceBytes, 0ULL);
-    EXPECT_EQ(mounts[1].device, "/dev/sdd1");
+    EXPECT_EQ(mounts[1].mountSource, "/dev/sdd1");
     EXPECT_EQ(mounts[1].mountPoint, autoPath);
     EXPECT_EQ(mounts[1].filesystemType, "ext4");
     EXPECT_GT(mounts[1].totalSpaceBytes, 0ULL);
@@ -194,7 +194,7 @@ TEST_F(GetSystemDiskUsageTest, UnnamedTmpfsHidesOlderMountAndCarriageReturnStays
     const auto mounts = analyzer.getSystemDiskUsage();
     ASSERT_TRUE(mounts.has_value());
     ASSERT_EQ(mounts->size(), 1U);
-    EXPECT_TRUE(mounts->front().device.empty());
+    EXPECT_TRUE(mounts->front().mountSource.empty());
     EXPECT_EQ(mounts->front().mountPoint, path);
     EXPECT_EQ(mounts->front().filesystemType, "fuse.my type");
 }

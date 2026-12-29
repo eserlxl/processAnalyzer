@@ -54,9 +54,9 @@ TEST(SystemReportTest, ShowsEveryValue) {
             .swapTotalKB = 3145728, .swapFreeKB = 1048576,
         },
         .disks = std::vector<MountPointInfo>{
-            {.mountPoint = "/", .filesystemType = "ext4", .device = "/dev/sda1",
+            {.mountPoint = "/", .filesystemType = "ext4", .mountSource = "/dev/sda1",
              .totalSpaceBytes = 400 * gib, .freeSpaceBytes = 300 * gib, .availableSpaceBytes = 200 * gib,},
-            {.mountPoint = "/boot", .filesystemType = "vfat", .device = "/dev/sda2",
+            {.mountPoint = "/boot", .filesystemType = "vfat", .mountSource = "/dev/sda2",
              .totalSpaceBytes = 7 * gib, .freeSpaceBytes = 6 * gib, .availableSpaceBytes = 5 * gib,},
         },
         .network = std::vector<NetworkInterfaceStats>{

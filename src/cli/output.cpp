@@ -578,7 +578,7 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
     std::size_t deviceWidth = minDeviceWidth;
     std::size_t mountWidth = minMountWidth;
     for (const auto& mount : mounts) {
-        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.device).size());
+        deviceWidth = std::max(deviceWidth, escapeForTerminal(mount.mountSource).size());
         mountWidth = std::max(mountWidth, escapeForTerminal(mount.mountPoint).size());
     }
     const auto header = std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}", "Device", deviceWidth, "Mount Point", mountWidth,
@@ -595,7 +595,7 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
         return std::format("{:.1f} GiB", gib);
     };
     for (const auto& mount : mounts) {
-        out << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.device), deviceWidth,
+        out << std::format("{:<{}} {:<{}} {:>10} {:>10} {:>10}\n", escapeForTerminal(mount.mountSource), deviceWidth,
                            escapeForTerminal(mount.mountPoint), mountWidth, formatSize(mount.totalSpaceBytes),
                            formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes));
     }

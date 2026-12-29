@@ -387,9 +387,9 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
         std::istringstream ls(line);
         MountPointInfo mp{};
         // The source can be empty, and only a literal space separates fields.
-        if (!std::getline(ls, mp.device, ' ') || !std::getline(ls, mp.mountPoint, ' ') ||
+        if (!std::getline(ls, mp.mountSource, ' ') || !std::getline(ls, mp.mountPoint, ' ') ||
             !std::getline(ls, mp.filesystemType, ' ') || ls.eof()) continue;
-        mp.device = decodeMountEscapes(mp.device);
+        mp.mountSource = decodeMountEscapes(mp.mountSource);
         mp.mountPoint = decodeMountEscapes(mp.mountPoint);
         mp.filesystemType = decodeMountEscapes(mp.filesystemType);
         // A later mount at the same path hides earlier ones, even if its type is filtered out.

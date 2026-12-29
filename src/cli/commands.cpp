@@ -414,7 +414,7 @@ int printSystemJson(const SystemReport& report) {
         for (std::size_t i = 0; i < r->size(); ++i) {
             const auto& m = (*r)[i];
             if (i != 0) { s << ", "; }
-            s << "{\"mount_source\": " << quote(m.device) << ", \"mount_point\": " << quote(m.mountPoint)
+            s << "{\"mount_source\": " << quote(m.mountSource) << ", \"mount_point\": " << quote(m.mountPoint)
               << ", \"filesystem_type\": " << quote(m.filesystemType)
               << ", \"total_bytes\": " << m.totalSpaceBytes
               << ", \"free_bytes\": " << m.freeSpaceBytes

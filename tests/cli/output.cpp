@@ -546,15 +546,15 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
     constexpr unsigned long long belowThresholdMib = 51;
     constexpr unsigned long long halfMibKib = 512;
     const MountPointInfo root{
-        .mountPoint = "/", .filesystemType = "ext4", .device = "/dev/mapper/root",
+        .mountPoint = "/", .filesystemType = "ext4", .mountSource = "/dev/mapper/root",
         .totalSpaceBytes = 4 * gib, .freeSpaceBytes = 2 * gib, .availableSpaceBytes = 3 * gib / 2,
     };
     const MountPointInfo backup{
-        .mountPoint = "/run/media/alice/Yedek\n2026", .filesystemType = "vfat", .device = "/dev/disk/by-label/yedek",
+        .mountPoint = "/run/media/alice/Yedek\n2026", .filesystemType = "vfat", .mountSource = "/dev/disk/by-label/yedek",
         .totalSpaceBytes = 1024 * gib, .freeSpaceBytes = gib, .availableSpaceBytes = 0,
     };
     const MountPointInfo small{
-        .mountPoint = "/boot/efi", .filesystemType = "vfat", .device = "/dev/sda1",
+        .mountPoint = "/boot/efi", .filesystemType = "vfat", .mountSource = "/dev/sda1",
         .totalSpaceBytes = aboveThresholdMib * mib,
         .freeSpaceBytes = belowThresholdMib * mib,
         .availableSpaceBytes = halfMibKib * kib,

@@ -115,7 +115,7 @@ struct CpuSet {
 struct MountPointInfo {
     std::string mountPoint; // e.g., "/"
     std::string filesystemType; // e.g., "ext4"
-    std::string device;     // e.g., "/dev/sda1"
+    std::string mountSource; // e.g., "/dev/sda1" or "overlay"
     unsigned long long totalSpaceBytes; // Total size in bytes
     unsigned long long freeSpaceBytes;  // Free size in bytes
     unsigned long long availableSpaceBytes; // Available size for unprivileged users in bytes
