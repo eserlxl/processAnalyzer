@@ -34,7 +34,7 @@ Several threads may call the const functions of one analyzer at the same time, b
 
 Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
 
-`ProcessInfo::cmdline` drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Command line filters use this same text.
+`ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Command line filters use this same text.
 
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
 -   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads one process. `nice` is its nice value and `priority` is its kernel priority. A thread ID that differs from the process ID gives `analyzerProcessNotFound`.

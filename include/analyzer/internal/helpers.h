@@ -10,6 +10,7 @@
 #include "utils/types.h"
 #include <chrono>
 #include <cstdint>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -27,7 +28,7 @@ public:
     ProcessDirectory(int directoryFd, pid_t processId) noexcept : fd(directoryFd), pid(processId) {}
 
     static utils::Result<ProcessDirectory> open(const std::filesystem::path& procPath, pid_t pid);
-    [[nodiscard]] utils::Result<std::string> readFile(const char* name) const;
+    [[nodiscard]] utils::Result<std::string> readFile(const char* name, std::size_t limit = std::string::npos) const;
     [[nodiscard]] utils::Result<std::string> readLink(const char* name) const;
     [[nodiscard]] utils::Result<ProcessInfo> readStat(std::chrono::steady_clock::time_point* sampledAt = nullptr) const;
     [[nodiscard]] utils::Result<void> readIo(ProcessInfo& info) const;

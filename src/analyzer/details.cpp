@@ -29,6 +29,8 @@ namespace {
 
 constexpr int kilobyteSize = 1024;
 constexpr int parseIntegerBase = 10;
+// Like ps. Any user can start many processes with megabytes of arguments, and a search keeps the text of all.
+constexpr std::size_t maxCmdlineBytes = 128 * 1024;
 
 // Some record fields are signed even though the kernel only prints counts.
 bool parseCount(std::string_view field, auto& out) {
@@ -195,7 +197,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
         return std::unexpected(notFound);
     }
 
-    if (auto cmdline = directory->readFile("cmdline"); cmdline) {
+    if (auto cmdline = directory->readFile("cmdline", maxCmdlineBytes); cmdline) {
         while (cmdline->ends_with('\0')) cmdline->pop_back();
         std::ranges::replace(*cmdline, '\0', ' ');
         info.cmdline = std::move(*cmdline);

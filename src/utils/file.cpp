@@ -4,6 +4,7 @@
 #include "utils/file.h"
 #include "utils/path.h"
 #include "utils/scoped_fd.h"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <fcntl.h>
@@ -39,7 +40,7 @@ Result<::std::string> readTextFile(const ::std::filesystem::path& path) {
   return readTextFileAt(AT_FDCWD, path);
 }
 
-Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::path& name) {
+Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::path& name, size_t limit) {
   if (hasEmbeddedNul(name)) {
     return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
   }
@@ -58,9 +59,9 @@ Result<::std::string> readTextFileAt(int directoryFd, const ::std::filesystem::p
   ::std::string content;
   ::std::array<char, readChunkSize> chunk{};
 
-  while (true) {
+  while (content.size() < limit) {
     errno = 0;
-    const ssize_t bytesRead = ::read(fd.get(), chunk.data(), chunk.size());
+    const ssize_t bytesRead = ::read(fd.get(), chunk.data(), ::std::min(chunk.size(), limit - content.size()));
     if (bytesRead < 0) {
       if (errno == EINTR) {
         continue;

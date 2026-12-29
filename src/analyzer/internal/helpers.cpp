@@ -45,8 +45,8 @@ utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath,
     return utils::Result<ProcessDirectory>{std::in_place, *fd, pid};
 }
 
-utils::Result<std::string> ProcessDirectory::readFile(const char* name) const {
-    return utils::readTextFileAt(fd.get(), name);
+utils::Result<std::string> ProcessDirectory::readFile(const char* name, std::size_t limit) const {
+    return utils::readTextFileAt(fd.get(), name, limit);
 }
 
 utils::Result<std::string> readProcessFile(const fs::path& procPath, pid_t pid, const char* name) {

@@ -396,6 +396,16 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsPreservesTrailingSpaceInCmdlineArgum
     EXPECT_EQ(result.value().cmdline, "arg ");
 }
 
+TEST_F(ProcessDetailsTest, CutsAVeryLongCommandLine) {
+    constexpr int longCmdlinePid = 4407;
+    constexpr std::size_t limit = 128 * 1024;
+    mockProc->buildProcess(longCmdlinePid).withCmdline({std::string(limit - 2, 'a'), "bcd"}).create();
+
+    const auto result = analyzer.getProcessDetails(longCmdlinePid);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->cmdline, std::string(limit - 2, 'a') + " b");
+}
+
 TEST_F(ProcessDetailsTest, GetProcessDetailsDoesNotParseEscapedStatusNameAsFields) {
     constexpr int escapedNamePid = 4406;
     mockProc->buildProcess(escapedNamePid)

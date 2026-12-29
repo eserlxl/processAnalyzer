@@ -4,6 +4,7 @@
 #pragma once
 
 #include "utils/types.h"
+#include <cstddef>
 #include <filesystem>
 #include <string>
 
@@ -17,6 +18,8 @@ namespace utils {
  * @note Assumes the file is encoded in UTF-8.
  */
 Result<std::string> readTextFile(const std::filesystem::path& path);
-Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name);
+// Stops after `limit` bytes.
+Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name,
+                                   std::size_t limit = std::string::npos);
 
 } // namespace utils
