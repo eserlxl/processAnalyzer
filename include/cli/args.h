@@ -30,6 +30,7 @@ struct ParsedArguments {
     bool showOpenFiles = false;
     bool showThreads = false;
     bool showHelp = false;
+    bool showVersion = false;
     std::optional<int> ppidFilter;            // Stores the PPID value for the --ppid filter.
     bool showNetworkConnections = false;      // Flag to indicate if --network option was used.
     std::optional<uint16_t> networkPortFilter; // Local port for --network <port> list filter.

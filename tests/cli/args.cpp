@@ -638,6 +638,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"show", "--pid", "1"},
         {"system"},
         {"--help"},
+        {"--version"},
         {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc"},
         {"show", "--pid", "1", "--children", "--open-files"},
         {"system", "--watch", "1"},
@@ -1744,6 +1745,30 @@ TEST_F(OptionValueTest, HelpTakesThePlaceOfACommandOperand) {
         ASSERT_TRUE(parsed);
         EXPECT_TRUE(parsed->showHelp);
     }
+}
+
+TEST_F(OptionValueTest, VersionBehavesLikeHelpAndIsDocumented) {
+    for (const auto& args : std::to_array<std::vector<std::string>>({
+             {"--version"}, {"-V"}, {"list", "-V"}, {"show", "--version"}, {"pid", "-V"},
+             {"name", "--version"}, {"user", "-V"}, {"system", "--version"}, {"top", "-V"},
+             {"summary", "--version"}, {"signal", "--version"}, {"signal", "1", "--version"},
+             {"renice", "1", "-V"}, {"affinity", "1", "--version"}, {"name", "worker", "-V"},
+             {"signal", "1", "0", "--version"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(args));
+        const auto parsed = parse(args);
+        ASSERT_TRUE(parsed);
+        EXPECT_TRUE(parsed->showVersion);
+        EXPECT_FALSE(parsed->showHelp);
+    }
+    expectRejection({"list", "--version=yes"}, {"--version does not take a value"});
+    expectRejection({"list", "-u", "--version"}, {"'--version'", "--user=VALUE"});
+    expectRejection({"list", "-u", "-V"}, {"'-V'", "--user=VALUE"});
+
+    testing::internal::CaptureStdout();
+    printUsage();
+    const std::string help = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(help.contains("-V, --version")) << help;
 }
 
 TEST_F(OptionValueTest, RejectsUnknownNetworkProtocolAndListsValidNames) {

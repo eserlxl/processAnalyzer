@@ -45,7 +45,7 @@ processAnalyzer [command] [options]
 -   **`[options]`**: Flags to filter, sort, or format the output.
 
 The CLI reports unsupported options and conflicting combinations on standard error and exits with status 2.
-Use `help`, `--help`, or `-h` to display help. The flags also work after a command.
+Use `help`, `--help`, or `-h` to display help, and `--version` or `-V` to print the program version. The flags also work after a command.
 Run examples that start with `./processAnalyzer` from the build directory.
 
 **Common Commands:**
@@ -614,11 +614,12 @@ CSV, JSON, NDJSON, or tree output.
 | Option | Description |
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
+| `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. Treated like `--help` when combined with a command. |
 | `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
 `pid`, `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.
 `system` also rejects these options.
-The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help flags only.
+The process management commands `signal`, `renice`, and `affinity` accept positional arguments and help or version flags only.
 
 ---
 

@@ -70,6 +70,7 @@ add_library(processAnalyzerCliLib STATIC
 # Before glibc 2.34, threads are in a library of their own.
 find_package(Threads REQUIRED)
 target_link_libraries(processAnalyzerCliLib PUBLIC processAnalyzerLib PRIVATE ${CMAKE_THREAD_LIBS_INIT})
+target_compile_definitions(processAnalyzerCliLib PRIVATE PROCESS_ANALYZER_VERSION="${PROJECT_VERSION}")
 target_compile_options(processAnalyzerCliLib PRIVATE ${WARNING_OPTIONS})
 
 if(NOT PROJECT_IS_TOP_LEVEL)

@@ -61,6 +61,10 @@ namespace {
         return option == "--help" || option == "-h";
     }
 
+    bool isVersionOption(std::string_view option) {
+        return option == "--version" || option == "-V";
+    }
+
     std::size_t optionEquals(std::string_view arg) {
         return arg.starts_with("--") ? arg.find('=') : std::string_view::npos;
     }
@@ -69,7 +73,7 @@ namespace {
         const auto option = arg.substr(0, optionEquals(arg));
         // Value-specific scope entries apply after the value has been parsed.
         return option.starts_with('-') && !option.contains(' ') &&
-               (isHelpOption(option) || findOptionScope(option) != optionScopes.end());
+               (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
     }
 
     constexpr auto networkProtocols = std::to_array<std::string_view>({"TCP", "UDP", "TCP6", "UDP6"});
@@ -244,9 +248,19 @@ namespace {
             return false;
         }
         args.command = command;
-        if ((!cliArgs.empty() && isHelpOption(cliArgs.front())) ||
-            (hasTwoOperands && cliArgs.size() > 1 && isHelpOption(cliArgs[1]))) {
-            args.showHelp = true;
+        const auto isImmediateOption = [&](std::string_view word) {
+            if (isHelpOption(word)) {
+                args.showHelp = true;
+                return true;
+            }
+            if (isVersionOption(word)) {
+                args.showVersion = true;
+                return true;
+            }
+            return false;
+        };
+        if ((!cliArgs.empty() && isImmediateOption(cliArgs.front())) ||
+            (hasTwoOperands && cliArgs.size() > 1 && isImmediateOption(cliArgs[1]))) {
             return true;
         }
 
@@ -447,6 +461,7 @@ void printUsage() {
               << "  --output json            Emit the ranking as JSON\n"
               << "\nGeneral options:\n"
               << "  -h, --help               Show this help message\n"
+              << "  -V, --version            Show the program version\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
               << "                           Cannot be combined with --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
@@ -514,7 +529,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
     std::span<char* const> cliArgs;
     if (argc > 1) cliArgs = argv.subspan(1, static_cast<std::size_t>(argc - 1));
     if (!readCommandOperands(args, cliArgs)) return std::nullopt;
-    if (args.showHelp) return args;
+    if (args.showHelp || args.showVersion) return args;
 
     // Match a whole command name in the space-delimited scope lists.
     const std::string paddedCommand = " " + args.command + " ";
@@ -571,6 +586,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
         if (isHelpOption(arg)) {
             args.showHelp = true;
+        } else if (isVersionOption(arg)) {
+            args.showVersion = true;
         } else if (arg == "--pid" || arg == "-p") {
             if (!readPid(args, readValue("--pid"))) return std::nullopt;
         } else if (arg == "--name") {
@@ -796,7 +813,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             std::cerr << "Error: " << arg << " does not take a value.\n";
             return std::nullopt;
         }
-        if (args.showHelp) return args;
+        if (args.showHelp || args.showVersion) return args;
         options.push_back(option);
     }
 

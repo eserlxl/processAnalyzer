@@ -1141,6 +1141,10 @@ int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer
         printUsage();
         return ExitStatus::ok;
     }
+    if (args.showVersion) {
+        std::cout << "processAnalyzer " PROCESS_ANALYZER_VERSION "\n";
+        return ExitStatus::ok;
+    }
     if (args.command == "signal") {
         return runSignal(args, analyzer);
     }

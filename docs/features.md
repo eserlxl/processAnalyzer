@@ -9,7 +9,7 @@
 - `system` reports system information, uptime, load, CPU and memory use, filesystem space, disk I/O, network traffic, and system activity.
 - `summary` reports counts by state, zombies, thread totals, and memory sums for all readable processes or those that match its filters. The RSS sum can count shared pages several times.
 - The [process management commands](usage.md#process-management-commands) send a signal (`signal`), set the main thread's nice value (`renice`), or set its CPU affinity (`affinity`).
-- `help` and `--help` list commands and options.
+- `help` and `--help` list commands and options. `--version` and `-V` print the program version.
 
 ## Filters and sort keys
 
