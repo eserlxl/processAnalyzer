@@ -37,6 +37,24 @@ int processErrorStatus(const std::error_code& error) {
     return error == std::errc::no_such_process ? ExitStatus::noMatch : ExitStatus::error;
 }
 
+void printEmptyProcError(const ProcessAnalyzer& analyzer) {
+    std::cerr << "Error: no process can be read in " << analyzer.getProcPath().string()
+              << ". Is it mounted?\n";
+}
+
+bool reportEmptyProc(const ProcessAnalyzer& analyzer, std::string_view action) {
+    const auto pids = analyzer.getPids();
+    if (!pids) {
+        std::cerr << "Error " << action << ": " << pids.error().message() << "\n";
+        return true;
+    }
+    if (pids->empty()) {
+        printEmptyProcError(analyzer);
+        return true;
+    }
+    return false;
+}
+
 int runSignal(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value() || !args.signalNumber.has_value()) {
         std::cerr << "Internal error: signal command requires a PID and a signal.\n";
@@ -603,6 +621,9 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::cerr << "Error reading process snapshot: " << processes.error().message() << "\n";
         return ExitStatus::error;
     }
+    if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
+        return ExitStatus::error;
+    }
     printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
     noteUnknownUser(filter);
     return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
@@ -631,6 +652,9 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 return ExitStatus::error;
             }
             const auto& procs = *query;
+            if (procs.empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
+                return ExitStatus::error;
+            }
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
                 std::ostringstream out;
@@ -670,6 +694,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (topFiltering) {
             const auto query = analyzer.queryProcesses(filter);
             if (!query) return samplingError(query.error());
+            if (query->empty() && reportEmptyProc(analyzer, args.topByIo ? "sampling process disk I/O"
+                                                                         : "sampling process CPU usage")) {
+                return ExitStatus::error;
+            }
             matches.reserve(query->size());
             pids.reserve(query->size());
             for (const auto& process : *query) {
@@ -679,6 +707,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         } else {
             auto all = analyzer.getPids();
             if (!all) return samplingError(all.error());
+            if (all->empty()) {
+                printEmptyProcError(analyzer);
+                return ExitStatus::error;
+            }
             pids = std::move(*all);
         }
 
@@ -769,7 +801,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
     return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
         const int rc = runTopOnce(firstFrame);
-        if (firstFrame || ::isatty(STDOUT_FILENO) != 0) noteUnknownUser(filter);
+        if (rc == ExitStatus::noMatch && (firstFrame || ::isatty(STDOUT_FILENO) != 0)) noteUnknownUser(filter);
         return rc;
     });
 }
@@ -849,6 +881,9 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
     if (!processesResult) {
         std::cerr << "Error listing processes: " << processesResult.error().message() << "\n";
+        return ExitStatus::error;
+    }
+    if (processesResult->empty() && reportEmptyProc(analyzer, "listing processes")) {
         return ExitStatus::error;
     }
     printProcesses(args, *processesResult);

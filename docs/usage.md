@@ -632,6 +632,7 @@ The exit status follows `pgrep`:
 | `3` | Runtime failure: unreadable data, a refused operation, a missing requested section in `show`, failed output write, or an unhandled exception. |
 
 A runtime failure outweighs "no match". With `--watch`, a frame without a match keeps the command running; a failure ends it with status `3`.
+If `/proc` contains no process directories at all (for example when it is not mounted), `list`, `name`, `user`, `top`, and `summary` report an error on standard error, write nothing to standard output, and exit with status `3`.
 
 ---
 

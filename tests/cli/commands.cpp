@@ -916,6 +916,42 @@ TEST_F(CliCommandsTest, UnreadableProcFolderExitsWithError) {
     }
 }
 
+TEST_F(CliCommandsTest, EmptyProcFolderExitsWithError) {
+    MockProc emptyProc{"empty_proc"};
+    emptyProc.createFileAt("uptime", "1 1\n");
+    ProcessAnalyzer emptyAnalyzer{emptyProc.getPath()};
+    const std::string expectedError =
+        "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n";
+
+    for (const auto& words : std::to_array<std::vector<std::string>>({
+             {"processAnalyzer", "list"},
+             {"processAnalyzer", "list", "--output", "json"},
+             {"processAnalyzer", "list", "--pid", "1"},
+             {"processAnalyzer", "name", "worker"},
+             {"processAnalyzer", "user", "alice"},
+             {"processAnalyzer", "summary"},
+             {"processAnalyzer", "summary", "--output", "json"},
+             {"processAnalyzer", "top"},
+             {"processAnalyzer", "top", "--mem"},
+             {"processAnalyzer", "top", "--io"},
+             {"processAnalyzer", "top", "--name", "worker"},
+             {"processAnalyzer", "top", "--mem", "--output", "json"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        out.str("");
+        err.str("");
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(runCommand(*parsed, emptyAnalyzer), ExitStatus::error);
+        EXPECT_EQ(out.str(), "");
+        EXPECT_EQ(err.str(), expectedError);
+    }
+
+    const auto pids = emptyAnalyzer.getPids();
+    ASSERT_TRUE(pids.has_value());
+    EXPECT_TRUE(pids->empty());
+}
+
 TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
     // The mock process has none of the files that these sections read.
     const auto sections = std::to_array<std::pair<bool ParsedArguments::*, std::string_view>>({

@@ -605,6 +605,16 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     EXPECT_TRUE(out.str().empty()) << out.str();
 }
 
+TEST_F(WatchFrameTest, EmptyProcFolderStopsWatchAndLeavesScreenIntact) {
+    MockProc emptyProc{"empty_watch_proc"};
+    analyzer.setProcPath(emptyProc.getPath());
+    args.command = "top";
+    args.topByMem = true;
+    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    EXPECT_EQ(err.str(), "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n");
+    EXPECT_TRUE(out.str().empty()) << out.str();
+}
+
 TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
     // Frame 1 has no match, then the proc folder disappears so frame 2 fails.
     class BreakProcOnFlushBuf : public std::stringbuf {
