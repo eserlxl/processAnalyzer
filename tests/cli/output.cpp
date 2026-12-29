@@ -394,7 +394,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     constexpr int niceValue = -4;
     constexpr unsigned long long bootTime = 1234567800;
     constexpr unsigned long long startOffsetSeconds = 90;
-    constexpr long long startTime = static_cast<long long>(bootTime + startOffsetSeconds);
+    constexpr auto startTime = static_cast<long long>(bootTime + startOffsetSeconds);
     constexpr unsigned long long userTicks = 4;
     constexpr unsigned long long kernelTicks = 2;
 
@@ -737,7 +737,7 @@ TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown)
     known.priority = -3;
     const std::vector<ProcessInfo> records{known, ProcessInfo{}};
 
-    constexpr unsigned long long maxSigned = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
+    constexpr auto maxSigned = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
     const std::string totalWide =
         hz == hundredthsScale ? "92233720368547758.08"
                               : std::format("{}.{:02}", (maxSigned + 1) / hz, ((maxSigned + 1) % hz) * hundredthsScale / hz);
@@ -905,7 +905,7 @@ TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {
 }
 
 TEST(OutputTest, TableShowsLongElapsedTimesCompletely) {
-    constexpr long long hundredDaysPlus = (100LL * 86400) + (12 * 3600) + (34 * 60) + 56;
+    constexpr long long hundredDaysPlus = (100LL * 86400) + (12LL * 3600) + (34LL * 60) + 56;
     ProcessInfo info = makeProcess();
     info.startTimeKnown = true;
     info.elapsedSeconds = hundredDaysPlus;

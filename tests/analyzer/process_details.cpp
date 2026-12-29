@@ -58,8 +58,9 @@ extern "C" int getpwuid_r(uid_t uid, struct passwd* resultbuf, char* buffer, siz
         mockLookupErrors.erase(mockLookupErrors.begin());
         return error;
     }
-    const std::string_view name = uid == mockUid ? std::string_view{mockUserName}
-                                : uid == aliceUid ? std::string_view{"alice"} : std::string_view{};
+    std::string_view name;
+    if (uid == mockUid) name = mockUserName;
+    if (uid == aliceUid) name = "alice";
     if (name.empty()) return 0;
     if (buflen <= name.size()) return ERANGE;
     std::ranges::copy(name, buffer);
@@ -391,7 +392,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsPreservesTrailingSpaceInCmdlineArgum
 
 TEST_F(ProcessDetailsTest, CutsAVeryLongCommandLine) {
     constexpr int longCmdlinePid = 4407;
-    constexpr std::size_t limit = 128 * 1024;
+    constexpr std::size_t limit = std::size_t{128} * 1024;
     mockProc->buildProcess(longCmdlinePid).withCmdline({std::string(limit - 2, 'a'), "bcd"}).create();
 
     const auto result = analyzer.getProcessDetails(longCmdlinePid);

@@ -31,7 +31,7 @@ namespace {
 constexpr int kilobyteSize = 1024;
 constexpr int parseIntegerBase = 10;
 // Like ps. Any user can start many processes with megabytes of arguments, and a search keeps the text of all.
-constexpr std::size_t maxCmdlineBytes = 128 * 1024;
+constexpr std::size_t maxCmdlineBytes = std::size_t{128} * 1024;
 
 // Some record fields are signed even though the kernel only prints counts.
 bool parseCount(std::string_view field, auto& out) {

@@ -125,7 +125,7 @@ TEST(FilterHelpersTest, UnknownExecutablePathNeverMatches) {
 TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
     const auto process = makeProcess();
     const std::vector<NetworkConnection> connections{
-        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5")
+        makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5"),
     };
     ProcessFilter filter;
     ProcessFilter::NetworkFilterCriteria networkFilter;

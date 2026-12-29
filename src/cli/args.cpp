@@ -30,7 +30,8 @@ namespace {
     struct OptionScope {
         std::string_view name;
         std::string_view commands;
-        std::string_view filter = {}; // the long name of a filter, which is allowed once
+        // The long name of a filter, which is allowed once.
+        std::string_view filter = {}; // NOLINT(readability-redundant-member-init) -- GCC wants it for entries without a filter
     };
 
     constexpr auto optionScopes = std::to_array<OptionScope>({

@@ -700,6 +700,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
     constexpr unsigned short smallCols = 80;
     constexpr unsigned short largeRows = 60;
     constexpr unsigned short largeCols = 200;
+    constexpr int maxFlushes = 20; // more than two frames need
 
     populateSystemTree();
     mockProc.createFileAt("sys/kernel/hostname", std::string(longHostnameLen, 'h') + "\n");
@@ -715,7 +716,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
         std::string first;
         int flushes = 0;
         int sync() override {
-            if (++flushes > 20) return -1; // more than two frames need
+            if (++flushes > maxFlushes) return -1;
             if (!view().ends_with('\n')) return 0; // flush after clearing the screen
             if (!first.empty()) return -1; // stop after the second report
             first = str();
@@ -1006,6 +1007,8 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
 
 TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
     using Clock = std::chrono::steady_clock;
+    static constexpr std::chrono::milliseconds firstFrameTime{2100};
+    constexpr std::chrono::milliseconds halfInterval{500};
     // The first frame takes longer than two intervals, and the third is the last.
     class SlowFirstFrameBuf : public std::stringbuf {
     public:
@@ -1013,7 +1016,7 @@ TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
 
     protected:
         int sync() override {
-            if (flushes.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+            if (flushes.empty()) std::this_thread::sleep_for(firstFrameTime);
             flushes.push_back(Clock::now());
             return flushes.size() < 3 ? 0 : -1;
         }
@@ -1034,7 +1037,7 @@ TEST_F(CliCommandsTest, WatchCountsFromStartToStart) {
         // The second frame starts at once, and the third does not make up for the lost time.
         return frames.flushes.size() >= 3
             && frames.flushes[1] - frames.flushes[0] < std::chrono::seconds(1)
-            && frames.flushes[2] - frames.flushes[1] > std::chrono::milliseconds(500);
+            && frames.flushes[2] - frames.flushes[1] > halfInterval;
     };
     // A busy machine can delay a frame.
     EXPECT_TRUE(isPaced() || isPaced() || isPaced());

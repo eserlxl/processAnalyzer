@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <sys/inotify.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 using namespace process_analyzer;
@@ -180,7 +181,7 @@ TEST(ProcRootErrorTest, NormalProcessLookupDoesNotOpenProcDirectory) {
             break;
         }
         std::size_t offset = 0;
-        while (offset < static_cast<std::size_t>(bytesRead)) {
+        while (std::cmp_less(offset, bytesRead)) {
             inotify_event event{};
             std::memcpy(&event, buffer.data() + offset, sizeof(event));
             if (event.len == 0) ++rootOpens;
