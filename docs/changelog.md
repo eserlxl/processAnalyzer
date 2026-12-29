@@ -5,21 +5,89 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html); see [Compatibility](compatibility.md) for what stays stable in 1.x.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-29
 
-### Removed
+The first stable version. [Compatibility](compatibility.md) says what stays the same in all 1.x versions. Scripts and programs written for an alpha version need the changes in these tables.
 
-- Removed `utils/filesystem_operations.h`, `utils/filesystem_attributes.h` and `utils/system.h`, including their types and the declarations from `utils/core.h`.
-- Use `std::filesystem` for paths, permissions and same-filesystem renames. Check access with `faccessat` and use `mkostemps` or `mkdtemp` for named temporary entries.
-- Use `std::getenv`, `setenv` and `unsetenv` for environment access. For separate shell output streams, use a process library. The standard library has no equivalent for this or for staged cross-filesystem moves.
-- Replace the path component helpers and `joinPaths` with `std::filesystem::path` members and `/=`. Use string-view members for `startsWith`, `endsWith` and `contains`, and `std::format` for `utils::format`.
-- Use `std::chrono::system_clock::now()` and `std::chrono::steady_clock::now()` directly. Both return time points.
-- Use a character delimiter for `split` or `std::views::split` for a sequence.
-- Error names that no function reports any more. Compare with the remaining names or with `std::errc`, not with numbers.
+### Moving from an alpha version
+
+Command line:
+
+| 1.0.0-alpha.2 | 1.0.0 |
+| --- | --- |
+| Exit status 0 for a search that finds nothing, 1 for a PID that does not exist | 1 for both, like `pgrep` |
+| Exit status 1 for a wrong command line | 2 |
+| Exit status 1 for any other failure | 3 |
+| `list --network 8080`, also with `name` and `user` | `list --local-port 8080` |
+| A filter given twice, of which only the last one counted | Give each filter once |
+| A name or user that begins with a dash: `name -x`, `user -x` | `list --name -x`, `list --user -x` |
+| CPU usage in `top` and `show --perf` as a share of the whole machine, 100 at most | Share of one CPU, as in `ps`: a process with four busy threads shows 400 |
+
+JSON, NDJSON, and CSV (`--columns`, `--field`, and `--sort-by` keep their names):
+
+| 1.0.0-alpha.2 | 1.0.0 |
+| --- | --- |
+| `rss`, `vm` | `rss_kb`, `vm_kb` |
+| `start-time`: `2026-12-28 23:23:00` | `start_time`: `2026-12-28T23:23:00Z`, also with `--field start-time` |
+| `elapsed-time`: `1d 2h 3m 4s` | `elapsed_time_seconds`: `93784`, also with `--field elapsed-time` |
+| `cpu-time`, `cpu-user-time`, `cpu-kernel-time` in clock ticks | `cpu_time_seconds`, `cpu_user_time_seconds`, `cpu_kernel_time_seconds` in seconds, also with `--field` and in tables |
+| `exec-path`, `io-read`, `io-write` | `exec_path`, `io_read_bytes`, `io_write_bytes` |
+| `Unknown` for an unknown user, an empty text for an unknown program or working directory | `null` in JSON and NDJSON, `N/A` elsewhere |
+| `resident_kb` in `top --mem` | `rss_kb` |
+| `total_resident_kb`, `total_virtual_kb` in `summary` | `total_rss_kb`, `total_vm_kb` |
+| `device` in the `disk_usage` of `system` | `mount_source` |
+
+C++ library:
+
+| 1.0.0-alpha.2 | 1.0.0 |
+| --- | --- |
+| `ProcessAnalyzer`, `ProcessInfo`, ... and `utils::Result` | The same names in the namespace `process_analyzer` |
+| `analyzer.setProcPath(path)` | `process_analyzer::ProcessAnalyzer analyzer(path)` |
+| `setProcessPriority()` | `setProcessNiceValue()` |
+| `getProcessCpuUsage()`, `getAllProcessesCpuUsage()`, `getProcessDiskIoUsage()`, `getAllProcessesDiskIoUsage()` | `getProcessUsage()`, with `getPids()` for all processes. It returns a list of `ProcessUsage` records, without one for a process that has ended |
+| `cpuPercentage` of a process as a share of the whole machine | Share of one CPU: four busy threads give 400. Divide by the number of CPUs for the old value |
+| `residentMemory`, `virtualMemory` | `residentMemoryKB`, `virtualMemoryKB` |
+| `elapsedTime`, a text | `elapsedSeconds`, a number |
+| `MountPointInfo::device` | `mountSource` |
+| `memTotal`, `memFree`, `memAvailable`, `buffers`, `cached`, `swapTotal`, `swapFree` | `totalKB`, `freeKB`, `availableKB`, `buffersKB`, `cachedKB`, `swapTotalKB`, `swapFreeKB` |
+| `protocol = "TCP"` or `"TCP6"` in a connection filter | `socketType = SocketType::tcp` with `addressFamily = AddressFamily::iPv4` or `iPv6`. Without `addressFamily`, both match |
+| `environmentVariables`, `timeout`, `SocketType::raw`, `SocketType::unixSocket` | Removed, because they were never filled. `getProcessEnvironment()` reads the environment |
+| `utils/filesystem_operations.h`, `utils/filesystem_attributes.h`, `utils/system.h` | `std::filesystem`, `std::getenv()`, and a process library for commands |
+| Text, path, time, and file helpers such as `startsWith()`, `joinPaths()`, `format()`, `parseTimestamp()`, and `writeTextFile()` | `std::string_view`, `std::filesystem::path`, `std::format()`, `std::chrono`, and `std::ofstream`. [Utilities](utils.md) lists the helpers that are left |
+
+### Added
+
+- `--version` (`-V`) prints the version.
+- A manual page: `man processAnalyzer`.
+- A package for Arch Linux: `processanalyzer` in the [AUR](https://aur.archlinux.org/packages/processanalyzer).
+- `show <pid>` works like `pid <pid>`.
+- `top --columns user,cmdline` shows the chosen columns in place of the name, and `--no-truncate-cmdline` works with `top` as well.
+- A Safety section in the [Usage Guide](usage.md#safety), with advice on file capabilities and `sudo` rules.
+- [Compatibility](compatibility.md) names what scripts, programs, and packages can rely on. [SECURITY.md](../SECURITY.md) says how to report a security problem.
+- The build guide shows how to build the tests without a network, and the test guide how to check an installed program.
 
 ### Changed
 
-- File operations distinguish `notADirectory` from `fileNotFound`. Use `utilsErrorCategory()` for the shared error category.
+- `list`, `name`, `user`, `top`, and `summary` report an error when `/proc` shows no process at all, for example because it is not mounted.
+- Every search by name, command line, or path leaves the running `processAnalyzer` itself out. Only `--cmdline` did so before.
+- `summary` and `top` explain an empty result on standard error, as `list` does.
+- A text option such as `--cmdline` takes the next word as its text, even if that is the name of an option.
+- Errors about the command line say what to write instead: options that begin like an unknown one, the unit of a number, the word in the place of a missing value.
+- Errors about a process name its PID.
+- `--watch 2` starts a new frame every two seconds. The time of the sample came on top before.
+- `cmdline` holds at most 128 KiB of a command line, like `ps`. A few processes with very long arguments no longer make a search use much memory.
+- The disk table of `system` begins with the sizes, so that a small window cuts the names and not them. Disks below 0.05 GiB are shown in MiB.
+- `system --watch` shortens its report on a terminal, so that every part of it fits into the window.
+- In the library, functions that take a PID return the error of the proc directory if that cannot be read, instead of `analyzerProcessNotFound`.
+- `getProcessUsage()` leaves out threads and ended processes, returns an error if the proc directory cannot be read, and does not need `/proc/stat`.
+- A stream of processes can outlive the analyzer that made it.
+- `UtilsError` lost the names that no function reported any more. Compare errors by name or with `std::errc`, not by number.
+- The build downloads GoogleTest by its commit, not by a tag.
+
+### Fixed
+
+- `signal`, `renice`, and `affinity` do nothing if the status of the process cannot be read. They acted before, for example when no file descriptor was free, although the number could belong to a thread.
+- A file in the place of a directory gives `notADirectory` instead of `fileNotFound`.
 
 ## [1.0.0-alpha.2] - 2026-12-29
 

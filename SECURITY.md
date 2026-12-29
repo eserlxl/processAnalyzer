@@ -6,7 +6,7 @@ Security fixes go into the newest version only.
 
 ## Reporting a vulnerability
 
-Report a security problem privately using "Report a vulnerability" on the [GitHub Security page](https://github.com/eserlxl/processAnalyzer/security) of this repository.
+Report a security problem privately using "Report a vulnerability" on the [GitHub Security page](https://github.com/eserlxl/processAnalyzer/security) of this repository. If that button is missing, open an issue that says only that you found a security problem, without any detail, and wait for a private way to send it.
 
 Report bugs and all other problems as a public [GitHub issue](https://github.com/eserlxl/processAnalyzer/issues).
 

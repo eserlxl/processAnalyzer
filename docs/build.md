@@ -94,7 +94,9 @@ To verify the build, run the unit tests. Tests are built automatically unless `-
 
 ## Installation
 
-After the build, install `processAnalyzer` and its manual page, by default under `/usr/local`, and check that the installed program is on your `PATH`:
+On Arch Linux, the AUR package [`processanalyzer`](https://aur.archlinux.org/packages/processanalyzer) builds and installs the program.
+
+After a build of your own, install `processAnalyzer` and its manual page, by default under `/usr/local`, and check that the installed program is on your `PATH`:
 
 ```bash
 sudo cmake --install build

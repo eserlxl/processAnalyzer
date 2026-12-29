@@ -1,6 +1,6 @@
 # processAnalyzer
 
-[![Version](https://img.shields.io/badge/Version-1.0.0--alpha.2-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.0-blue.svg)](https://github.com/eserlxl/processAnalyzer/releases)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![CMake](https://img.shields.io/badge/CMake-3.21%2B-blue.svg)](https://cmake.org/)
 [![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey.svg)](https://www.linux.org/)
@@ -32,6 +32,8 @@ cmake --preset default && cmake --build --preset default
 This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. To build only the program, in about a quarter of the time, configure with `-DBUILD_TESTING=OFF`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
 
 ## Install
+
+On Arch Linux, install [`processanalyzer`](https://aur.archlinux.org/packages/processanalyzer) from the AUR, for example with `yay -S processanalyzer`. Everywhere else, install what you built:
 
 ```bash
 sudo cmake --install build    # installs /usr/local/bin/processAnalyzer and its manual page
