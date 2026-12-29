@@ -131,7 +131,7 @@ With `networkConnectionFilter`, both methods share socket tables within a query 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 
 ### C++23 Streaming API (Generators)
-Reading starts when iteration begins. The `ProcessAnalyzer` instance must outlive its generators.
+Reading starts when iteration begins. Each generator owns a copy of the analyzer, so it can outlive the `ProcessAnalyzer` that created it.
 
 Streams cannot report file or directory errors. A failed listing yields no records, and unreadable processes may be missing from the stream. Use `getPids()`, `snapshot()` or `queryProcesses()` to distinguish a failed scan from an empty result.
 

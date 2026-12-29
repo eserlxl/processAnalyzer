@@ -47,12 +47,16 @@ utils::Result<std::vector<int>> ProcessAnalyzer::getPids() const {
     return pids;
 }
 
-std::generator<int> ProcessAnalyzer::streamPids() const {
-    auto pids = getPids();
+std::generator<int> ProcessAnalyzer::streamPidsFrom(ProcessAnalyzer analyzer) {
+    auto pids = analyzer.getPids();
     if (!pids) co_return;
     for (int pid : *pids) {
         co_yield pid;
     }
+}
+
+std::generator<int> ProcessAnalyzer::streamPids() const {
+    return streamPidsFrom(*this);
 }
 
 utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
@@ -122,26 +126,30 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::snapshot() const {
     return queryProcesses();
 }
 
-std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {
-    auto pids = getPids();
+std::generator<ProcessInfo> ProcessAnalyzer::streamProcessesFrom(ProcessAnalyzer analyzer) {
+    auto pids = analyzer.getPids();
     if (!pids) co_return;
-    auto context = makeProcessRecordContext();
+    auto context = analyzer.makeProcessRecordContext();
     for (int pid : *pids) {
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        auto detailsResult = readProcessDetails(pid, context);
+        auto detailsResult = analyzer.readProcessDetails(pid, context);
         if (detailsResult) {
             co_yield detailsResult.value();
         }
     }
 }
 
-// Implement streamQueryProcesses
-std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
+std::generator<ProcessInfo> ProcessAnalyzer::streamProcesses() const {
+    return streamProcessesFrom(*this);
+}
+
+std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcessesFrom(
+    ProcessAnalyzer analyzer,
     ProcessFilter filter,
     ProcessSortField sortBy,
     SortOrder sortOrder
-) const {
+) {
     if (filter.customPredicate && !*filter.customPredicate) {
         throw std::invalid_argument("customPredicate is empty");
     }
@@ -151,7 +159,7 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
         sortBy != ProcessSortField::pid || sortOrder != SortOrder::asc;
     // A PID lookup also uses queryProcesses to avoid enumerating all processes.
     if (filter.pidFilter || needsSort) {
-        auto queryResult = queryProcesses(filter, sortBy, sortOrder);
+        auto queryResult = analyzer.queryProcesses(filter, sortBy, sortOrder);
         if (queryResult) {
             for (const auto& pInfo : queryResult.value()) {
                 co_yield pInfo;
@@ -161,19 +169,27 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
     }
 
     // Filter-only path: stream lazily without buffering all processes.
-    auto pids = getPids();
+    auto pids = analyzer.getPids();
     if (!pids) co_return;
-    auto context = makeProcessRecordContext();
+    auto context = analyzer.makeProcessRecordContext();
     // The caller can take any time between two matches, so a later process can use a socket that is too new for old tables.
     constexpr std::chrono::milliseconds maxTableAge{100};
-    Internal::SocketTableCache sockets{.procPath = procPath, .maxTableAge = maxTableAge};
+    Internal::SocketTableCache sockets{.procPath = analyzer.procPath, .maxTableAge = maxTableAge};
     for (int pid : *pids) {
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        auto detailsResult = readProcessDetails(pid, context);
+        auto detailsResult = analyzer.readProcessDetails(pid, context);
         if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
             co_yield *detailsResult;
         }
     }
+}
+
+std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcesses(
+    ProcessFilter filter,
+    ProcessSortField sortBy,
+    SortOrder sortOrder
+) const {
+    return streamQueryProcessesFrom(*this, std::move(filter), sortBy, sortOrder);
 }
 

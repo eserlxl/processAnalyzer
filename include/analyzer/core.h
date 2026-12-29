@@ -90,7 +90,6 @@ public:
         ProcessUsageMode mode = ProcessUsageMode::cpuAndIo) const;
 
     //- C++23 Streaming API (Generators)
-    // The ProcessAnalyzer instance must outlive the returned generator.
     [[nodiscard]] std::generator<int> streamPids() const;
     [[nodiscard]] std::generator<ProcessInfo> streamProcesses() const;
     // The generator owns its filter and validates it when iteration begins.
@@ -101,6 +100,10 @@ public:
     ) const;
 
 private:
+    [[nodiscard]] static std::generator<int> streamPidsFrom(ProcessAnalyzer analyzer);
+    [[nodiscard]] static std::generator<ProcessInfo> streamProcessesFrom(ProcessAnalyzer analyzer);
+    [[nodiscard]] static std::generator<ProcessInfo> streamQueryProcessesFrom(
+        ProcessAnalyzer analyzer, ProcessFilter filter, ProcessSortField sortBy, SortOrder sortOrder);
     [[nodiscard]] Internal::ProcessRecordContext makeProcessRecordContext() const;
     [[nodiscard]] utils::Result<ProcessInfo> readProcessDetails(int pid, Internal::ProcessRecordContext& context) const;
 

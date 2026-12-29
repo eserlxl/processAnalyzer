@@ -156,3 +156,17 @@ TEST_F(StreamTest, StreamPidsOnNonDirectoryYieldsNothingWithoutThrowing) {
     });
     EXPECT_TRUE(pids.empty());
 }
+
+TEST_F(StreamTest, StreamsKeepTheirOwnAnalyzer) {
+    ProcessAnalyzer changing(mockProc->getPath());
+    auto pidStream = changing.streamPids();
+    auto processStream = changing.streamProcesses();
+    changing = ProcessAnalyzer(mockProc->getPath() + "/missing");
+
+    std::vector<int> pids;
+    for (int pid : pidStream) pids.push_back(pid);
+    EXPECT_EQ(pids, (std::vector<int>{kPidA, kPidB}));
+    pids.clear();
+    for (const auto& info : processStream) pids.push_back(info.pid);
+    EXPECT_EQ(pids, (std::vector<int>{kPidA, kPidB}));
+}

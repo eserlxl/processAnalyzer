@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <filesystem>
+#include <generator>
 #include <memory>
 #include <string>
 #include <sys/inotify.h>
@@ -103,6 +104,28 @@ TEST_F(StoredStreamTest, RetainsFilterValuesFromStreamCreation) {
         pids.push_back(info.pid);
     }
     EXPECT_EQ(pids, std::vector<int>{kPidBravo});
+}
+
+TEST_F(StoredStreamTest, KeepsItsOwnAnalyzer) {
+    ProcessFilter nameFilter;
+    nameFilter.nameContains = "proc";
+    ProcessFilter pidFilter;
+    pidFilter.pidFilter = kPidBravo;
+
+    ProcessAnalyzer changing(mockProc->getPath());
+    auto lazyStream = changing.streamQueryProcesses(nameFilter);
+    auto sortedStream = changing.streamQueryProcesses(nameFilter, ProcessSortField::pid, SortOrder::desc);
+    auto singlePidStream = changing.streamQueryProcesses(pidFilter);
+    changing = ProcessAnalyzer(mockProc->getPath() + "/missing");
+
+    const auto collect = [](std::generator<ProcessInfo>& stream) {
+        std::vector<int> pids;
+        for (const auto& info : stream) pids.push_back(info.pid);
+        return pids;
+    };
+    EXPECT_EQ(collect(lazyStream), (std::vector<int>{kPidAlpha, kPidCharlie}));
+    EXPECT_EQ(collect(sortedStream), (std::vector<int>{kPidCharlie, kPidAlpha}));
+    EXPECT_EQ(collect(singlePidStream), std::vector<int>{kPidBravo});
 }
 
 TEST_F(StreamQueryProcessesTest, NoFilterReturnsAllProcesses) {
