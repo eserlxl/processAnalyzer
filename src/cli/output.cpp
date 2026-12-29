@@ -7,6 +7,8 @@
 #include "utils/time.h"
 #include <iostream>
 #include <array>
+#include <cwchar>
+#include <locale.h>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -199,10 +201,37 @@ namespace {
         return std::ranges::all_of(text, [](unsigned char ch) { return ch < firstNonAsciiByte; });
     }
 
-    std::string_view fittingPrefix(std::string_view text, std::size_t width) {
-        if (text.size() <= width) return text;
-        if (isAscii(text.substr(0, width + 1))) return text.substr(0, width);
-        return text.substr(0, std::formatted_size("{:.{}}", text, width));
+    struct TextSize {
+        std::size_t bytes = 0;
+        std::size_t columns = 0;
+    };
+
+    TextSize fittingPrefix(std::string_view text, std::size_t width) {
+        // A combining mark just past the limit still fits.
+        const auto limit = std::min(text.size(), width);
+        if (isAscii(text.substr(0, limit + 1))) return {limit, limit};
+
+        static const auto utf8 = ::newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr);
+        const auto previous = utf8 ? ::uselocale(utf8) : nullptr;
+        TextSize size;
+        while (!text.empty()) {
+            const auto length = std::max<std::size_t>(1, validUtf8SequenceLength(text));
+            std::size_t columns = 1;
+            if (previous && length > 1) {
+                std::mbstate_t state{};
+                wchar_t ch{};
+                if (std::mbrtowc(&ch, text.data(), length, &state) == length) {
+                    const int measured = ::wcwidth(ch);
+                    if (measured >= 0) columns = static_cast<std::size_t>(measured);
+                }
+            }
+            if (size.columns + columns > width) break;
+            size.bytes += length;
+            size.columns += columns;
+            text.remove_prefix(length);
+        }
+        if (previous) ::uselocale(previous);
+        return size;
     }
 
     std::size_t appendText(std::string& out, std::string_view text, std::size_t width, bool cut) {
@@ -213,9 +242,9 @@ namespace {
         }
         if (width == 0) return 0;
         const auto prefix = fittingPrefix(text, width - 1);
-        out.append(prefix) += '~';
+        out.append(text.substr(0, prefix.bytes)) += '~';
         // A wide character may have left one column free.
-        return displayWidth(prefix) + 1;
+        return prefix.columns + 1;
     }
 
     void appendCell(std::string& row, std::string_view text, std::size_t width, bool cut) {
@@ -226,10 +255,13 @@ namespace {
 }
 
 std::size_t displayWidth(std::string_view text) {
-    if (isAscii(text)) return text.size();
-    // Pad to the byte count. Each extra space is one byte beyond the display width.
-    const auto padding = std::formatted_size("{:<{}}", text, text.size()) - text.size();
-    return text.size() - padding;
+    return fittingPrefix(text, text.size()).columns;
+}
+
+std::string paddedName(std::string_view name, std::size_t width) {
+    std::string cell;
+    appendCell(cell, escapeForTerminal(name), width, false);
+    return cell;
 }
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7):
@@ -386,7 +418,8 @@ namespace {
         const bool cut = !col.numeric && !(col.name == "cmdline" && noTruncateCmdline);
         const auto value = displayValue(col, info).value_or("N/A");
         // Before escaping a long argument, keep one extra character (up to two columns) to detect a cut.
-        const auto text = cut ? fittingPrefix(value, col.width + 2) : std::string_view(value);
+        std::string_view text = value;
+        if (cut && text.size() > col.width + 2) text = text.substr(0, fittingPrefix(text, col.width + 2).bytes);
         appendCell(row, escapeForTerminal(text), col.width, cut);
     }
 
@@ -591,7 +624,7 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
         mountWidth = std::max(mountWidth, displayWidth(escapeForTerminal(mount.mountPoint)));
         deviceWidth = std::max(deviceWidth, displayWidth(escapeForTerminal(mount.mountSource)));
     }
-    const auto header = std::format("{:>10} {:>10} {:>10} {:<{}} ", "Total", "Free", "Avail", "Mount Point", mountWidth);
+    const auto header = std::format("{:>10} {:>10} {:>10} {} ", "Total", "Free", "Avail", paddedName("Mount Point", mountWidth));
     out << header << "Device\n" << std::string(header.size() + deviceWidth, '-') << '\n';
     const auto formatSize = [](unsigned long long bytes) {
         constexpr double bytesPerMib = 1024.0 * 1024;
@@ -604,9 +637,9 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
         return std::format("{:.1f} GiB", gib);
     };
     for (const auto& mount : mounts) {
-        out << std::format("{:>10} {:>10} {:>10} {:<{}} {}\n", formatSize(mount.totalSpaceBytes),
+        out << std::format("{:>10} {:>10} {:>10} {} {}\n", formatSize(mount.totalSpaceBytes),
                            formatSize(mount.freeSpaceBytes), formatSize(mount.availableSpaceBytes),
-                           escapeForTerminal(mount.mountPoint), mountWidth, escapeForTerminal(mount.mountSource));
+                           paddedName(mount.mountPoint, mountWidth), escapeForTerminal(mount.mountSource));
     }
 }
 

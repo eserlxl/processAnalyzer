@@ -16,6 +16,7 @@
 #include <format>
 #include <iostream>
 #include <limits>
+#include <locale.h>
 #include <map>
 #include <sstream>
 #include <string>
@@ -930,6 +931,19 @@ TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
 }
 
 TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
+    constexpr std::size_t width = 7;
+    for (const auto& [text, columns] : {std::pair{"सीता", 4}, {"किरण", 4}, {"e\u0301", 1},
+                                       {"网", 2}, {"👩‍💻", 4}, {"\u0378", 1}}) {
+        SCOPED_TRACE(text);
+        EXPECT_EQ(displayWidth(text), columns);
+        auto info = makeProcess();
+        info.cmdline = text;
+        EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + info.cmdline + std::string(width - columns, ' '));
+        const auto prefix = std::string(width - 1 - columns, 'a') + text;
+        info.cmdline = prefix + "xy";
+        EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + prefix + "~");
+    }
+
     // Each é takes one column.
     constexpr int nameColWidth = 25;
     constexpr int truncatedChars = nameColWidth - 1;
@@ -976,6 +990,12 @@ TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
     EXPECT_NE(out.find(expectedTruncated + " S"), std::string::npos) << out;
     EXPECT_NE(out.find(expectedWide + "~  T"), std::string::npos) << out;
     EXPECT_TRUE(out.contains(p4.name + std::string(nameColWidth - accented, ' ') + " S")) << out;
+}
+
+TEST(OutputTest, DisplayWidthRestoresThreadLocale) {
+    const auto before = ::uselocale(nullptr);
+    EXPECT_EQ(displayWidth("सीता网"), 6U);
+    EXPECT_EQ(::uselocale(nullptr), before);
 }
 
 TEST(OutputTest, ForestPreservesInputOrderForRootsAndSiblings) {

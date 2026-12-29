@@ -588,7 +588,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& iface : *report.network) {
-            out << std::format("{:<{}}", escapeForTerminal(iface.interfaceName), ifNameWidth)
+            out << paddedName(iface.interfaceName, ifNameWidth)
                 << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
                 << ' ' << std::setw(numWidth) << iface.txBytes
                 << ' ' << std::setw(numWidth) << iface.rxPackets
@@ -607,7 +607,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& iface : *report.networkRates) {
-            out << std::format("{:<{}}", escapeForTerminal(iface.interfaceName), ifNameWidth)
+            out << paddedName(iface.interfaceName, ifNameWidth)
                 << ' ' << std::right << std::fixed << std::setprecision(0)
                 << std::setw(numWidth) << iface.rxBytesPerSec
                 << ' ' << std::setw(numWidth) << iface.txBytesPerSec
@@ -627,7 +627,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
         for (const auto& dev : *report.diskIo) {
-            out << std::format("{:<{}}", escapeForTerminal(dev.deviceName), devWidth)
+            out << paddedName(dev.deviceName, devWidth)
                 << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
                 << ' ' << std::setw(numWidth) << dev.writesCompleted
                 << ' ' << std::setw(numWidth) << dev.sectorsRead
@@ -646,7 +646,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
             << "\n";
         out << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
         for (const auto& dev : *report.diskIoRates) {
-            out << std::format("{:<{}}", escapeForTerminal(dev.deviceName), devWidth)
+            out << paddedName(dev.deviceName, devWidth)
                 << ' ' << std::right << std::fixed << std::setprecision(1)
                 << std::setw(numWidth) << dev.readsPerSec
                 << ' ' << std::setw(numWidth) << dev.writesPerSec

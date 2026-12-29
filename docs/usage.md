@@ -443,9 +443,9 @@ the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
 seconds for `elapsed-time`, seconds with two decimals for CPU times, and `N/A`
 when unknown).
 
-Tables and `system --watch` estimate how many terminal columns a character takes:
-one for `é`, two for `网`. Your terminal may show some characters, especially
-emoji, with a different width.
+Tables and the frames of `--watch` add up the terminal columns of all characters
+as the C library gives them (`wcwidth`): `é` takes one, `网` two and `सीता` four.
+Your terminal may show some characters, especially emoji, with a different width.
 
 Table, vertical, and tree output, and the reports of `show`, `top`, `system`,
 and `summary`, print control characters and invalid UTF-8 bytes in names,

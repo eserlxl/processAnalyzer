@@ -203,6 +203,24 @@ Forks/s:            907.2
         "}\n");
 }
 
+TEST(SystemReportTest, PadsNamesByTerminalColumns) {
+    auto report = unreadableReport();
+    auto& disk = report.disks.emplace().emplace_back();
+    disk.mountPoint = "/सीता";
+    disk.mountSource = "/dev/sda";
+    report.network.emplace().emplace_back().interfaceName = "किरण";
+    report.networkRates.emplace().emplace_back().interfaceName = "किरण";
+    report.diskIo.emplace().emplace_back().deviceName = "सीता";
+    report.diskIoRates.emplace().emplace_back().deviceName = "सीता";
+
+    const auto text = print(report, /*asJson=*/false);
+    EXPECT_TRUE(text.out.contains("/सीता" + std::string(20, ' ') + "/dev/sda\n")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nकिरण" + std::string(25, ' ') + "0 ")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nकिरण" + std::string(27, ' ') + "0 ")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nसीता" + std::string(24, ' ') + "0 ")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nसीता" + std::string(22, ' ') + "0.0 ")) << text.out;
+}
+
 TEST(SystemReportTest, NamesUnreadableParts) {
     const auto report = unreadableReport();
     for (const bool asJson : {false, true}) {
