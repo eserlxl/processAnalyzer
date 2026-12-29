@@ -139,58 +139,6 @@ TEST(StringManipulationTest, ReplaceAllOverlapping) {
     EXPECT_EQ(utils::replaceAll("aaaaa", "aa", "b"), "bba");
 }
 
-// --- replaceFirst ---
-TEST(StringManipulationTest, ReplaceFirstSingleOccurrence) {
-    EXPECT_EQ(utils::replaceFirst("one two three", "two", "2"), "one 2 three");
-}
-
-TEST(StringManipulationTest, ReplaceFirstMultipleOccurrences) {
-    EXPECT_EQ(utils::replaceFirst("one two one three one", "one", "1"), "1 two one three one");
-}
-
-TEST(StringManipulationTest, ReplaceFirstNoOccurrence) {
-    EXPECT_EQ(utils::replaceFirst("one two three", "four", "4"), "one two three");
-}
-
-TEST(StringManipulationTest, ReplaceFirstEmptyTarget) {
-    // Corrected expected value: replaceFirst on empty target should return original string
-    EXPECT_EQ(utils::replaceFirst("abc", "", "X"), "abc");
-}
-
-TEST(StringManipulationTest, ReplaceFirstEmptyReplacement) {
-    EXPECT_EQ(utils::replaceFirst("hello world", "world", ""), "hello ");
-}
-
-TEST(StringManipulationTest, ReplaceFirstEmptyString) {
-    EXPECT_EQ(utils::replaceFirst("", "a", "b"), "");
-}
-
-// --- replaceN ---
-TEST(StringManipulationTest, ReplaceNOneOccurrence) {
-    EXPECT_EQ(utils::replaceN("one one one", "one", "X", 0), "one one one");
-    EXPECT_EQ(utils::replaceN("one one one", "one", "X", 1), "X one one");
-}
-
-TEST(StringManipulationTest, ReplaceNTwoOccurrences) {
-    EXPECT_EQ(utils::replaceN("one one one", "one", "X", 2), "X X one");
-}
-
-TEST(StringManipulationTest, ReplaceNMoreThanAvailable) {
-    EXPECT_EQ(utils::replaceN("one one one", "one", "X", 5), "X X X");
-}
-
-TEST(StringManipulationTest, ReplaceNNoTarget) {
-    EXPECT_EQ(utils::replaceN("one two three", "four", "X", 1), "one two three");
-}
-
-TEST(StringManipulationTest, ReplaceNEmptyTarget) {
-    EXPECT_EQ(utils::replaceN("abc", "", "X", 1), "abc"); // Behaves like replaceAll if target empty
-}
-
-TEST(StringManipulationTest, ReplaceNEmptyString) {
-    EXPECT_EQ(utils::replaceN("", "a", "b", 1), "");
-}
-
 // --- join ---
 TEST(StringManipulationTest, JoinEmptyVector) {
     std::vector<std::string> parts{};

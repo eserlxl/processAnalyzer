@@ -4,18 +4,10 @@
 #ifndef UTILS_PATH_H
 #define UTILS_PATH_H
 
-#include "utils/types.h"
 #include <filesystem>
-#include <string>
-#include <vector>
 
 namespace utils {
 
-// Path Manipulation
-Result<std::filesystem::path> canonicalPath(const std::filesystem::path& path);
-Result<std::filesystem::path> makeRelative(const std::filesystem::path& path, const std::filesystem::path& base);
-Result<bool> pathsEquivalent(const std::filesystem::path& p1, const std::filesystem::path& p2);
-Result<std::filesystem::path> getAbsolutePath(const std::filesystem::path& path);
 bool hasEmbeddedNul(const std::filesystem::path& path);
 
 } // namespace utils

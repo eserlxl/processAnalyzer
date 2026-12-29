@@ -2,13 +2,10 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
-#include <ctime>
 #include <gtest/gtest.h>
 #include <chrono>
 #include <latch>
 #include <string>
-#include <locale>
-#include <string_view>
 #include <thread>
 // #include <stdexcept> // Required for std::runtime_error if using custom Result
 
@@ -159,113 +156,6 @@ TEST(TimestampRangeTest, RejectsUnixSecondsOutsideCalendarRange) {
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::outOfRange));
 }
 
-TEST(TimestampRangeTest, RejectsDatesOutsideSystemClockRange) {
-    const std::string format = "%Y-%m-%d %H:%M:%S";
-    for (const auto* date : {"2500-01-01 00:00:00", "1600-01-01 00:00:00"}) {
-        const auto result = utils::parseTimestamp(date, format);
-        ASSERT_FALSE(result.has_value()) << date;
-        EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::outOfRange)) << date;
-    }
-}
-
-TEST(TimestampRangeTest, ParsesUnpaddedFields) {
-    const std::string format = "%Y-%m-%d %H:%M:%S";
-    const auto padded = utils::parseTimestamp("2024-03-09 07:30:00", format);
-    ASSERT_TRUE(padded.has_value());
-    EXPECT_EQ(utils::parseTimestamp("2024-3-9 07:30:00", format), padded);
-    EXPECT_EQ(utils::parseTimestamp("2024-3-9 7:30:00", format), padded);
-
-    const auto clockOnly = utils::parseTimestamp("07:30:00", "%H:%M:%S");
-    ASSERT_TRUE(clockOnly.has_value());
-    EXPECT_EQ(utils::parseTimestamp("7:30:00", "%H:%M:%S"), clockOnly);
-}
-
-TEST(TimestampRangeTest, RejectsWeekNumbersAndDayHalvesThatDoNotFit) {
-    const auto monday = utils::parseTimestamp("2024-10-14", "%Y-%m-%d");
-    ASSERT_TRUE(monday.has_value());
-    EXPECT_EQ(utils::parseTimestamp("2024-W42-1", "%Y-W%W-%w"), monday);
-    EXPECT_EQ(utils::parseTimestamp("2024-10-14 W42", "%Y-%m-%d W%W"), monday);
-    EXPECT_EQ(utils::parseTimestamp("2024-W41-1", "%Y-W%U-%w"), monday);
-    EXPECT_EQ(utils::parseTimestamp("Monday October 14 2024 W42", "%a %b %d %Y W%W"), monday);
-    for (const auto* week : {"w2", "W02"}) {
-        EXPECT_EQ(utils::parseTimestamp(std::string("2024-1-8 ") + week, "%Y-%m-%d W%W"), utils::parseTimestamp("2024-01-08", "%Y-%m-%d"));
-    }
-    const auto afternoon = utils::parseTimestamp("13:05", "%H:%M");
-    ASSERT_TRUE(afternoon.has_value());
-    EXPECT_EQ(utils::parseTimestamp("1:05 PM", "%I:%M %p"), afternoon);
-    EXPECT_EQ(utils::parseTimestamp("13:05 pm", "%H:%M %p"), afternoon);
-
-    const auto wrong = std::unexpected(utils::make_error_code(utils::UtilsError::invalidTimeFormat));
-    // Without a weekday, this would be the first of January.
-    EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%W"), wrong);
-    EXPECT_EQ(utils::parseTimestamp("2024-W42", "%Y-W%U"), wrong);
-    EXPECT_EQ(utils::parseTimestamp("2024-10-14 W04", "%Y-%m-%d W%W"), wrong);
-    EXPECT_EQ(utils::parseTimestamp("2024-03-04 01 17:30", "%Y-%m-%d %W %H:%M"), wrong);
-    EXPECT_EQ(utils::parseTimestamp("1:05PM", "%H:%M%p"), wrong);
-}
-
-TEST(TimestampRangeTest, ChecksWeekNumbersAfterLocalizedDayHalves) {
-    struct ReadDayHalf : std::time_get<char> {
-        explicit ReadDayHalf(std::string_view name) : name(name) {}
-        std::string_view name;
-        iter_type do_get(iter_type first, iter_type last, std::ios_base& stream, std::ios_base::iostate& error,
-                         std::tm* date, char field, char modifier) const override {
-            if (field == 'p') return get(first, last, stream, error, date, name.begin(), name.end());
-            return time_get::do_get(first, last, stream, error, date, field, modifier);
-        }
-    };
-    struct WriteDayHalf : std::time_put<char> {
-        explicit WriteDayHalf(std::string_view name) : name(name) {}
-        std::string_view name;
-        iter_type do_put(iter_type out, std::ios_base& stream, char fill, const std::tm* date,
-                         char field, char modifier) const override {
-            if (field == 'p') return put(out, stream, fill, date, name.begin(), name.end());
-            return time_put::do_put(out, stream, fill, date, field, modifier);
-        }
-    };
-    struct RestoreLocale {
-        std::locale previous;
-        ~RestoreLocale() { std::locale::global(previous); }
-    };
-
-    const auto monday = utils::parseTimestamp("2024-01-08 13:05", "%Y-%m-%d %H:%M");
-    ASSERT_TRUE(monday.has_value());
-    const auto wrong = std::unexpected(utils::make_error_code(utils::UtilsError::invalidTimeFormat));
-    for (const std::string name : {"", "0PM"}) {
-        const std::locale input(std::locale::classic(), new ReadDayHalf(name));
-        const RestoreLocale restore{std::locale::global(std::locale(input, new WriteDayHalf(name)))};
-        EXPECT_EQ(utils::parseTimestamp("2024-10-14 13:05 " + name + "04", "%Y-%m-%d %H:%M %p%W"), wrong) << name;
-        EXPECT_EQ(utils::parseTimestamp("2024-01-08 13:05 " + name + " W2", "%Y-%m-%d %H:%M %p W%W"), monday) << name;
-    }
-}
-
-TEST(TimestampRangeTest, FormatWithoutDayMeansFirstOfMonth) {
-    const auto firstOfMarch = utils::parseTimestamp("2024-03-01", "%Y-%m-%d");
-    ASSERT_TRUE(firstOfMarch.has_value());
-    EXPECT_EQ(utils::parseTimestamp("2024-3", "%Y-%m"), firstOfMarch);
-}
-
-TEST(TimestampRangeTest, RejectsIncompleteAndTrailingInput) {
-    const std::string format = "%Y-%m-%d %H:%M:%S";
-    EXPECT_FALSE(utils::parseTimestamp("2024-03-09 07:30", format).has_value());
-    EXPECT_FALSE(utils::parseTimestamp("2024-03-09 07:30:00 extra", format).has_value());
-}
-
-TEST(TimestampRangeTest, ParsesOnlyUtcZoneNames) {
-    const std::string timestamp = "2024-01-01 12:00:00";
-    const std::string format = "%Y-%m-%d %H:%M:%S";
-    const auto unzoned = utils::parseTimestamp(timestamp, format);
-    ASSERT_TRUE(unzoned.has_value());
-
-    for (const auto* zone : {"UTC", "GMT"}) {
-        EXPECT_EQ(utils::parseTimestamp(timestamp + " " + zone, format + " %Z"), unzoned) << zone;
-    }
-    for (const auto* zone : {"EST", "EET", "XYZ"}) {
-        EXPECT_FALSE(utils::parseTimestamp(timestamp + " " + zone, format + " %Z").has_value()) << zone;
-    }
-    EXPECT_EQ(utils::parseTimestamp(timestamp + " %Z", format + " %%Z"), unzoned);
-}
-
 TEST(TimestampRangeTest, FormatsTheEarliestTimePoint) {
     using Clock = std::chrono::system_clock;
     EXPECT_EQ(utils::formatTimestamp(Clock::time_point::min(), "%F %T"), "1677-09-21 00:12:43");
@@ -319,95 +209,15 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
 // The header promises this. The buffer of gmtime() belongs to all threads.
 TEST(TimeUtilsTest, ThreadsDoNotMixUpTheirDates) {
     std::latch start{2};
-    const auto roundTrips = [&](const std::string& date) {
+    const auto checkDate = [&](std::chrono::sys_days day, const std::string& date) {
         constexpr int rounds = 2000;
         start.arrive_and_wait();
         for (int i = 0; i < rounds; ++i) {
-            const auto time = utils::parseTimestamp(date, "%Y-%m-%d");
-            ASSERT_TRUE(time.has_value());
-            ASSERT_EQ(utils::formatTimestamp(*time, "%Y-%m-%d").value_or(""), date);
+            ASSERT_EQ(utils::formatTimestamp(day, "%Y-%m-%d").value_or(""), date);
         }
     };
-    const std::jthread other(roundTrips, "2001-02-03");
-    roundTrips("2024-12-31");
-}
-
-TEST(TimeUtilsTest, ParseTimestamp) {
-    const std::string formatStr = "%Y-%m-%d %H:%M:%S";
-
-    // Test valid timestamp strings with matching formats
-    auto resultValid = utils::parseTimestamp("2023-10-27 07:30:00", formatStr);
-    ASSERT_TRUE(resultValid.has_value());
-    auto tpValid = resultValid.value();
-    std::time_t ttValid = std::chrono::system_clock::to_time_t(tpValid);
-    EXPECT_EQ(ttValid, specificDateTimestamp);
-
-    // Test epoch parsing
-    auto resultEpochParse = utils::parseTimestamp("1970-01-01 00:00:00", formatStr);
-    ASSERT_TRUE(resultEpochParse.has_value());
-    EXPECT_EQ(std::chrono::system_clock::to_time_t(resultEpochParse.value()), unixEpochSeconds);
-
-    // Test the pre-epoch boundary: 1969-12-31 23:59:59 UTC is exactly one second
-    // before the epoch, for which timegm returns -1. That -1 is a valid time, not a
-    // failure sentinel, so the parse must succeed.
-    auto resultPreEpoch = utils::parseTimestamp("1969-12-31 23:59:59", formatStr);
-    ASSERT_TRUE(resultPreEpoch.has_value());
-    EXPECT_EQ(std::chrono::system_clock::to_time_t(resultPreEpoch.value()),
-              static_cast<std::time_t>(-1));
-
-    // Test with different format string
-    auto resultAltFormat = utils::parseTimestamp("2024/03/01 10:30:00", "%Y/%m/%d %H:%M:%S");
-    ASSERT_TRUE(resultAltFormat.has_value());
-    auto tpAlt = resultAltFormat.value();
-    // This timestamp corresponds to 2024-03-01 10:30:00 UTC
-    EXPECT_EQ(std::chrono::system_clock::to_time_t(tpAlt), 1709289000LL);
-
-    // Test invalid timestamp strings (format mismatch)
-    auto resultMismatch = utils::parseTimestamp("2023/10/27 07:30:00", formatStr); // Mismatched separator '/' vs '-'
-    EXPECT_FALSE(resultMismatch.has_value());
-    EXPECT_EQ(resultMismatch.error(), utils::make_error_code(utils::UtilsError::timeParseError));
-
-    // Test rejection of mktime-normalized invalid dates (e.g., Feb 30th)
-    auto resultInvalidDate = utils::parseTimestamp("2023-02-30 12:00:00", formatStr); // Feb 30th does not exist
-    EXPECT_FALSE(resultInvalidDate.has_value());
-    EXPECT_EQ(resultInvalidDate.error(), utils::make_error_code(utils::UtilsError::invalidTimeFormat));
-
-    // Test error handling for empty timestamp string
-    auto resultEmptyTimestamp = utils::parseTimestamp("", formatStr);
-    EXPECT_FALSE(resultEmptyTimestamp.has_value());
-    EXPECT_EQ(resultEmptyTimestamp.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
-
-    // Test error handling for empty format string
-    auto resultEmptyFormat = utils::parseTimestamp("2023-10-27 07:30:00", "");
-    EXPECT_FALSE(resultEmptyFormat.has_value());
-    EXPECT_EQ(resultEmptyFormat.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
-
-    // Test round-trip consistency for local time interpretation
-    // Parse a string and then format it back to ensure it matches the original.
-    // This test implicitly checks local time interpretation if mktime/localtime are used consistently.
-    auto timeTForSpecificDate = std::chrono::system_clock::from_time_t(specificDateTimestamp);
-    auto formattedUtcStrResult = utils::formatTimestamp(timeTForSpecificDate, formatStr);
-    ASSERT_TRUE(formattedUtcStrResult.has_value());
-    const std::string& formattedUtcStr = formattedUtcStrResult.value(); // Use const& to avoid unnecessary copy
-
-    auto parsedTpRoundtrip = utils::parseTimestamp(formattedUtcStr, formatStr);
-    ASSERT_TRUE(parsedTpRoundtrip.has_value());
-    auto parsedTtRoundtrip = std::chrono::system_clock::to_time_t(parsedTpRoundtrip.value());
-
-    EXPECT_EQ(parsedTtRoundtrip, specificDateTimestamp);
-
-    // Test specifically for the epoch time_point round trip
-    auto epochTpForTest = std::chrono::system_clock::from_time_t(unixEpochSeconds);
-    auto formattedEpochStrResult = utils::formatTimestamp(epochTpForTest, formatStr);
-    ASSERT_TRUE(formattedEpochStrResult.has_value());
-    auto parsedEpochTp = utils::parseTimestamp(formattedEpochStrResult.value(), formatStr);
-    ASSERT_TRUE(parsedEpochTp.has_value());
-    EXPECT_EQ(std::chrono::system_clock::to_time_t(parsedEpochTp.value()), unixEpochSeconds);
-
-    // Note on partial date/time information:
-    // The current `parseTimestamp` function expects a timestamp string that fully matches the provided `format_str`.
-    // Testing partial date/time information (e.g., parsing only a date part) would require either:
-    // 1. A `format_str` that only specifies the desired components (e.g., "%Y-%m-%d").
-    // 2. A separate utility function designed for parsing partial timestamps.
-    // The existing tests focus on full string parsing with a given format.
+    const auto feb2001 = std::chrono::sys_days{std::chrono::year{2001} / std::chrono::month{2} / std::chrono::day{3}};
+    const auto dec2024 = std::chrono::sys_days{std::chrono::year{2024} / std::chrono::month{12} / std::chrono::day{31}};
+    const std::jthread other(checkDate, feb2001, "2001-02-03");
+    checkDate(dec2024, "2024-12-31");
 }

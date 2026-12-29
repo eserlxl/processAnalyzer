@@ -106,12 +106,10 @@ TEST(UtilsErrorConditionTest, MessagesAndConditions) {
         {fileNotFound, "File or directory not found", std::errc::no_such_file_or_directory},
         {fileTooLarge, "File is too large to process", std::errc::file_too_large},
         {invalidArgument, "Invalid argument", std::errc::invalid_argument},
-        {invalidTimeFormat, "Invalid time format", std::errc::invalid_argument},
         {ioError, "I/O error", std::errc::io_error},
         {notADirectory, "Not a directory", std::errc::not_a_directory},
         {outOfRange, "Value out of range", std::errc::result_out_of_range},
         {permissionDenied, "Permission denied", std::errc::permission_denied},
-        {timeParseError, "Time parsing error", std::errc::invalid_argument},
         {unknownError, "Unknown error", std::nullopt},
     });
 

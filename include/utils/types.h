@@ -6,7 +6,7 @@
 #include <system_error>
 #include <expected>
 #include <string>
-#include <type_traits> // Required for std::is_signed_v, std::make_unsigned_t
+#include <type_traits> // Required for std::true_type
 
 namespace utils {
 
@@ -22,12 +22,10 @@ enum class UtilsError { // NOLINT(performance-enum-size) -- std::error_code carr
     fileNotFound,
     fileTooLarge,
     invalidArgument,
-    invalidTimeFormat,
     ioError,
     notADirectory,
     outOfRange,
     permissionDenied,
-    timeParseError,
     unknownError,
 };
 
@@ -51,8 +49,6 @@ public:
             case static_cast<int>(UtilsError::invalidArgument): return "Invalid argument";
             case static_cast<int>(UtilsError::notADirectory): return "Not a directory";
             case static_cast<int>(UtilsError::fileTooLarge): return "File is too large to process";
-            case static_cast<int>(UtilsError::invalidTimeFormat): return "Invalid time format";
-            case static_cast<int>(UtilsError::timeParseError): return "Time parsing error";
             case static_cast<int>(UtilsError::outOfRange): return "Value out of range";
             case static_cast<int>(UtilsError::unknownError): return "Unknown error";
             // Analyzer specific errors
@@ -75,8 +71,6 @@ public:
             case UtilsError::ioError:
                 return ::std::errc::io_error;
             case UtilsError::invalidArgument:
-            case UtilsError::invalidTimeFormat:
-            case UtilsError::timeParseError:
             case UtilsError::analyzerParsingError:
                 return ::std::errc::invalid_argument;
             case UtilsError::fileTooLarge:

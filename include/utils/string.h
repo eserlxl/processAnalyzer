@@ -9,7 +9,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <format> // For std::format_string and std::vformat
 #include <charconv> // For std::from_chars
 #include <cmath> // Not used here, but a program may get its functions through this header
 
@@ -68,28 +67,6 @@ template <typename TInt>
 [[nodiscard]] std::string trim(std::string_view s);
 
 /**
- * @brief Checks if a string view starts with a specified prefix, ignoring case.
- *
- * This function performs a locale-independent, case-insensitive comparison,
- * only considering ASCII characters 'A'-'Z' and 'a'-'z' for case conversion.
- * @param str The string view to check.
- * @param prefix The prefix to look for.
- * @return True if the string starts with the prefix (case-insensitive), false otherwise.
- */
-[[nodiscard]] bool startsWithIgnoreCase(std::string_view str, std::string_view prefix);
-
-/**
- * @brief Checks if a string view ends with a specified suffix, ignoring case.
- *
- * This function performs a locale-independent, case-insensitive comparison,
- * only considering ASCII characters 'A'-'Z' and 'a'-'z' for case conversion.
- * @param str The string view to check.
- * @param suffix The suffix to look for.
- * @return True if the string ends with the suffix (case-insensitive), false otherwise.
- */
-[[nodiscard]] bool endsWithIgnoreCase(std::string_view str, std::string_view suffix);
-
-/**
  * @brief Checks if a string view contains a specified substring, ignoring case.
  *
  * This function performs a locale-independent, case-insensitive comparison,
@@ -130,25 +107,6 @@ template <typename TInt>
 [[nodiscard]] std::string replaceAll(std::string_view s, std::string_view target, std::string_view replacement);
 
 /**
- * @brief Replaces the first occurrence of a target substring with a replacement substring in a string view.
- * @param s The string view to perform replacement in.
- * @param from The substring to search for.
- * @param to The substring to replace `from` with.
- * @return A new string with the first occurrence replaced.
- */
-[[nodiscard]] std::string replaceFirst(std::string_view s, std::string_view from, std::string_view to);
-
-/**
- * @brief Replaces up to 'count' occurrences of a target substring with a replacement substring in a string view.
- * @param s The string view to perform replacements in.
- * @param from The substring to search for.
- * @param to The substring to replace `from` with.
- * @param count The maximum number of occurrences to replace.
- * @return A new string with up to 'count' occurrences replaced.
- */
-[[nodiscard]] std::string replaceN(std::string_view s, std::string_view from, std::string_view to, size_t count);
-
-/**
  * @brief Joins a vector of strings into a single string using a specified delimiter.
  * @param parts A constant reference to a vector of strings to join.
  * @param delimiter The string view to use as a separator between parts.
@@ -165,21 +123,7 @@ template <typename TInt>
  */
 [[nodiscard]] std::vector<std::string> split(std::string_view s, char delimiter, bool skipEmpty = false);
 
-// Numeric Parsing/Validation
-
-/**
- * @brief Checks if a string view represents a valid integer.
- * @param s The string view to check.
- * @return True if the string contains a valid integer, false otherwise.
- */
-[[nodiscard]] bool isInteger(std::string_view s);
-
-/**
- * @brief Checks if a string view represents a valid floating-point number.
- * @param s The string view to check.
- * @return True if the string contains a valid floating-point number, false otherwise.
- */
-[[nodiscard]] bool isFloatingPoint(std::string_view s);
+// Numeric Parsing
 
 /**
  * @brief Converts a string view to a long integer.
@@ -201,38 +145,6 @@ template <typename TInt>
  * @return A `Result<double>` containing the converted value or an error.
  */
 [[nodiscard]] Result<double> toDouble(std::string_view s);
-
-/**
- * @brief Parses a string view into a boolean value.
- *
- * Recognizes "true", "false", "1", and "0" (case-insensitive for "true"/"false").
- * Case-insensitive comparison is performed using locale-independent ASCII-only conversion.
- * Returns a `Result<bool>` indicating success or failure.
- * @param s The string view to parse.
- * @return A `Result<bool>` containing the parsed boolean value or an error.
- */
-[[nodiscard]] Result<bool> parseBool(std::string_view s);
-
-/**
- * @brief Converts a string view to an integer.
- *
- * This function uses `std::from_chars` for robust, locale-independent parsing.
- * It returns a `Result<int>` indicating success or failure and containing the parsed value.
- * @param s The string view to convert.
- * @param base The numeric base to use (e.g., 10 for decimal, 16 for hexadecimal).
- * @return A `Result<int>` containing the converted value or an error.
- */
-[[nodiscard]] Result<int> toInt(std::string_view s, int base = defaultRadix);
-
-/**
- * @brief Converts a string view to a single-precision floating-point number.
- *
- * This function uses `std::from_chars` for robust, locale-independent parsing.
- * It returns a `Result<float>` indicating success or failure and containing the parsed value.
- * @param s The string view to convert.
- * @return A `Result<float>` containing the converted value or an error.
- */
-[[nodiscard]] Result<float> toFloat(std::string_view s);
 
 } // namespace utils
 

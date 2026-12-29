@@ -41,26 +41,6 @@ std::string trim(std::string_view s) {
     return std::string(s.substr(first, (last - first + 1)));
 }
 
-bool startsWithIgnoreCase(std::string_view str, std::string_view prefix) {
-    if (prefix.length() > str.length()) {
-        return false;
-    }
-    return std::equal(prefix.begin(), prefix.end(), str.begin(),
-                      [](unsigned char c1, unsigned char c2) {
-                          return toLowerAscii(c1) == toLowerAscii(c2);
-                      });
-}
-
-bool endsWithIgnoreCase(std::string_view str, std::string_view suffix) {
-    if (suffix.length() > str.length()) {
-        return false;
-    }
-    return std::equal(suffix.rbegin(), suffix.rend(), str.rbegin(),
-                      [](unsigned char c1, unsigned char c2) {
-                          return toLowerAscii(c1) == toLowerAscii(c2);
-                      });
-}
-
 bool containsIgnoreCase(std::string_view str, std::string_view subStr) {
     if (subStr.empty()) {
         return true;
@@ -92,44 +72,22 @@ std::string toUpper(std::string_view s) {
 }
 
 std::string replaceAll(std::string_view s, std::string_view target, std::string_view replacement) {
-    return replaceN(s, target, replacement, std::string_view::npos);
-}
-
-std::string replaceFirst(std::string_view s, std::string_view from, std::string_view to) {
-    if (from.empty()) {
-        return std::string(s);
-    }
-    auto pos = s.find(from);
-    if (pos == std::string_view::npos) {
-        return std::string(s);
-    }
-    std::string result;
-    result.reserve(s.length() - from.length() + to.length()); // Pre-allocate
-    result.append(s.substr(0, pos));
-    result.append(to);
-    result.append(s.substr(pos + from.length()));
-    return result;
-}
-
-std::string replaceN(std::string_view s, std::string_view from, std::string_view to, size_t count) {
-    if (from.empty() || count == 0) {
+    if (target.empty()) {
         return std::string(s);
     }
 
     std::string result;
     result.reserve(s.length()); // Pre-allocate
     size_t currentPos = 0;
-    size_t replacements = 0;
 
-    while (replacements < count) {
-        auto foundPos = s.find(from, currentPos);
+    while (true) {
+        auto foundPos = s.find(target, currentPos);
         if (foundPos == std::string_view::npos) {
             break;
         }
         result.append(s.substr(currentPos, foundPos - currentPos));
-        result.append(to);
-        currentPos = foundPos + from.length();
-        replacements++;
+        result.append(replacement);
+        currentPos = foundPos + target.length();
     }
 
     result.append(s.substr(currentPos));
@@ -188,7 +146,7 @@ std::vector<std::string> split(std::string_view s, char delimiter, bool skipEmpt
     return tokens;
 }
 
-// Numeric Parsing/Validation
+// Numeric Parsing
 
 template <typename T>
 Result<T> parseNumeric(std::string_view s, int base) {
@@ -214,9 +172,9 @@ Result<T> parseNumeric(std::string_view s, int base) {
 
     if constexpr (std::is_integral_v<T>) {
         // std::from_chars has undefined behavior for any base outside [minRadix,
-        // maxRadix]; the public toInt/toLong accept an arbitrary int base, so
-        // reject an out-of-range value here rather than forwarding it (mirrors the
-        // guard in the header-only parseInteger).
+        // maxRadix]; toLong accepts an arbitrary int base, so reject an
+        // out-of-range value here rather than forwarding it (mirrors the guard
+        // in the header-only parseInteger).
         if (base < minRadix || base > maxRadix) {
             return std::unexpected(make_error_code(UtilsError::invalidArgument));
         }
@@ -241,54 +199,12 @@ Result<T> parseNumeric(std::string_view s, int base) {
     return value;
 }
 
-bool isInteger(std::string_view s) {
-    return parseNumeric<long long>(s, utils::defaultRadix).has_value();
-}
-
-bool isFloatingPoint(std::string_view s) {
-    return parseNumeric<double>(s, utils::defaultRadix).has_value();
-}
-
-
 Result<long> toLong(std::string_view s, int base) {
     return parseNumeric<long>(s, base);
 }
 
 Result<double> toDouble(std::string_view s) {
     return parseNumeric<double>(s, utils::defaultRadix);
-}
-
-Result<bool> parseBool(std::string_view s) {
-    auto equalsIgnoreCase = [](std::string_view s1, std::string_view s2) {
-        if (s1.length() != s2.length()) return false;
-        return std::equal(s1.begin(), s1.end(), s2.begin(), [](unsigned char c1, unsigned char c2) {
-             return toLowerAscii(c1) == toLowerAscii(c2);
-        });
-    };
-
-    // Trim leading and trailing whitespace for consistency with numeric parsing
-    auto first = s.find_first_not_of(" \t\n\r\f\v");
-    if (first == std::string_view::npos) {
-        return std::unexpected(make_error_code(UtilsError::invalidArgument));
-    }
-    auto last = s.find_last_not_of(" \t\n\r\f\v");
-    std::string_view trimmed = s.substr(first, (last - first + 1));
-
-    if (equalsIgnoreCase(trimmed, "true") || trimmed == "1") {
-        return true;
-    }
-    if (equalsIgnoreCase(trimmed, "false") || trimmed == "0") {
-        return false;
-    }
-    return std::unexpected(make_error_code(UtilsError::invalidArgument));
-}
-
-Result<int> toInt(std::string_view s, int base) {
-    return parseNumeric<int>(s, base);
-}
-
-Result<float> toFloat(std::string_view s) {
-    return parseNumeric<float>(s, utils::defaultRadix);
 }
 
 } // namespace utils

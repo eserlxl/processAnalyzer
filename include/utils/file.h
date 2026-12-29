@@ -6,9 +6,6 @@
 #include "utils/types.h"
 #include <filesystem>
 #include <string>
-#include <vector>
-#include <span>
-#include <string_view>
 
 namespace utils {
 
@@ -21,8 +18,5 @@ namespace utils {
  */
 Result<std::string> readTextFile(const std::filesystem::path& path);
 Result<std::string> readTextFileAt(int directoryFd, const std::filesystem::path& name);
-Result<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path);
-Result<void> writeTextFile(const std::filesystem::path& path, std::string_view content);
-Result<void> appendToFile(const std::filesystem::path& path, std::string_view content);
 
 } // namespace utils

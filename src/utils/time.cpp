@@ -2,13 +2,11 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
-#include <cerrno>
 #include <ctime>
 
 #include <iomanip>
 #include <sstream>
 #include <chrono> // Ensure chrono is included for time_point
-#include <tuple>
 #include <utility>
 
 namespace utils {
@@ -95,90 +93,6 @@ Result<::std::string> formatTimestamp(::std::chrono::system_clock::time_point tp
 
 Result<::std::string> formatTimestamp(long long unixTimestamp) {
     return formatUtcTimestamp(unixTimestamp, "%Y-%m-%d %H:%M:%S");
-}
-
-// Reads the text again with the week number, AM or PM of the date in place of %U, %W and %p.
-static bool hasWeekAndDayHalf(const ::std::string& text, ::std::string format, const ::std::tm& date, bool padded) {
-    for (auto pos = format.find('%'); pos != ::std::string::npos; pos = format.find('%', pos)) {
-        const auto field = format.substr(pos, 2);
-        if (field != "%U" && field != "%W" && field != "%p") {
-            pos += 2;
-            continue;
-        }
-        ::std::ostringstream expected;
-        expected << ::std::put_time(&date, field.c_str());
-        auto replacement = expected.str();
-        // In a format, a blank also matches no text.
-        if (!padded && field != "%p" && replacement.starts_with('0')) replacement[0] = ' ';
-        format.replace(pos, 2, replacement);
-        pos += replacement.size();
-    }
-    ::std::istringstream stream(text);
-    ::std::tm ignored{};
-    stream >> ::std::get_time(&ignored, format.c_str());
-    return !stream.fail();
-}
-
-Result<::std::chrono::system_clock::time_point> parseTimestamp(const ::std::string& timestampStr, const ::std::string& formatStr) {
-    if (timestampStr.empty() || formatStr.empty()) {
-        return ::std::unexpected(make_error_code(UtilsError::invalidArgument));
-    }
-
-    ::std::tm parsed{};
-    parsed.tm_mday = 1; // A format without a day means the first of the month.
-    parsed.tm_wday = -1;
-    parsed.tm_yday = -1;
-    // A final literal catches input that ends before get_time reads the whole format.
-    constexpr char endMarker = '\x01';
-    auto completeFormat = formatStr + endMarker;
-    // get_time ignores the zone that it reads for %Z, so only the names of UTC may stand there.
-    for (auto pos = completeFormat.find('%'); pos != ::std::string::npos; pos = completeFormat.find('%', pos + 2)) {
-        if (completeFormat[pos + 1] == 'Z') {
-            completeFormat.replace(pos, 2, timestampStr.contains("UTC") ? "UTC" : "GMT");
-        }
-    }
-    ::std::istringstream ss(timestampStr + endMarker);
-    ss >> ::std::get_time(&parsed, completeFormat.c_str());
-    if (ss.fail()) {
-        return ::std::unexpected(make_error_code(UtilsError::timeParseError));
-    }
-    if (ss.peek() != ::std::char_traits<char>::eof()) {
-        return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
-    }
-
-    auto normalized = parsed;
-    errno = 0;
-#ifdef _WIN32
-    const auto tt = _mkgmtime(&normalized);
-#else
-    const auto tt = timegm(&normalized);
-#endif
-    // The second before the epoch also converts to -1.
-    if (tt == static_cast<::std::time_t>(-1) && errno != 0) {
-        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
-    }
-
-    if (::std::tie(parsed.tm_year, parsed.tm_mon, parsed.tm_mday, parsed.tm_hour, parsed.tm_min, parsed.tm_sec) !=
-        ::std::tie(normalized.tm_year, normalized.tm_mon, normalized.tm_mday, normalized.tm_hour, normalized.tm_min, normalized.tm_sec) ||
-        (parsed.tm_wday != -1 && parsed.tm_wday != normalized.tm_wday) ||
-        (parsed.tm_yday != -1 && parsed.tm_yday != normalized.tm_yday)) {
-        return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
-    }
-    // get_time ignores a week number without a weekday, and AM or PM after %H.
-    if ((formatStr.contains("%U") || formatStr.contains("%W") || (formatStr.contains("%p") && !formatStr.contains("%I"))) &&
-        !hasWeekAndDayHalf(ss.str(), completeFormat, normalized, true) &&
-        !hasWeekAndDayHalf(ss.str(), completeFormat, normalized, false)) {
-        return ::std::unexpected(make_error_code(UtilsError::invalidTimeFormat));
-    }
-
-    using Clock = ::std::chrono::system_clock;
-    using ::std::chrono::seconds;
-    constexpr auto minSeconds = ::std::chrono::ceil<seconds>(Clock::duration::min()).count();
-    constexpr auto maxSeconds = ::std::chrono::floor<seconds>(Clock::duration::max()).count();
-    if (tt < minSeconds || tt > maxSeconds) {
-        return ::std::unexpected(make_error_code(UtilsError::outOfRange));
-    }
-    return Clock::from_time_t(tt);
 }
 
 } // namespace utils
