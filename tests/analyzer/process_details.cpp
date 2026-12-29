@@ -655,11 +655,12 @@ TEST_F(ProcessRecordTest, MissingIoFileStillReturnsRecord) {
     EXPECT_FALSE(record->ioAvailable);
     EXPECT_FALSE(record->startTimeKnown);
     EXPECT_EQ(record->startTimeUnix, 0LL);
-    EXPECT_EQ(record->elapsedTime, "N/A");
+    EXPECT_EQ(record->elapsedSeconds, 0LL);
 }
 
 TEST_F(ProcessRecordTest, ElapsedTimeForProcessStartedDaysAgo) {
     using std::chrono::days;
+    using std::chrono::hours;
     using std::chrono::system_clock;
     // Half an hour more than whole days, so that a corrected clock changes nothing.
     const auto bootTime = system_clock::to_time_t(system_clock::now() - days{3} - std::chrono::minutes{30});
@@ -669,14 +670,18 @@ TEST_F(ProcessRecordTest, ElapsedTimeForProcessStartedDaysAgo) {
         .withStat({.comm = "long-running", .starttime = static_cast<unsigned long long>(dayAfterBoot)}).create();
     const ProcessAnalyzer analyzer(mockRootPath);
 
+    constexpr long long twoDays = std::chrono::seconds(days{2}).count();
+    constexpr long long twoDaysAndAnHour = std::chrono::seconds(days{2} + hours{1}).count();
     const auto record = analyzer.getProcessDetails(pid);
     ASSERT_TRUE(record);
-    EXPECT_TRUE(record->elapsedTime.starts_with("2d 0h ")) << record->elapsedTime;
+    EXPECT_GE(record->elapsedSeconds, twoDays);
+    EXPECT_LT(record->elapsedSeconds, twoDaysAndAnHour);
 
     const auto records = analyzer.queryProcesses();
     ASSERT_TRUE(records);
     ASSERT_EQ(records->size(), 1U);
-    EXPECT_TRUE(records->front().elapsedTime.starts_with("2d 0h ")) << records->front().elapsedTime;
+    EXPECT_GE(records->front().elapsedSeconds, twoDays);
+    EXPECT_LT(records->front().elapsedSeconds, twoDaysAndAnHour);
 }
 
 TEST_F(ProcessRecordTest, UnknownUidUsesNumericName) {

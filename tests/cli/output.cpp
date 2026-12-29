@@ -4,9 +4,11 @@
 #include "gtest/gtest.h"
 #include "cli/output.h"
 #include "cli/args.h"
+#include "analyzer/core.h"
 #include "analyzer/process_model.h"
 
 #include <array>
+#include <format>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -220,7 +222,9 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
     auto known = makeProcess();
     known.uid = tenDigitUid;
     known.startTimeKnown = true;
-    known.elapsedTime = "0s";
+    known.elapsedSeconds = 0;
+    known.executablePath = "/bin/bash";
+    known.currentWorkingDirectory = "/home/alice";
     constexpr int normalPriority = 20;
     ProcessInfo unknown;
     unknown.priority = normalPriority;
@@ -229,27 +233,33 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
     printVerticalProcessDetails(unknown);
     const auto vertical = testing::internal::GetCapturedStdout();
     for (const auto* line : {
-             "UID:               N/A\n", "User:              Unknown\n", "Nice Value:        0\n",
+             "UID:               N/A\n", "User:              N/A\n", "Nice Value:        0\n",
+             "Start Time (UTC):  N/A\n", "Elapsed Time:      N/A\n",
+             "Executable Path:   N/A\n", "Working Directory: N/A\n",
+             "CPU User Time:     0.00 s\n", "CPU Kernel Time:   0.00 s\n",
              "IO Read:           N/A\n", "IO Write:          N/A\n",
+             "Command:           \n",
          }) {
-        EXPECT_NE(vertical.find(line), std::string::npos) << vertical;
+        EXPECT_NE(vertical.find(line), std::string::npos) << line << '\n' << vertical;
     }
 
     testing::internal::CaptureStdout();
-    printProcessTable({known, unknown}, {"uid", "start-time", "elapsed-time"}, false);
+    printProcessTable({known, unknown}, {"uid", "user", "start-time", "elapsed-time", "exec-path", "cwd"}, false);
     const auto table = testing::internal::GetCapturedStdout();
     EXPECT_NE(table.find("START-TIME (UTC)"), std::string::npos);
     EXPECT_EQ(table.find("1970-01-01 00:00:00"), table.rfind("1970-01-01 00:00:00"));
     EXPECT_NE(table.find("1970-01-01 00:00:00"), std::string::npos);
-    EXPECT_NE(table.find("4000000000 1970-01-01 00:00:00"), std::string::npos) << table;
-    EXPECT_NE(table.find("N/A        N/A                    N/A"), std::string::npos) << table;
+    EXPECT_NE(table.find("4000000000 alice           1970-01-01 00:00:00    0s"), std::string::npos) << table;
+    EXPECT_NE(table.find("N/A        N/A             N/A                    N/A              "
+                         "N/A                            N/A"),
+              std::string::npos) << table;
 }
 
 TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
     constexpr int negativeNice = -5;
     auto known = makeProcess();
     known.startTimeKnown = true;
-    known.elapsedTime = "0s";
+    known.elapsedSeconds = 0;
     known.nice = negativeNice;
     const std::vector<ProcessInfo> records{known, ProcessInfo{}};
     const std::vector<std::string> columns{"uid", "start-time", "elapsed-time", "nice"};
@@ -257,27 +267,69 @@ TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
     testing::internal::CaptureStdout();
     printProcessJson(records, columns);
     const auto json = testing::internal::GetCapturedStdout();
-    EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start_time\": \"1970-01-01 00:00:00\",\n"
-                    "    \"elapsed_time_seconds\": \"0s\",\n    \"nice\": -5\n  },\n  {\n"
+    EXPECT_EQ(json, "[\n  {\n    \"uid\": 1000,\n    \"start_time\": \"1970-01-01T00:00:00Z\",\n"
+                    "    \"elapsed_time_seconds\": 0,\n    \"nice\": -5\n  },\n  {\n"
                     "    \"uid\": null,\n    \"start_time\": null,\n    \"elapsed_time_seconds\": null,\n    \"nice\": 0\n  }\n]\n");
 
     testing::internal::CaptureStdout();
     printProcessNdjson(records, columns);
     const auto ndjson = testing::internal::GetCapturedStdout();
-    EXPECT_EQ(ndjson, "{\"uid\": 1000, \"start_time\": \"1970-01-01 00:00:00\", \"elapsed_time_seconds\": \"0s\", \"nice\": -5}\n"
+    EXPECT_EQ(ndjson, "{\"uid\": 1000, \"start_time\": \"1970-01-01T00:00:00Z\", \"elapsed_time_seconds\": 0, \"nice\": -5}\n"
                       "{\"uid\": null, \"start_time\": null, \"elapsed_time_seconds\": null, \"nice\": 0}\n");
 }
 
+TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
+    ProcessInfo unknown;
+    const std::vector<std::string> columns{"user", "exec-path", "cwd", "cmdline"};
+
+    testing::internal::CaptureStdout();
+    printProcessJson({unknown}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "[\n  {\n    \"user\": null,\n    \"exec_path\": null,\n    \"cwd\": null,\n    \"cmdline\": \"\"\n  }\n]\n");
+
+    testing::internal::CaptureStdout();
+    printProcessNdjson({unknown}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(),
+              "{\"user\": null, \"exec_path\": null, \"cwd\": null, \"cmdline\": \"\"}\n");
+
+    testing::internal::CaptureStdout();
+    printProcessCsv({unknown}, columns);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "user,exec_path,cwd,cmdline\nN/A,N/A,N/A,\n");
+
+    for (const auto& [field, expected] : std::array{
+             std::pair{"user", "N/A\n"},
+             std::pair{"exec-path", "N/A\n"},
+             std::pair{"cwd", "N/A\n"},
+             std::pair{"cmdline", "\n"},
+         }) {
+        testing::internal::CaptureStdout();
+        printProcessField({unknown}, field);
+        EXPECT_EQ(testing::internal::GetCapturedStdout(), expected) << field;
+    }
+
+    testing::internal::CaptureStdout();
+    printProcessTable({unknown}, columns, false);
+    const auto table = testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(table.ends_with("\nN/A             N/A                            N/A                            "
+                                "                                        \n")) << table;
+}
+
 TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
+    const auto hz = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
     constexpr long long readBytes = 1234567890123456789LL;
     constexpr long long writeBytes = 4294967296LL;
+    constexpr long long userTicks = 3;
+    constexpr long long kernelTicks = 2;
     auto known = makeProcess();
-    known.cpuUserTimeTicks = 3;
-    known.cpuKernelTimeTicks = 2;
+    known.cpuUserTimeTicks = userTicks;
+    known.cpuKernelTimeTicks = kernelTicks;
     known.ioAvailable = true;
     known.ioReadBytes = readBytes;
     known.ioWriteBytes = writeBytes;
     known.priority = -2;
+    const std::string totalSec = std::format("{:.2f}", static_cast<double>(userTicks + kernelTicks) / hz);
+    const std::string userSec = std::format("{:.2f}", static_cast<double>(userTicks) / hz);
+    const std::string kernelSec = std::format("{:.2f}", static_cast<double>(kernelTicks) / hz);
     const std::vector<ProcessInfo> records{known, ProcessInfo{}};
     const std::vector<std::string> columns{
         "cpu-time", "cpu-user-time", "cpu-kernel-time", "io-read", "io-write", "priority",
@@ -286,26 +338,32 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
     testing::internal::CaptureStdout();
     printProcessTable(records, columns, false);
     const auto table = testing::internal::GetCapturedStdout();
-    EXPECT_TRUE(table.starts_with("CPU-TIME(TICKS) CPU-USER-TIME(TICKS) CPU-KERNEL-TIME(TICKS) "
+    EXPECT_TRUE(table.starts_with("CPU-TIME(S) CPU-USER-TIME(S) CPU-KERNEL-TIME(S) "
                                   "IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
-    EXPECT_TRUE(table.contains("\n5               3                    2                      "
-                               "1234567890123456789 4294967296       -2")) << table;
+    EXPECT_TRUE(table.contains(std::format("\n{:<11} {:<16} {:<18} 1234567890123456789 4294967296       -2",
+                                           totalSec, userSec, kernelSec))) << table;
     EXPECT_TRUE(table.contains("N/A              N/A")) << table;
 
     testing::internal::CaptureStdout();
     printProcessCsv(records, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,io_read_bytes,io_write_bytes,priority\n"
-              "5,3,2,1234567890123456789,4294967296,-2\n0,0,0,N/A,N/A,0\n");
+              std::format("cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,io_read_bytes,io_write_bytes,priority\n"
+                          "{},{},{},1234567890123456789,4294967296,-2\n0.00,0.00,0.00,N/A,N/A,0\n",
+                          totalSec, userSec, kernelSec));
 
     for (const auto print : {printProcessJson, printProcessNdjson}) {
         testing::internal::CaptureStdout();
         print(records, columns);
         const auto output = testing::internal::GetCapturedStdout();
-        for (const char* entry : {
-                 "\"cpu_time_seconds\": 5", "\"cpu_user_time_seconds\": 3", "\"cpu_kernel_time_seconds\": 2",
-                 "\"io_read_bytes\": 1234567890123456789", "\"io_write_bytes\": 4294967296", "\"priority\": -2",
-                 "\"io_read_bytes\": null", "\"io_write_bytes\": null",
+        for (const auto& entry : {
+                 std::format("\"cpu_time_seconds\": {}", totalSec),
+                 std::format("\"cpu_user_time_seconds\": {}", userSec),
+                 std::format("\"cpu_kernel_time_seconds\": {}", kernelSec),
+                 std::string{"\"io_read_bytes\": 1234567890123456789"},
+                 std::string{"\"io_write_bytes\": 4294967296"},
+                 std::string{"\"priority\": -2"},
+                 std::string{"\"io_read_bytes\": null"},
+                 std::string{"\"io_write_bytes\": null"},
              }) {
             EXPECT_TRUE(output.contains(entry)) << entry << '\n' << output;
         }
@@ -313,24 +371,30 @@ TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
 }
 
 TEST(OutputTest, EveryColumnShowsItsOwnValue) {
+    const auto hz = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
     constexpr long long readBytes = 512;
     constexpr long long writeBytes = 640;
     constexpr int priority = 16;
     constexpr long long startTime = 1234567890;
+    constexpr long long userTicks = 4;
+    constexpr long long kernelTicks = 2;
     auto info = makeProcess();
     info.startTimeKnown = true;
     info.startTimeTicks = 1;
     info.startTimeUnix = startTime;
-    info.elapsedTime = "5s";
+    info.elapsedSeconds = 5;
     info.executablePath = "/bin/bash";
     info.nice = -4;
     info.currentWorkingDirectory = "/home/alice";
-    info.cpuUserTimeTicks = 4;
-    info.cpuKernelTimeTicks = 2;
+    info.cpuUserTimeTicks = userTicks;
+    info.cpuKernelTimeTicks = kernelTicks;
     info.ioAvailable = true;
     info.ioReadBytes = readBytes;
     info.ioWriteBytes = writeBytes;
     info.priority = priority;
+    const std::string totalSec = std::format("{:.2f}", static_cast<double>(userTicks + kernelTicks) / hz);
+    const std::string userSec = std::format("{:.2f}", static_cast<double>(userTicks) / hz);
+    const std::string kernelSec = std::format("{:.2f}", static_cast<double>(kernelTicks) / hz);
     const std::vector<std::string> columns{
         "pid", "ppid", "uid", "user", "name", "state", "rss", "vm", "threads", "cmdline", "start-time",
         "elapsed-time", "exec-path", "nice", "cwd", "cpu-time", "cpu-user-time", "cpu-kernel-time",
@@ -342,31 +406,37 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     testing::internal::CaptureStdout();
     printProcessNdjson({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              R"({"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss_kb": 2048, )"
-              R"("vm_kb": 4096, "threads": 3, "cmdline": "bash -c true", "start_time": "2009-02-13 23:31:30", )"
-              R"("elapsed_time_seconds": "5s", "exec_path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu_time_seconds": 6, )"
-              R"("cpu_user_time_seconds": 4, "cpu_kernel_time_seconds": 2, "io_read_bytes": 512, "io_write_bytes": 640, "priority": 16})" "\n");
+              std::format(
+                  R"({{"pid": 1234, "ppid": 1, "uid": 1000, "user": "alice", "name": "bash", "state": "S", "rss_kb": 2048, )"
+                  R"("vm_kb": 4096, "threads": 3, "cmdline": "bash -c true", "start_time": "2009-02-13T23:31:30Z", )"
+                  R"("elapsed_time_seconds": 5, "exec_path": "/bin/bash", "nice": -4, "cwd": "/home/alice", "cpu_time_seconds": {}, )"
+                  R"("cpu_user_time_seconds": {}, "cpu_kernel_time_seconds": {}, "io_read_bytes": 512, "io_write_bytes": 640, "priority": 16}})" "\n",
+                  totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
     printProcessJson({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "[\n  {\n"
-              "    \"pid\": 1234,\n    \"ppid\": 1,\n    \"uid\": 1000,\n    \"user\": \"alice\",\n"
-              "    \"name\": \"bash\",\n    \"state\": \"S\",\n    \"rss_kb\": 2048,\n    \"vm_kb\": 4096,\n"
-              "    \"threads\": 3,\n    \"cmdline\": \"bash -c true\",\n    \"start_time\": \"2009-02-13 23:31:30\",\n"
-              "    \"elapsed_time_seconds\": \"5s\",\n    \"exec_path\": \"/bin/bash\",\n    \"nice\": -4,\n"
-              "    \"cwd\": \"/home/alice\",\n    \"cpu_time_seconds\": 6,\n    \"cpu_user_time_seconds\": 4,\n"
-              "    \"cpu_kernel_time_seconds\": 2,\n    \"io_read_bytes\": 512,\n    \"io_write_bytes\": 640,\n"
-              "    \"priority\": 16\n  }\n]\n");
+              std::format(
+                  "[\n  {{\n"
+                  "    \"pid\": 1234,\n    \"ppid\": 1,\n    \"uid\": 1000,\n    \"user\": \"alice\",\n"
+                  "    \"name\": \"bash\",\n    \"state\": \"S\",\n    \"rss_kb\": 2048,\n    \"vm_kb\": 4096,\n"
+                  "    \"threads\": 3,\n    \"cmdline\": \"bash -c true\",\n    \"start_time\": \"2009-02-13T23:31:30Z\",\n"
+                  "    \"elapsed_time_seconds\": 5,\n    \"exec_path\": \"/bin/bash\",\n    \"nice\": -4,\n"
+                  "    \"cwd\": \"/home/alice\",\n    \"cpu_time_seconds\": {},\n    \"cpu_user_time_seconds\": {},\n"
+                  "    \"cpu_kernel_time_seconds\": {},\n    \"io_read_bytes\": 512,\n    \"io_write_bytes\": 640,\n"
+                  "    \"priority\": 16\n  }}\n]\n",
+                  totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
     printProcessCsv({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,elapsed_time_seconds,"
-              "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
-              "io_read_bytes,io_write_bytes,priority\n"
-              "1234,1,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13 23:31:30,5s,/bin/bash,-4,/home/alice,"
-              "6,4,2,512,640,16\n");
+              std::format(
+                  "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,elapsed_time_seconds,"
+                  "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
+                  "io_read_bytes,io_write_bytes,priority\n"
+                  "1234,1,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,5,/bin/bash,-4,/home/alice,"
+                  "{},{},{},512,640,16\n",
+                  totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
     printProcessTable({info}, columns, false);
@@ -374,36 +444,39 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     EXPECT_TRUE(table.starts_with(
         "PID      PPID     UID        USER            NAME                      STATE        RSS(KB)    VM(KB)     "
         "THREADS  CMDLINE                                  START-TIME (UTC)       ELAPSED-TIME     "
-        "EXEC-PATH                      NICE   CWD                            CPU-TIME(TICKS) CPU-USER-TIME(TICKS) "
-        "CPU-KERNEL-TIME(TICKS) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
-    EXPECT_TRUE(table.ends_with(
+        "EXEC-PATH                      NICE   CWD                            CPU-TIME(S) CPU-USER-TIME(S) "
+        "CPU-KERNEL-TIME(S) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
+    EXPECT_TRUE(table.ends_with(std::format(
         "\n1234     1        1000       alice           bash                      S            2048       4096       3        "
         "bash -c true                             2009-02-13 23:31:30    5s               "
-        "/bin/bash                      -4     /home/alice                    6               4                    "
-        "2                      512              640              16      \n")) << table;
+        "/bin/bash                      -4     /home/alice                    {:<11} {:<16} "
+        "{:<18} 512              640              16      \n",
+        totalSec, userSec, kernelSec))) << table;
 
     testing::internal::CaptureStdout();
     printVerticalProcessDetails(info);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "PID:               1234\n"
-              "PPID:              1\n"
-              "UID:               1000\n"
-              "User:              alice\n"
-              "Name:              bash\n"
-              "State:             S\n"
-              "Nice Value:        -4\n"
-              "RSS Memory:        2048 KB\n"
-              "Virtual Memory:    4096 KB\n"
-              "Threads:           3\n"
-              "Start Time (UTC):  2009-02-13 23:31:30\n"
-              "Elapsed Time:      5s\n"
-              "Executable Path:   /bin/bash\n"
-              "Working Directory: /home/alice\n"
-              "CPU User Time:     4 ticks\n"
-              "CPU Kernel Time:   2 ticks\n"
-              "IO Read:           512 B\n"
-              "IO Write:          640 B\n"
-              "Command:           bash -c true\n");
+              std::format(
+                  "PID:               1234\n"
+                  "PPID:              1\n"
+                  "UID:               1000\n"
+                  "User:              alice\n"
+                  "Name:              bash\n"
+                  "State:             S\n"
+                  "Nice Value:        -4\n"
+                  "RSS Memory:        2048 KB\n"
+                  "Virtual Memory:    4096 KB\n"
+                  "Threads:           3\n"
+                  "Start Time (UTC):  2009-02-13 23:31:30\n"
+                  "Elapsed Time:      5s\n"
+                  "Executable Path:   /bin/bash\n"
+                  "Working Directory: /home/alice\n"
+                  "CPU User Time:     {} s\n"
+                  "CPU Kernel Time:   {} s\n"
+                  "IO Read:           512 B\n"
+                  "IO Write:          640 B\n"
+                  "Command:           bash -c true\n",
+                  userSec, kernelSec));
 }
 
 TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
@@ -578,7 +651,14 @@ TEST(OutputFieldTest, EmitsOneRawValuePerLine) {
 }
 
 TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown) {
+    const auto hz = static_cast<unsigned long long>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
+    constexpr long long startTime = 1798500180; // 2026-12-28T23:23:00Z
+    constexpr long long elapsed = 93784;
+    constexpr unsigned long long hundredthsScale = 100;
     auto known = makeProcess();
+    known.startTimeKnown = true;
+    known.startTimeUnix = startTime;
+    known.elapsedSeconds = elapsed;
     known.cpuUserTimeTicks = std::numeric_limits<long long>::max();
     known.cpuKernelTimeTicks = 1;
     known.ioAvailable = true;
@@ -586,13 +666,24 @@ TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown)
     known.priority = -3;
     const std::vector<ProcessInfo> records{known, ProcessInfo{}};
 
+    constexpr unsigned long long maxSigned = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
+    const std::string totalWide =
+        hz == hundredthsScale ? "92233720368547758.08"
+                              : std::format("{}.{:02}", (maxSigned + 1) / hz, ((maxSigned + 1) % hz) * hundredthsScale / hz);
+    const std::string userWide =
+        hz == hundredthsScale ? "92233720368547758.07"
+                              : std::format("{}.{:02}", maxSigned / hz, (maxSigned % hz) * hundredthsScale / hz);
+    const std::string kernelOne = std::format("{:.2f}", 1.0 / static_cast<double>(hz));
+
     for (const auto& [field, expected] : std::array{
-             std::pair{"cpu-time", "9223372036854775808\n0\n"},
-             std::pair{"cpu-user-time", "9223372036854775807\n0\n"},
-             std::pair{"cpu-kernel-time", "1\n0\n"},
-             std::pair{"io-read", "0\nN/A\n"},
-             std::pair{"io-write", "2\nN/A\n"},
-             std::pair{"priority", "-3\n0\n"},
+             std::pair{"start-time", std::string{"2026-12-28T23:23:00Z\nN/A\n"}},
+             std::pair{"elapsed-time", std::string{"93784\nN/A\n"}},
+             std::pair{"cpu-time", totalWide + "\n0.00\n"},
+             std::pair{"cpu-user-time", userWide + "\n0.00\n"},
+             std::pair{"cpu-kernel-time", kernelOne + "\n0.00\n"},
+             std::pair{"io-read", std::string{"0\nN/A\n"}},
+             std::pair{"io-write", std::string{"2\nN/A\n"}},
+             std::pair{"priority", std::string{"-3\n0\n"}},
          }) {
         testing::internal::CaptureStdout();
         printProcessField(records, field);
@@ -743,9 +834,10 @@ TEST(OutputTest, TableKeepsWideNumbersCompleteAndColumnsSeparated) {
 }
 
 TEST(OutputTest, TableShowsLongElapsedTimesCompletely) {
+    constexpr long long hundredDaysPlus = (100LL * 86400) + (12 * 3600) + (34 * 60) + 56;
     ProcessInfo info = makeProcess();
     info.startTimeKnown = true;
-    info.elapsedTime = "100d 12h 34m 56s";
+    info.elapsedSeconds = hundredDaysPlus;
 
     testing::internal::CaptureStdout();
     printProcessTable({info}, {"pid", "elapsed-time", "name"}, false);

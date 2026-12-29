@@ -4,6 +4,7 @@
 #ifndef CLI_OUTPUT_H
 #define CLI_OUTPUT_H
 
+#include <optional>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -17,6 +18,9 @@ std::string jsonEscape(std::string_view value);
 // Text of a process for a terminal: control characters and invalid UTF-8 bytes
 // become \n, \t, \r or \xNN. A backslash and all other text stay as they are.
 std::string escapeForTerminal(std::string_view value);
+
+// Format kernel clock ticks as seconds with two decimal places, or empty if the tick rate is unavailable.
+std::optional<std::string> formatCpuSeconds(unsigned long long ticks);
 
 // Whether the printers below know a column of this name.
 bool isColumn(std::string_view name);

@@ -5,7 +5,6 @@
 #include "analyzer/process_model.h"
 #include "utils/types.h"
 #include "utils/string.h"
-#include "utils/time.h"
 #include "analyzer/internal/helpers.h"
 
 #include <cerrno>
@@ -222,8 +221,7 @@ utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal
     if (context.bootTimeUnix && context.clockTicksPerSecond > 0) {
         info.startTimeUnix = *context.bootTimeUnix + (info.startTimeTicks / context.clockTicksPerSecond);
         // A process may start just after the time captured for the scan.
-        const auto elapsed = std::max(0LL, context.currentTimeUnix - info.startTimeUnix);
-        info.elapsedTime = utils::formatElapsedTime(elapsed).value_or("N/A");
+        info.elapsedSeconds = std::max(0LL, context.currentTimeUnix - info.startTimeUnix);
         info.startTimeKnown = true;
     }
 

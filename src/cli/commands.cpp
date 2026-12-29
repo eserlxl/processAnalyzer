@@ -917,12 +917,15 @@ void printNetworkConnections(const std::vector<NetworkConnection>& conns) {
 void printThreads(const std::vector<ThreadInfo>& threads) {
     constexpr std::string_view row = "  {:<8} {:<5} {:<12} {:<12} {}\n";
     constexpr int separatorWidth = 57;
+    const auto formatTime = [](long long ticks) {
+        return formatCpuSeconds(static_cast<unsigned long long>(ticks)).value_or("N/A");
+    };
     std::cout << "\nThreads:\n"
-              << std::format(row, "TID", "State", "User ticks", "Kernel ticks", "Name")
+              << std::format(row, "TID", "State", "User (s)", "Kernel (s)", "Name")
               << "  " << std::string(separatorWidth, '-') << "\n";
     for (const auto& thread : threads) {
-        std::cout << std::format(row, thread.tid, escapeForTerminal(thread.state), thread.cpuUserTimeTicks,
-                                 thread.cpuKernelTimeTicks, escapeForTerminal(thread.name));
+        std::cout << std::format(row, thread.tid, escapeForTerminal(thread.state), formatTime(thread.cpuUserTimeTicks),
+                                 formatTime(thread.cpuKernelTimeTicks), escapeForTerminal(thread.name));
     }
 }
 

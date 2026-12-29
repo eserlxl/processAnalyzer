@@ -95,7 +95,7 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
         const auto& first = *it;
         ASSERT_TRUE(first.startTimeKnown);
         const auto firstStartTime = first.startTimeUnix;
-        const auto firstElapsedTime = first.elapsedTime;
+        const auto firstElapsedSeconds = first.elapsedSeconds;
 
         std::this_thread::sleep_for(pause);
         ++it;
@@ -103,7 +103,7 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
         const auto& second = *it;
         ASSERT_TRUE(second.startTimeKnown);
         ASSERT_EQ(second.startTimeUnix, firstStartTime);
-        EXPECT_NE(second.elapsedTime, firstElapsedTime);
+        EXPECT_GT(second.elapsedSeconds, firstElapsedSeconds);
     };
 
     checkElapsedTime("streamProcesses", analyzer.streamProcesses());

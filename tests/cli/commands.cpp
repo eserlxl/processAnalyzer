@@ -708,7 +708,7 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
     EXPECT_EQ(output(), "worker\n");
     args.singleField.reset();
     args.outputFormat = "csv";
-    EXPECT_EQ(output(), "pid,user,name,state,rss_kb\n200,Unknown,worker,R,300\n");
+    EXPECT_EQ(output(), "pid,user,name,state,rss_kb\n200,N/A,worker,R,300\n");
 }
 
 TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
@@ -1041,9 +1041,9 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
         "\nDescendants:\n"
         "PID      USER            STATE        RSS(KB)    NAME                     \n"
         "-------- --------------- ------------ ---------- -------------------------\n"
-        "100      Unknown         R            120        parent\n"
-        "200      Unknown         R            300          worker\n"
-        "300      Unknown         R            0              grandchild\n")) << out.str();
+        "100      N/A             R            120        parent\n"
+        "200      N/A             R            300          worker\n"
+        "300      N/A             R            0              grandchild\n")) << out.str();
 
     args.noTruncateCmdline = true;
     expectSuccess();
@@ -1091,7 +1091,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
     args.showChildren = false;
     args.pid = parentPid;
     args.showDescendants = true;
-    expectFits(children, "\n216      Unknown         R            0            child\n");
+    expectFits(children, "\n216      N/A             R            0            child\n");
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {
@@ -1394,50 +1394,55 @@ TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
     args.showMemoryMaps = true;
     args.showLimits = true;
     args.showCgroupInfo = true;
+    const auto hz = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
+    const std::string expectedUser = std::format("{:.2f}", static_cast<double>(userTicks) / hz);
+    const std::string expectedKernel = std::format("{:.2f}", static_cast<double>(kernelTicks) / hz);
     expectSuccess();
     EXPECT_EQ(out.str(),
-        "PID:               400\n"
-        "PPID:              1\n"
-        "UID:               N/A\n"
-        "User:              Unknown\n"
-        "Name:              app\\x1b[31m\\n\n"
-        "State:             R\n"
-        "Nice Value:        0\n"
-        "RSS Memory:        0 KB\n"
-        "Virtual Memory:    0 KB\n"
-        "Threads:           1\n"
-        "Start Time (UTC):  N/A\n"
-        "Elapsed Time:      N/A\n"
-        "Executable Path:   /tmp/exe\\x1b[33mpath\n"
-        "Working Directory: /tmp/cwd\\tdir\n"
-        "CPU User Time:     0 ticks\n"
-        "CPU Kernel Time:   0 ticks\n"
-        "IO Read:           N/A\n"
-        "IO Write:          N/A\n"
-        "Command:           app \\t\\x1b[32marg\n"
-        "\nOpen Files:\n"
-        "  fd  12: /tmp/open\\x1b[34mfile\n"
-        "\nThreads:\n"
-        "  TID      State User ticks   Kernel ticks Name\n"
-        "  ---------------------------------------------------------\n"
-        "  400      D     120          35           main\n"
-        "  401      D     120          35           thr\\x1b[31m\\t1\n"
-        "\nEnvironment Variables:\n"
-        "  KEY=val\\n\\x1b[35m\n"
-        "  LANG=C\n"
-        "\nMemory Maps:\n"
-        "  Address Range                     Perms  Pathname\n"
-        "  --------------------------------------------------------------------------\n"
-        "  558b990d8000-558b990da000         r--p   /lib/\\x1b[36mfoo.so\n"
-        "  ffffffffffffffff-ffffffffffffffff rw-p   [max]\n"
-        "\nResource Limits:\n"
-        "  Limit                     Soft Limit           Hard Limit           Units\n"
-        "  -----------------------------------------------------------------------------\n"
-        "  Max open files            1024                 524288               files\n"
-        "  Max nice priority         0                    40                   \n"
-        "\nCgroup Membership:\n"
-        "  7:cpu,cpuacct:/slice/\\x1b[31munit\\tname\n"
-        "  0::/init.scope\n");
+        std::format(
+            "PID:               400\n"
+            "PPID:              1\n"
+            "UID:               N/A\n"
+            "User:              N/A\n"
+            "Name:              app\\x1b[31m\\n\n"
+            "State:             R\n"
+            "Nice Value:        0\n"
+            "RSS Memory:        0 KB\n"
+            "Virtual Memory:    0 KB\n"
+            "Threads:           1\n"
+            "Start Time (UTC):  N/A\n"
+            "Elapsed Time:      N/A\n"
+            "Executable Path:   /tmp/exe\\x1b[33mpath\n"
+            "Working Directory: /tmp/cwd\\tdir\n"
+            "CPU User Time:     0.00 s\n"
+            "CPU Kernel Time:   0.00 s\n"
+            "IO Read:           N/A\n"
+            "IO Write:          N/A\n"
+            "Command:           app \\t\\x1b[32marg\n"
+            "\nOpen Files:\n"
+            "  fd  12: /tmp/open\\x1b[34mfile\n"
+            "\nThreads:\n"
+            "  TID      State User (s)     Kernel (s)   Name\n"
+            "  ---------------------------------------------------------\n"
+            "  400      D     {:<12} {:<12} main\n"
+            "  401      D     {:<12} {:<12} thr\\x1b[31m\\t1\n"
+            "\nEnvironment Variables:\n"
+            "  KEY=val\\n\\x1b[35m\n"
+            "  LANG=C\n"
+            "\nMemory Maps:\n"
+            "  Address Range                     Perms  Pathname\n"
+            "  --------------------------------------------------------------------------\n"
+            "  558b990d8000-558b990da000         r--p   /lib/\\x1b[36mfoo.so\n"
+            "  ffffffffffffffff-ffffffffffffffff rw-p   [max]\n"
+            "\nResource Limits:\n"
+            "  Limit                     Soft Limit           Hard Limit           Units\n"
+            "  -----------------------------------------------------------------------------\n"
+            "  Max open files            1024                 524288               files\n"
+            "  Max nice priority         0                    40                   \n"
+            "\nCgroup Membership:\n"
+            "  7:cpu,cpuacct:/slice/\\x1b[31munit\\tname\n"
+            "  0::/init.scope\n",
+            expectedUser, expectedKernel, expectedUser, expectedKernel));
 }
 
 TEST_F(TerminalTextTest, TopSystemAndSummaryEscapeControlBytes) {

@@ -26,7 +26,7 @@ struct ProcessInfo {
 
     long long startTimeTicks = 0; // Process start time in clock ticks since system boot
     long long startTimeUnix = 0;  // Process start time as Unix timestamp (seconds since epoch)
-    std::string elapsedTime = "N/A";  // Time since the process started, e.g., "1d 2h 3m 4s"
+    long long elapsedSeconds = 0; // Seconds since the process started
     std::string executablePath; // Path to the executable file (symlink /proc/<pid>/exe)
     std::string currentWorkingDirectory; // Current working directory (symlink /proc/<pid>/cwd)
     std::vector<std::string> environmentVariables; // Always empty. Use getProcessEnvironment(pid) for KEY=VALUE entries.
@@ -39,7 +39,7 @@ struct ProcessInfo {
     // False when the values could not be read; they are only placeholders then.
     bool uidKnown = false;          // uid and username
     bool ioAvailable = false;       // ioReadBytes and ioWriteBytes
-    bool startTimeKnown = false;    // startTimeUnix and elapsedTime
+    bool startTimeKnown = false;    // startTimeUnix and elapsedSeconds
 };
 
 struct ProcessCpuUsage {

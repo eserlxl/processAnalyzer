@@ -24,7 +24,7 @@ Include `analyzer/core.h` to use `ProcessAnalyzer`.
 ProcessAnalyzer analyzer;
 ```
 
--   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database, and `elapsedTime` runs until now.
+-   `explicit ProcessAnalyzer(std::filesystem::path procPath = "/proc")` selects the proc directory. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
 -   `void setProcPath(const std::filesystem::path& newPath)` changes the directory for subsequent reads. Do not call it while you iterate over a stream, which keeps values of the old directory.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
