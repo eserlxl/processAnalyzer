@@ -55,26 +55,7 @@ static Result<::std::string> formatUtcTimestamp(long long unixTimestamp, const :
     }
     const auto tt = static_cast<::std::time_t>(unixTimestamp);
     ::std::tm tmBuf{};
-    bool success = false;
-
-    // Use thread-safe C runtime functions for time conversion
-#ifdef _WIN32
-    if (::gmtime_s(&tmBuf, &tt) == 0) {
-        success = true;
-    }
-#elif defined(__unix__) || defined(__unix) || defined(__linux__) || defined(__APPLE__)
-    // Use standard POSIX gmtime_r.
-    if (gmtime_r(&tt, &tmBuf) != nullptr) {
-        success = true;
-    }
-#else
-    if (::std::tm* tmp = ::std::gmtime(&tt)) {
-        tmBuf = *tmp;
-        success = true;
-    }
-#endif
-
-    if (!success) {
+    if (::gmtime_r(&tt, &tmBuf) == nullptr) {
         return ::std::unexpected(make_error_code(UtilsError::outOfRange));
     }
 

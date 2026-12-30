@@ -7,11 +7,7 @@ project(processAnalyzer VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-if(MSVC)
-    set(WARNING_OPTIONS /W4)
-else()
-    set(WARNING_OPTIONS -Wall -Wextra -Wpedantic)
-endif()
+set(WARNING_OPTIONS -Wall -Wextra -Wpedantic)
 
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
