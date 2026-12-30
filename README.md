@@ -52,6 +52,7 @@ processAnalyzer top --watch                             # live ranking by CPU us
 processAnalyzer top --io --sample 100                   # measure disk I/O over 100 ms
 processAnalyzer system                                  # load, CPU, memory, disks, and network
 processAnalyzer summary                                 # counts by state, threads, and memory sums
+processAnalyzer summary --net-state established         # processes with established connections
 ```
 
 For scripts, each of these commands accepts `--output json`, but not together with `--watch` or with the sections of `show` such as `--open-files`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.

@@ -65,14 +65,14 @@ namespace {
         {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
         {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
         {.name = "--max-priority", .commands = filterCommands, .filter = "--max-priority"},
-        {.name = "--local-port", .commands = listingCommands, .filter = "--local-port"},
-        {.name = "--remote-port", .commands = listingCommands, .filter = "--remote-port"},
-        {.name = "--remote-addr", .commands = listingCommands, .filter = "--remote-addr",
+        {.name = "--local-port", .commands = filterCommands, .filter = "--local-port"},
+        {.name = "--remote-port", .commands = filterCommands, .filter = "--remote-port"},
+        {.name = "--remote-addr", .commands = filterCommands, .filter = "--remote-addr",
          .text = &ParsedArguments::networkRemoteAddrFilter},
-        {.name = "--remote-addr-regex", .commands = listingCommands, .filter = "--remote-addr-regex",
+        {.name = "--remote-addr-regex", .commands = filterCommands, .filter = "--remote-addr-regex",
          .text = &ParsedArguments::networkRemoteAddrRegexPattern},
-        {.name = "--net-protocol", .commands = listingCommands, .filter = "--net-protocol"},
-        {.name = "--net-state", .commands = listingCommands, .filter = "--net-state"},
+        {.name = "--net-protocol", .commands = filterCommands, .filter = "--net-protocol"},
+        {.name = "--net-state", .commands = filterCommands, .filter = "--net-state"},
         {.name = "--sort-by", .commands = listingCommands},
         {.name = "--sort-order", .commands = listingCommands},
         {.name = "--brief", .commands = listingCommands, .flag = &ParsedArguments::briefMode},
@@ -596,7 +596,7 @@ void printUsage() {
               << "  --max-vm <KB>            Filter processes with virtual memory <= KB\n"
               << "  --min-priority <N>       Filter processes with kernel priority >= N\n"
               << "  --max-priority <N>       Filter processes with kernel priority <= N\n"
-              << "\nConnection filters for list, name and user:\n"
+              << "\nConnection filters for list, name, user, top and summary:\n"
               << "  --local-port <port>      Filter by local port (1-65535)\n"
               << "  --remote-port <port>     Filter by remote port (1-65535)\n"
               << "  --remote-addr <pattern>  Filter by remote address (substring)\n"

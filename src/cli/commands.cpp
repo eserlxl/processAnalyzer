@@ -746,7 +746,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const auto sample = std::chrono::milliseconds(args.sampleDurationMs.value_or(kDefaultTopSampleMs));
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
     const bool asJson = (args.outputFormat == "json");
-    const bool topFiltering = hasStaticProcessFilter(args);
+    const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter;
     const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
     auto columns = args.selectedColumns;
     if (columns.empty()) columns.emplace_back("name");

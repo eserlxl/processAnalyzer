@@ -1208,6 +1208,14 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     const std::string nameNote = "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + nameNote + clear + ranking + nameNote + "\033[2J");
     EXPECT_EQ(screen("\n\n", false), ranking + nameNote + "\n" + ranking + "\n");
+
+    const auto parsed = parseCommand({"top", "--mem", "--remote-addr", "--io"});
+    ASSERT_TRUE(parsed);
+    args = *parsed;
+    args.watchIntervalSeconds = 0;
+    const std::string addressNote = "Note: '--io' was taken as the text of --remote-addr.\n";
+    EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + addressNote + clear + ranking + addressNote + "\033[2J");
+    EXPECT_EQ(screen("\n\n", false), ranking + addressNote + "\n" + ranking + "\n");
 }
 
 TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
@@ -1402,6 +1410,8 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
             if (std::exchange(changed, true)) return -1;
             proc.buildProcess(newPid).withName("newcomer").create();
             proc.createFileAt("loadavg", "87.65 0 0 1/2 200\n");
+            proc.createSocketTable(workerPid, "tcp",
+                "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 10001\n");
             return 0;
         }
 
@@ -1426,6 +1436,18 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(frames.str().contains(value)) << frames.str();
     }
+
+    mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
+    mockProc.createSocketTable(workerPid, "tcp", "header\n");
+    const auto parsed = parseCommand({"top", "--net-state", "listen", "--sample=1", "--watch"});
+    ASSERT_TRUE(parsed);
+    args = *parsed;
+    args.watchIntervalSeconds = 0;
+    FrameBuffer frames(mockProc);
+    const ScopedCoutBuf redirect(&frames);
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    const std::string heading = "=== Top processes by CPU (1 ms sample) ===\nPID         CPU%  NAME\n";
+    EXPECT_EQ(frames.str(), heading + "\n" + heading + "200          0.0  worker\n");
 }
 
 TEST_F(CliCommandsTest, NoScreenCodesInFiles) {

@@ -24,10 +24,10 @@
 | Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
+| Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
 
 `list`, `name`, and `user` also support the following options.
 
-- Filter processes by their sockets, also those in another network namespace, with `--local-port`, `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, and `--net-state`.
 - Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
 - Keep the first `N` matches after sorting with `--count N`. By default, listings show all matches.
 

@@ -162,7 +162,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--no-truncate-cmdline` — show the entire recorded command line (up to 128 KiB) in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if sampling or other work takes longer. Missed frames are skipped. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
-- The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
+- All [filters](#filtering-options), including connection filters, work in all three modes. With `--watch`, `top` checks them again for each report.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
 continues after an empty frame and can show a different process if Linux reuses
@@ -176,6 +176,7 @@ in a loop and [compare `pid` and `start_ticks`](#output-control).
 ./processAnalyzer top --output json
 ./processAnalyzer top --watch 2
 ./processAnalyzer top --user www-data --count 10
+./processAnalyzer top --local-port 8080 --watch
 ```
 
 Select `cmdline` only when it is safe to display arguments. They can include
@@ -204,10 +205,9 @@ size is unknown or you use `top --no-truncate-cmdline`.
 `summary` counts only readable processes, skipping those whose `/proc/<pid>/stat`
 it cannot read. It reports the total count, counts by state, zombies, threads,
 and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
-several times, once per process that has them resident. The filters in
-[Filtering Options](#filtering-options) select what it counts, with the exception
-of the connection filters. The only other option is `--output`. Its last value
-must be `json` (see [`summary` JSON](#summary-json)).
+several times, once per process that has them resident. Use any
+[filter](#filtering-options) to select the processes to count. The only other
+option is `--output`. Its last value must be `json` (see [`summary` JSON](#summary-json)).
 
 ```bash
 # Summary of readable processes
@@ -215,6 +215,9 @@ must be `json` (see [`summary` JSON](#summary-json)).
 
 # Processes, threads, and memory of one user
 ./processAnalyzer summary --user www-data
+
+# Count each process with an established connection once
+./processAnalyzer summary --net-state established
 
 # Machine-readable JSON (a single object) for automation
 ./processAnalyzer summary --output json
@@ -291,10 +294,9 @@ the last value counts. This also applies when you mix `-o` and
 
 ### Filtering Options
 
-`list` accepts all these filters. The arguments to `name` and `user` already
-set their filters, so `name` rejects `--name` and `user` rejects `--user` and `-u`.
-`summary` and all three modes of `top` accept every filter except the six
-connection filters from `--local-port` through `--net-state`.
+`list`, `name`, `user`, `top`, and `summary` accept these filters. The arguments to
+`name` and `user` already set their filters, so `name` rejects `--name` and `user`
+rejects `--user` and `-u`.
 
 Regular expression filters are case-sensitive and use the ECMAScript syntax of
 C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a

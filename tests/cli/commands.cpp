@@ -359,6 +359,41 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     expectPid("--net-state", "listen", parentPid);
 }
 
+TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
+    mockProc.createIo(workerPid, {});
+    mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
+    mockProc.createSocketTable(workerPid, "tcp6",
+        "header\n"
+        "0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A "
+        "00000000:00000000 00:00000000 00000000 1000 0 10001\n");
+
+    const auto check = [&](std::vector<std::string> command, std::string_view expected) {
+        SCOPED_TRACE(testing::PrintToString(command));
+        command.insert(command.end(), {"--local-port", "8080", "-o", "json"});
+        const auto parsed = parseCommand(command);
+        ASSERT_TRUE(parsed);
+        args = *parsed;
+        out.str("");
+        err.str("");
+        expectSuccess();
+        EXPECT_EQ(out.view(), expected);
+
+        out.str("");
+        args.networkProtocol = "TCP";
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+        EXPECT_TRUE(err.view().contains("--net-protocol TCP6")) << err.str();
+        EXPECT_EQ(out.view(), args.command == "top" ? "[]\n" :
+                  "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
+                  "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
+    };
+    check({"top", "--sample", "1"}, "[{\"pid\": 200, \"cpu_percent\": 0, \"name\": \"worker\"}]\n");
+    check({"top", "--io", "--sample", "1"},
+          "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}]\n");
+    check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
+    check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
+                       "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
+}
+
 TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
     mockProc->buildProcess(parentPid).withName("parent").withStat({.comm = "parent", .state = 'S'})
         .withExe("/opt/bin/manager").withStatusField("Uid", "3999999999\t3999999999\t3999999999\t3999999999")
@@ -626,8 +661,14 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         mockProc.createDirectoryAt(folder);
         fs::permissions(analyzer.getProcPath() / folder, fs::perms::none);
     }
-    EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
-    EXPECT_EQ(std::ranges::count(err.str(), '\n'), 1) << err.str();
+    for (const auto* command : {"top", "summary", "list"}) {
+        SCOPED_TRACE(command);
+        const auto parsed = parseCommand({command, "--local-port", "1"});
+        ASSERT_TRUE(parsed);
+        args = *parsed;
+        EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
+        EXPECT_EQ(std::ranges::count(err.str(), '\n'), 1) << err.str();
+    }
     args.executablePathFilter = "/bin/worker";
     EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
     args.executablePathFilter = "/no such program";

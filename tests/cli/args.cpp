@@ -303,7 +303,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     check({"show", "list", "name", "user", "top", "summary"}, {{"--pid", "2"}, {"-p", "2"}});
     check({"list", "name", "user"}, {{"--sort-by", "pid"}, {"--sort-order", "desc"}, {"--brief"}, {"-b"}});
     for (const auto& [option, value] : connectionFilters) {
-        check({"list", "name", "user"}, {{option, value}});
+        check({"list", "name", "user", "top", "summary"}, {{option, value}});
     }
     check({"list", "name", "user", "show", "pid", "top"}, {{"--columns", "name,rss"}, {"--no-truncate-cmdline"}});
     check({"list", "name", "user", "show", "pid", "top", "system", "summary"}, {{"--output", "json"}, {"-o", "json"}});
@@ -374,7 +374,9 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         expectParse({"list", first, value, second, value}, {canonical + " was given more than once."});
     }
     for (const auto& [option, value] : connectionFilters) {
-        expectParse({"list", option, value, option, value}, {std::string(option) + " was given more than once."});
+        for (const auto* command : {"list", "top", "summary"}) {
+            expectParse({command, option, value, option, value}, {std::string(option) + " was given more than once."});
+        }
     }
     expectParse({"show", "--pid", "1", "-p", "2"}, {"--pid was given more than once."});
     expectParse({"show", "1", "-p", "bad"}, {"--pid was given more than once."});
@@ -515,7 +517,9 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"top", "--output", "json"},
         {"top", "--watch", "2"},
         {"top", "--user", "www-data", "--count", "10"},
+        {"top", "--local-port", "8080", "--watch"},
         {"summary"},
+        {"summary", "--net-state", "established"},
         {"summary", "--output", "json"},
         {"signal", "4242", "TERM"},
         {"signal", "4242", "KILL"},
@@ -1531,10 +1535,10 @@ TEST_F(NetworkOptionTest, RefusesNetworkOnListingAndAcceptsLocalPort) {
     expectRejection({"list", "--local-port"}, {"--local-port requires a port"});
 }
 
-TEST_F(NetworkOptionTest, RequiresAPortOnlyForListingCommands) {
+TEST_F(NetworkOptionTest, RequiresAPortForLocalPort) {
     for (const auto& args : std::to_array<std::vector<std::string>>({
              {"--local-port"}, {"list", "--local-port"}, {"name", "worker", "--local-port"},
-             {"user", "sam", "--local-port"},
+             {"user", "sam", "--local-port"}, {"top", "--local-port"}, {"summary", "--local-port"},
          })) {
         expectRejection(args, {"--local-port requires a port"});
     }
