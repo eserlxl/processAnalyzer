@@ -1,5 +1,7 @@
 # Code Examples
 
+To build one of these programs, [add this repository to your CMake project](build.md#using-the-library-in-another-cmake-project). Check values from users, such as PIDs, patterns, and paths, before passing them to the library.
+
 These examples print PIDs because process names can contain line breaks and other control characters. Escape names before displaying them on a terminal.
 
 ## Streaming, Filtering, and Sorting Processes
@@ -239,39 +241,4 @@ int main() {
 
     return 0;
 }
-```
-
-## ⚡ Library Quick Start
-
-Link `processAnalyzerLib` by adding this repository as a CMake subdirectory. Check values from users, such as PIDs, patterns, and paths, before passing them to the library.
-
-**Example `main.cpp`:**
-```cpp
-#include <iostream>
-#include "analyzer/core.h"
-
-int main() {
-    process_analyzer::ProcessAnalyzer analyzer;
-    auto result = analyzer.queryProcesses();
-    if (!result) {
-        std::cerr << "Error: " << result.error().message() << '\n';
-        return 1;
-    }
-    for (const auto& process : *result) {
-        std::cout << "PID: " << process.pid << '\n';
-    }
-    return 0;
-}
-```
-
-**Example `CMakeLists.txt`:**
-```cmake
-cmake_minimum_required(VERSION 3.21)
-project(MyMonitor LANGUAGES CXX)
-
-# Add processAnalyzer as a subdirectory
-add_subdirectory(path/to/processAnalyzer)
-
-add_executable(MyMonitor main.cpp)
-target_link_libraries(MyMonitor PRIVATE processAnalyzerLib)
 ```

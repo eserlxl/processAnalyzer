@@ -68,29 +68,11 @@ Follow these steps to clone the repository and compile the project:
 
 To verify the build, run the unit tests. Tests are built automatically unless `-DBUILD_TESTING=OFF` is passed.
 
-1.  **Run all tests via CTest** from the repository root:
-    ```bash
-    ctest --preset default --output-on-failure
-    ```
-    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
+```bash
+ctest --preset default --output-on-failure
+```
 
-    `Program.EmbedsInAnotherProject` builds a second project and can be slow on a small machine. Ninja runs four compiler jobs for it at a time, Make only one. A package build can leave it out:
-    ```bash
-    ctest --preset default -E EmbedsInAnotherProject --output-on-failure
-    ```
-
-2.  **Run tests directly**, with GoogleTest flags to select them. For Clang or Make, replace `build/` with `build/clang/` or `build/make/`.
-
-    ```bash
-    # Run all unit tests
-    ./build/tests/ProcessAnalyzerTests
-
-    # List available test suites and cases
-    ./build/tests/ProcessAnalyzerTests --gtest_list_tests
-
-    # Run only the UtilsTest suite
-    ./build/tests/ProcessAnalyzerTests --gtest_filter="UtilsTest.*"
-    ```
+The [testing guide](testing.md#running-the-test-suite) has the commands for a build with Clang or Make, for a package build and for single tests.
 
 ## Installation
 
@@ -110,6 +92,9 @@ For a build with Clang or Make, name `build/clang` or `build/make` instead of `b
 To embed the core library (`processAnalyzerLib`) in another CMake project, add this repository as a subdirectory and link against `processAnalyzerLib` (its public C++23 requirement and include directory propagate automatically, and tests are skipped when not built as the top-level project):
 
 ```cmake
+cmake_minimum_required(VERSION 3.21)
+project(my_app LANGUAGES CXX)
+
 add_subdirectory(path/to/processAnalyzer)
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE processAnalyzerLib)

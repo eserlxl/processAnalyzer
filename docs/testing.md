@@ -6,22 +6,29 @@ CTest also runs `processAnalyzer` to check `--version` and each exit status: 0 f
 
 ## Running the Test Suite
 
-These commands use the default build. For Clang or Make, use the [test commands for your build directory](build.md#running-tests). The tests need a writable `/tmp`, and `TMPDIR` must not contain blanks.
+The tests need a writable `/tmp`, and `TMPDIR` must not contain blanks.
 
-1.  **Run all tests with CTest**:
-    From the repository root, run the full suite with four tests at a time.
+1.  **Run all tests via CTest** from the repository root, four at a time:
     ```bash
     ctest --preset default --output-on-failure
     ```
+    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
 
-2.  **Run the test executable directly**:
-    Use GoogleTest flags to select tests.
+    `Program.EmbedsInAnotherProject` builds a second project and can be slow on a small machine. Ninja runs four compiler jobs for it at a time, Make only one. A package build can leave it out:
+    ```bash
+    ctest --preset default -E EmbedsInAnotherProject --output-on-failure
+    ```
+
+2.  **Run tests directly**, with GoogleTest flags to select them. For Clang or Make, replace `build/` with `build/clang/` or `build/make/`.
 
     ```bash
     # Run all unit tests
     ./build/tests/ProcessAnalyzerTests
 
-    # Example: Run only the UtilsTest suite
+    # List available test suites and cases
+    ./build/tests/ProcessAnalyzerTests --gtest_list_tests
+
+    # Run only the UtilsTest suite
     ./build/tests/ProcessAnalyzerTests --gtest_filter="UtilsTest.*"
     ```
 
