@@ -205,7 +205,7 @@ With \fB\-\-open\-file\fR, both conditions must match the same descriptor.
 One socket must match all the connection filters.
 If a socket matches but no process was found that holds it, a note on standard error says so.
 In JSON and NDJSON, \fBsummary\fR gives \fBsocket_found\fR: whether a socket in its own network namespace matches, whoever holds it.
-The key is missing if the socket tables cannot be read.
+The key is missing if that is unknown because a socket table cannot be read.
 .IP "\fB\-\-local\-port\fR \fIport\fR"
 Filter by local socket port (1\-65535), including listening sockets.
 .IP "\fB\-\-remote\-port\fR \fIport\fR"

@@ -1022,10 +1022,12 @@ constexpr const char* listenerTable =
     "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 4711\n";
 
 TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
-    const auto check = [&](const std::string& port, std::string_view end, int status = ExitStatus::noMatch) {
+    const auto check = [&](const std::string& port, std::string_view end, int status = ExitStatus::noMatch,
+                           std::initializer_list<std::string> more = {}) {
         for (auto words : std::to_array<std::vector<std::string>>({
                  {"json"}, {"ndjson"}, {"ndjson", "--watch", "1", "--iterations", "1"}})) {
             words.insert(words.begin(), {"summary", "--local-port", port, "--output"});
+            words.insert(words.end(), more);
             const auto parsed = parseCommand(words);
             ASSERT_TRUE(parsed);
             out.str("");
@@ -1038,6 +1040,7 @@ TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
     check("8081", R"("total_vm_kb": 0})" "\n"); // The UDP table is missing, so nobody knows.
     mockProc.createFileAt("self/net/udp", "header\n");
     check("8081", R"("total_vm_kb": 0, "socket_found": false})" "\n");
+    check("8080", R"("socket_found": false})" "\n", ExitStatus::noMatch, {"--net-state", "established"});
 
     mockProc.createFdDir(parentPid, {{3, "socket:[4711]"}});
     mockProc.createFileAt("100/net/tcp", listenerTable);
