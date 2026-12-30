@@ -203,6 +203,8 @@ Match a descriptor target with a case-sensitive ECMAScript regular expression.
 With \fB\-\-open\-file\fR, both conditions must match the same descriptor.
 .SS Connection filters (list, name, user, top, summary)
 One socket must match all the connection filters.
+If no process was found that holds a matching socket, a note on standard error says so.
+In JSON and NDJSON, \fBsummary\fR gives \fBsocket_found\fR: true if a socket matches, whoever holds it.
 .IP "\fB\-\-local\-port\fR \fIport\fR"
 Filter by local socket port (1\-65535), including listening sockets.
 .IP "\fB\-\-remote\-port\fR \fIport\fR"

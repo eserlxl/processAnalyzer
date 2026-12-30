@@ -570,7 +570,7 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
           "\"cpu_percent\": 0, \"name\": \"worker\"}]\n");
     check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
     check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
-                       "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
+                       "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000, \"socket_found\": true}\n");
 }
 
 TEST_F(CliCommandsTest, OpenFileFiltersMatchOneDescriptor) {
@@ -1014,6 +1014,29 @@ TEST_F(CliCommandsTest, EmptyListingTellsThatASocketMatches) {
     mockProc.createSymlinkAt("100/net/tcp", "../../self/net/tcp");
     EXPECT_EQ(noteForInode("4711", {"list", "--local-port", "8080", "--name", "worker"}), note);
     EXPECT_EQ(runCommand(parseCommand({"list", "--local-port", "8080"}).value(), analyzer), ExitStatus::ok);
+}
+
+TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
+    const std::string table = "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 4711\n";
+    const auto check = [&](const std::string& port, std::string_view end, int status = ExitStatus::noMatch) {
+        for (const auto* format : {"json", "ndjson"}) {
+            const auto parsed = parseCommand({"summary", "--local-port", port, "--output", format});
+            ASSERT_TRUE(parsed);
+            out.str("");
+            EXPECT_EQ(runCommand(*parsed, analyzer), status);
+            EXPECT_TRUE(out.str().ends_with(end)) << out.str();
+        }
+    };
+    mockProc.createFileAt("self/net/tcp", table);
+    check("8080", R"("total_vm_kb": 0, "socket_found": true})" "\n");
+    check("8081", R"("total_vm_kb": 0})" "\n"); // The UDP table is missing, so nobody knows.
+    mockProc.createFileAt("self/net/udp", "header\n");
+    check("8081", R"("total_vm_kb": 0, "socket_found": false})" "\n");
+
+    mockProc.createFdDir(parentPid, {{3, "socket:[4711]"}});
+    mockProc.createFileAt("100/net/tcp", table);
+    mockProc.createFileAt("self/net/tcp", "header\n");
+    check("8080", R"("total_vm_kb": 1200, "socket_found": true})" "\n", ExitStatus::ok);
 }
 
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {

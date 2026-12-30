@@ -38,8 +38,9 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string
         out << "}, \"zombie_count\": " << summary.zombieCount
             << ", \"total_threads\": " << summary.totalThreads
             << ", \"total_rss_kb\": " << summary.totalResidentMemoryKB
-            << ", \"total_vm_kb\": " << summary.totalVirtualMemoryKB
-            << "}\n";
+            << ", \"total_vm_kb\": " << summary.totalVirtualMemoryKB;
+        if (summary.socketFound) out << ", \"socket_found\": " << (*summary.socketFound ? "true" : "false");
+        out << "}\n";
         return;
     }
 

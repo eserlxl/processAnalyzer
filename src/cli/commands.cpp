@@ -839,7 +839,14 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
             return ExitStatus::error;
         }
-        printProcessSummary(summarizeProcesses(*processes), asJson, reportTime, out);
+        auto summary = summarizeProcesses(*processes);
+        if (asJson && filter.networkConnectionFilter) {
+            const auto found = processes->empty()
+                ? Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter)
+                : utils::Result<bool>(true);
+            if (found) summary.socketFound = *found;
+        }
+        printProcessSummary(summary, asJson, reportTime, out);
         return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
     });
 }

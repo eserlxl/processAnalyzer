@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--open-file` and `--open-file-regex` filter by the target of an open file descriptor. In the C++ library these are `openFileContains` and `openFileRegex`.
 - `--subtree PID` selects a process and all its descendants in `list`, `name`, `user`, `top`, and `summary`.
 - `show PID --open-files` shows the size of each regular file, also of a deleted one that still fills the disk. In the C++ library this is `sizeBytes` in `OpenFileDescriptorInfo`.
-- When a search with a connection filter finds no process, a note says if a socket matches. A port in use by another user's process no longer looks free.
+- When a search with a connection filter finds no process, a note says if a socket matches. A port in use by another user's process no longer looks free. For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON.
 - The column and sort key `swap` give the private memory of a process that is in swap, as `swap_kb` in the machine formats. The vertical report shows it as `Swap Memory`. In the C++ library these are `swapKB` in `ProcessInfo` and `ProcessSortField::swap`.
 
 ### Changed

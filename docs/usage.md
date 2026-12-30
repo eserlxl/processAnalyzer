@@ -458,7 +458,14 @@ A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
 hold it. A note on standard error then says that a socket matches. It covers the
 network namespace of `processAnalyzer` and leaves out sockets that their program
-has closed, such as those in `TIME_WAIT`.
+has closed, such as those in `TIME_WAIT`. For scripts, `summary` gives the same
+answer as `socket_found` in JSON and NDJSON. The exit status is still 1 when no
+process was found.
+
+```bash
+# Does anybody listen on port 5432? Prints true or false.
+./processAnalyzer summary --local-port 5432 --net-state listen -o json | jq .socket_found
+```
 
 With `--net-protocol`, give one protocol, a pair with the same type
 (`tcp,tcp6` or `udp,udp6`) or the same family (`tcp,udp` or `tcp6,udp6`),
@@ -713,6 +720,7 @@ reports under `--watch`. No value is `null`.
 | `total_threads` | integer | Sum of thread counts. |
 | `total_rss_kb` | integer (KB) | Sum of resident memory in KB (shared pages can be counted more than once). |
 | `total_vm_kb` | integer (KB) | Sum of virtual memory in KB. |
+| `socket_found` | boolean | Only with a [connection filter](#filtering-options): whether a socket matches, even if no process was found that holds it. The key is missing if the socket tables cannot be read. |
 
 #### `system` JSON
 
