@@ -170,9 +170,8 @@ namespace {
         if (!net && net.error() == std::errc::no_such_process) return std::unexpected(notFound);
         const auto readOwn = [&](const char* path) {
             auto content = directory.readFile(path);
-            // The tables of a process that ended are missing too, and that must not pass for a system without IPv6.
-            if (!content && (content.error() == std::errc::no_such_process ||
-                             (content.error() == std::errc::no_such_file_or_directory && net && !directory.readLink("ns/net")))) {
+            // A process that has ended or moved to another namespace cannot tell what the tables of this one hold.
+            if (net ? directory.readLink("ns/net") != net : !content && content.error() == std::errc::no_such_process) {
                 content = std::unexpected(notFound);
             }
             return content;

@@ -734,6 +734,27 @@ TEST_F(SocketNamespaceTest, ProcessThatEndsDuringTheReadHidesNoIpv6Socket) {
     EXPECT_EQ(matches->front().pid, secondPid);
 }
 
+TEST_F(SocketNamespaceTest, ProcessThatMovesDuringTheReadHidesNoOtherSocket) {
+    for (const int pid : {firstPid, secondPid}) {
+        mockProc.createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
+    }
+    mockProc.createSocketTable(secondPid, "tcp",
+        "header\n0: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n");
+    const auto first = analyzer.getProcPath() / std::to_string(firstPid);
+    ASSERT_TRUE(fs::remove(first / "net/tcp"));
+    ASSERT_EQ(::mkfifo((first / "net/tcp").c_str(), 0600), 0);
+    const std::jthread moving([&] {
+        const std::ofstream emptyTable(first / "net/tcp"); // Opens when the first process is read and ends that read when it closes.
+        fs::remove(first / "ns/net");
+        fs::create_symlink("net:[4026531841]", first / "ns/net");
+    });
+
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().pid, secondPid);
+}
+
 TEST(NetworkDescriptorAccessTest, LockedFdFolderReturnsPermissionDenied) {
     if (geteuid() == 0) GTEST_SKIP() << "Root can access locked directories";
 
