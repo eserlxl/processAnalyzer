@@ -15,11 +15,11 @@
 
 using namespace process_analyzer;
 
-// The library uses statvfs64 because it builds with _FILE_OFFSET_BITS=64.
-extern "C" int statvfs64(const char* file, struct statvfs64* buf) noexcept {
+// The library calls this function, because both are compiled with _FILE_OFFSET_BITS=64.
+extern "C" int statvfs(const char* file, struct statvfs* buf) noexcept {
     if (std::string_view(file) != "/mock-fragments") {
         const utils::ScopedFd fd(::open(file, O_PATH | O_CLOEXEC));
-        return fd.get() < 0 ? -1 : ::fstatvfs64(fd.get(), buf);
+        return fd.get() < 0 ? -1 : ::fstatvfs(fd.get(), buf);
     }
     constexpr unsigned long blockSize = 65536;
     constexpr unsigned long fragmentSize = 4096;

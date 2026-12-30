@@ -21,6 +21,8 @@ set_target_properties(ProcessAnalyzerTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
     UNITY_BUILD OFF # Several test files use the same names.
     COMPILE_WARNING_AS_ERROR ON)
+# This test replaces a function that the library calls with the same setting.
+set_source_files_properties(analyzer/system_disk_usage.cpp PROPERTIES COMPILE_DEFINITIONS _FILE_OFFSET_BITS=64)
 
 include(GoogleTest)
 gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)
