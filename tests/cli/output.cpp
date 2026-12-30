@@ -286,6 +286,26 @@ TEST(OutputTest, JsonAndNdjsonUseNumericNiceAndNullForUnknownValues) {
                       "{\"uid\": null, \"start_time\": null, \"elapsed_time_seconds\": null, \"nice\": 0}\n");
 }
 
+TEST(OutputTest, StartTicksDoNotNeedBootTime) {
+    constexpr unsigned long long ticks = 4'320'000'045;
+    MockProc mockProc{"start_ticks"};
+    mockProc.buildProcess(parentPid).withStat({.comm = "first", .starttime = 0}).create();
+    mockProc.buildProcess(workerPid).withStat({.comm = "worker", .starttime = ticks}).create();
+
+    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed) << testing::PrintToString(words);
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
+    };
+    check({"list", "--columns", "start-time,start-ticks", "-o", "ndjson"},
+          "{\"start_time\": null, \"start_ticks\": 0}\n{\"start_time\": null, \"start_ticks\": 4320000045}\n");
+    check({"list", "--columns", "start-time,start-ticks", "-o", "csv"},
+          "start_time,start_ticks\nN/A,0\nN/A,4320000045\n");
+    check({"list", "--field", "start-ticks"}, "0\n4320000045\n");
+    check({"top", "--pid", "200", "--columns", "start-ticks", "-o", "json"},
+          "[{\"pid\": 200, \"cpu_percent\": 0, \"start_ticks\": 4320000045}]\n");
+}
+
 TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
     ProcessInfo unknown;
     const std::vector<std::string> columns{"user", "exec-path", "cwd", "cmdline"};
@@ -393,6 +413,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     constexpr int niceValue = -4;
     constexpr unsigned long long bootTime = 1234567800;
     constexpr unsigned long long startOffsetSeconds = 90;
+    const auto startTicks = startOffsetSeconds * static_cast<unsigned long long>(ticksPerSecond) + 1;
     constexpr auto startTime = static_cast<long long>(bootTime + startOffsetSeconds);
     constexpr unsigned long long userTicks = 4;
     constexpr unsigned long long kernelTicks = 2;
@@ -411,7 +432,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
             .stime = kernelTicks,
             .priority = priority,
             .nice = niceValue,
-            .starttime = startOffsetSeconds * static_cast<unsigned long long>(ticksPerSecond),
+            .starttime = startTicks,
         })
         .withStatusField("Uid", "1000\t1001\t1002\t1003")
         .withStatusField("VmRSS", "2048 kB")
@@ -452,6 +473,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         {"threads", R"("threads": 3)"},
         {"cmdline", R"("cmdline": "bash -c true")"},
         {"start-time", R"("start_time": "2009-02-13T23:31:30Z")"},
+        {"start-ticks", std::format(R"("start_ticks": {})", startTicks)},
         {"elapsed-time", std::format(R"("elapsed_time_seconds": {})", info.elapsedSeconds)},
         {"exec-path", R"("exec_path": "/bin/bash")"},
         {"nice", R"("nice": -4)"},
@@ -489,27 +511,27 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     printProcessCsv({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
               std::format(
-                  "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,elapsed_time_seconds,"
+                  "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,start_ticks,elapsed_time_seconds,"
                   "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
                   "io_read_bytes,io_write_bytes,priority\n"
-                  "1234,56,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,{},/bin/bash,-4,/home/alice,"
+                  "1234,56,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,{},{},/bin/bash,-4,/home/alice,"
                   "{},{},{},512,640,16\n",
-                  info.elapsedSeconds, totalSec, userSec, kernelSec));
+                  startTicks, info.elapsedSeconds, totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
     printProcessTable({info}, columns, false);
     const auto table = testing::internal::GetCapturedStdout();
     EXPECT_TRUE(table.starts_with(
         "PID      PPID     UID        USER            NAME                      STATE        RSS(KB)    VM(KB)     "
-        "THREADS  CMDLINE                                  START-TIME (UTC)       ELAPSED-TIME     "
+        "THREADS  CMDLINE                                  START-TIME (UTC)       START-TICKS  ELAPSED-TIME     "
         "EXEC-PATH                      NICE   CWD                            CPU-TIME(S) CPU-USER-TIME(S) "
         "CPU-KERNEL-TIME(S) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
     EXPECT_TRUE(table.ends_with(std::format(
         "\n1234     56       1000       alice           bash                      S            2048       4096       3        "
-        "bash -c true                             2009-02-13 23:31:30    {:<16} "
+        "bash -c true                             2009-02-13 23:31:30    {:<12} {:<16} "
         "/bin/bash                      -4     /home/alice                    {:<11} {:<16} "
         "{:<18} 512              640              16      \n",
-        elapsedText, totalSec, userSec, kernelSec))) << table;
+        startTicks, elapsedText, totalSec, userSec, kernelSec))) << table;
 
     testing::internal::CaptureStdout();
     printVerticalProcessDetails(info);

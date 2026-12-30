@@ -33,6 +33,7 @@
 ## Output
 
 - [Process reports](usage.md#output-control) support table, vertical, tree, CSV, JSON, and NDJSON output. Inspection options require the vertical report. Choose columns with `--columns` or a single raw value with `--field`. Text values can contain line breaks. Use `--output ndjson` for one record per process.
+- Use `--columns pid,start-ticks` to identify processes across snapshots from one boot and the same PID and time namespaces.
 - `top`, `system`, and `summary` support `--output json`. For continuous text reports, use `--watch [SECONDS]` with `top` or `system`.
 
 ## C++ library

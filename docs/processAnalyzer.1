@@ -78,7 +78,7 @@ Trees use only the selected rows. A process whose parent is absent becomes a roo
 Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR use it anyway.
 .SS Column options (list, name, user, show, pid, top)
 .IP "\fB\-\-columns\fR \fIc1,c2,...\fR"
-Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, they take the place of the name behind the PID and the ranking values. Valid: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, they take the place of the name behind the PID and the ranking values. Valid: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
 Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR, and add it to trees.
 Searches and sorts use the same recorded text.
@@ -169,8 +169,15 @@ Filter by state (case-insensitive): \fBESTABLISHED\fR, \fBSYN_SENT\fR, \fBSYN_RE
 .SH OUTPUT FORMATS
 Machine formats are \fBjson\fR, \fBndjson\fR, \fBcsv\fR, and \fB\-\-field\fR.
 Each column key replaces \fB\-\fR with \fB_\fR and adds its unit (such as \fB_kb\fR, \fB_bytes\fR, or \fB_seconds\fR).
-Numbers are emitted as numbers; start times are UTC ISO 8601 strings ending in \fBZ\fR, elapsed times are whole seconds, and CPU times are seconds with two decimals.
-Unknown values (such as unreadable owners, start times, executable paths, working directories, or I/O counters) are \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR; an empty command line stays empty text.
+JSON and NDJSON use numbers for numeric columns.
+The \fBstart\-ticks\fR column (\fBstart_ticks\fR) gives the number of clock ticks from boot to process start.
+Use it with \fBpid\fR to identify a process across reports from one boot and the same PID and time namespaces.
+The \fBstart\-time\fR column gives UTC ISO 8601 strings ending in \fBZ\fR.
+Elapsed times are whole seconds and CPU times are seconds with two decimals.
+Unknown values appear as \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR.
+Examples include unreadable owners, UTC start times, executable paths, working directories, and I/O counters.
+The tick count is available even when the UTC start time is unknown.
+An empty command line stays empty text.
 Human-readable output escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.
 The usage guide has the key tables of process lists, \fBtop\fR, \fBsummary\fR, and \fBsystem\fR:
 .br

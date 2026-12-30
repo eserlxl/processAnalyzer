@@ -750,7 +750,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (columns.empty()) columns.emplace_back("name");
     std::erase(columns, "pid");
     if (args.topByMem) std::erase(columns, "rss");
-    const bool needDetails = std::ranges::any_of(columns, [](const auto& column) { return column != "name"; });
+    // The stat file, which every ranking reads, has the name and the start of a process.
+    const bool needDetails = std::ranges::any_of(columns, [](const auto& column) {
+        return column != "name" && column != "start-ticks";
+    });
     int metricWidth = cpuWidth;
     if (args.topByMem) metricWidth = ioWidth;
     else if (args.topByIo) metricWidth = (2 * ioWidth) + 1;

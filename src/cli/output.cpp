@@ -145,6 +145,7 @@ namespace {
                 return *formatted;
             },
         },
+        column<&ProcessInfo::startTimeTicks>("start-ticks", "start_ticks", 12),
         {
             .name = "elapsed-time", .key = "elapsed_time_seconds", .unit = "", .width = 16, .numeric = true,
             .value = [](const ProcessInfo& info) -> std::optional<std::string> {

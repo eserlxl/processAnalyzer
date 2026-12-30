@@ -376,7 +376,8 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     const auto checkReads = [&](this const auto& self, int attempts = 5) -> void {
         const auto output = commandOutput(mockRootPath, args);
         EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
-        EXPECT_EQ(output.contains("CMDLINE"), !args.selectedColumns.empty());
+        const bool details = std::ranges::contains(args.selectedColumns, "cmdline");
+        EXPECT_EQ(output.contains("CMDLINE"), details);
         int rootOpens = 0;
         int systemStatOpens = 0;
         int statOpens = 0;
@@ -403,14 +404,16 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         // A program that searches the temporary folder opens this one as well.
         if (rootOpens > 1 && attempts > 1) return self(attempts - 1);
         EXPECT_EQ(rootOpens, 1);
-        EXPECT_EQ(systemStatOpens, args.selectedColumns.empty() ? 0 : 1);
+        EXPECT_EQ(systemStatOpens, details ? 1 : 0);
         EXPECT_EQ(statOpens, args.name ? 3 : 2);
         const int ioReads = args.topByIo ? 2 : 0;
         const int filterReads = args.name ? 3 : 0; // status, io and cmdline
         EXPECT_EQ(hiddenDetailOpens, ioReads + filterReads);
-        EXPECT_EQ(shownDetailOpens > ioReads + filterReads, !args.selectedColumns.empty());
+        EXPECT_EQ(shownDetailOpens > ioReads + filterReads, details);
     };
 
+    checkReads();
+    args.selectedColumns = {"name", "start-ticks"};
     checkReads();
     args.selectedColumns = {"user", "cmdline"};
     checkReads();

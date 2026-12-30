@@ -162,8 +162,8 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
 continues after an empty frame and can show a different process if Linux reuses
-the PID. For saved JSON samples, run `top --pid <PID> --columns name,start-time -o json`
-in a loop and [compare the PID and start time](#output-control).
+the PID. For saved JSON samples, run `top --pid <PID> --columns name,start-ticks -o json`
+in a loop and [compare `pid` and `start_ticks`](#output-control).
 
 ```bash
 ./processAnalyzer top --columns user,cmdline
@@ -379,7 +379,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `rss` | Resident set size (KB) |
 | `vm` | Virtual memory size |
 | `threads` | Thread count |
-| `start-time` | Process start time |
+| `start-time` | Process start time in clock ticks since boot |
 | `cmdline` | Recorded command line (up to 128 KiB) |
 | `cwd` | Current working directory |
 | `exec-path` | Executable path |
@@ -415,9 +415,11 @@ Only the last format has to work with the command. For example,
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
 `list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short
 set with `--brief`. `name`, `user`, `show`, and `pid` always print the short set.
-Because the kernel reuses process IDs, compare two saved reports by `pid` and
-`start-time` together (for example,
-`list --columns pid,start-time,name,rss --output json`).
+
+To compare snapshots, run `list --columns pid,start-ticks,name,rss -o json`.
+Within one boot and the same PID and time namespaces, `pid` and `start_ticks`
+together identify a process unless the kernel reuses the PID in the same clock
+tick.
 
 `list --field pid` prints one PID per line. Text values can contain line breaks.
 Use `--output ndjson` for one record per process, with one JSON object per
@@ -438,7 +440,7 @@ search for `tcp` or `udp`, or if a filter for executable paths or connections
 had to skip processes that only root can inspect. With `top --watch`, each note
 appears in every empty frame on a terminal and once elsewhere.
 
-Unknown UIDs, usernames, start times, elapsed times, executable paths, working
+Unknown UIDs, usernames, UTC start times, elapsed times, executable paths, working
 directories, and unreadable I/O counters appear as `N/A` in tables, vertical
 reports, CSV, and `--field` output, and as `null` in JSON and NDJSON. An empty
 command line stays an empty string (`""` in JSON, NDJSON, and single-column
@@ -448,9 +450,9 @@ For `list`, `name`, `user`, `show`, and `pid`, JSON emits an array of objects,
 NDJSON emits one compact JSON object per line, and CSV emits a header row
 followed by one row per process. All three use the machine keys in
 [Column Reference](#column-reference) (snake_case with units
-where applicable). Numeric columns are JSON numbers, not strings. `--columns`,
-`--field`, and `--sort-by` always take the column name, and `--field` prints
-the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
+where applicable). Numeric columns are JSON numbers. `--columns` and `--field`
+take column names. `--sort-by` accepts the [sort keys](#sort-field-reference).
+`--field` prints the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
 seconds for `elapsed-time`, seconds with two decimals for CPU times, and `N/A`
 when unknown).
 
@@ -488,7 +490,8 @@ header use the machine key.
 | `threads` | `threads` | integer | Thread count. |
 | `cmdline` | `cmdline` | string | Command line, with a space between arguments. Holds at most the first 128 KiB, like `ps`. Empty string when absent or unreadable; never `null`. Tables cut it to 40 terminal columns (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
 | `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
-| `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the start time is unknown. |
+| `start-ticks` | `start_ticks` | integer (ticks) | Clock ticks from boot to process start. This value stays the same when the clock changes and is available even when the UTC start time is unknown. Use `--sort-by start-time` to sort by it. |
+| `elapsed-time` | `elapsed_time_seconds` | integer (s) or `null` | Whole seconds since start in JSON, NDJSON, CSV, and `--field` (`1d 2h 3m 4s` in tables and vertical reports). `null` (`N/A`) when the UTC start time is unknown. |
 | `exec-path` | `exec_path` | string or `null` | Path to the executable. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
 | `nice` | `nice` | integer | Nice value, from -20 to 19. |
 | `cwd` | `cwd` | string or `null` | Current working directory. `null` (`N/A`) when unreadable (no permission) or absent (kernel threads). |
