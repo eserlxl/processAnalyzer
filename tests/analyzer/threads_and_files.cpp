@@ -8,6 +8,7 @@
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
+#include <climits>
 #include <deque>
 #include <fcntl.h>
 #include <filesystem>
@@ -310,6 +311,29 @@ TEST_F(DescriptorAccessTest, LeavesOutDescriptorsClosedDuringTheCall) {
             }
         }
     }
+}
+
+TEST_F(DescriptorAccessTest, SearchGoesOnBehindAPathThatIsTooLong) {
+    const std::string name(200, 'd');
+    std::deque<utils::ScopedFd> folders;
+    folders.emplace_back(::open(testDir.c_str(), O_PATH | O_CLOEXEC));
+    for (std::size_t length = 0; length <= PATH_MAX; length += name.size()) {
+        ASSERT_EQ(::mkdirat(folders.back().get(), name.c_str(), 0700), 0);
+        folders.emplace_back(::openat(folders.back().get(), name.c_str(), O_PATH | O_CLOEXEC));
+    }
+    std::error_code ec;
+    static_cast<void>(std::filesystem::read_symlink("/proc/self/fd/" + std::to_string(folders.back().get()), ec));
+    if (ec != std::errc::filename_too_long) GTEST_SKIP() << "The kernel gives the target of a path of any length";
+
+    ProcessFilter filter;
+    filter.pidFilter = ::getpid();
+    filter.openFileContains = (testDir / "last").string();
+    const utils::ScopedFd last(::open(filter.openFileContains->c_str(), O_CREAT | O_RDONLY | O_CLOEXEC, 0600));
+    ASSERT_GT(last.get(), folders.back().get());
+
+    const auto matches = ProcessAnalyzer{}.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    EXPECT_EQ(matches->size(), 1U);
 }
 
 TEST_F(DescriptorAccessTest, ClassifiesUnixSocketOpenedWithOPath) {

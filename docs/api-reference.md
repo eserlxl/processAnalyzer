@@ -129,7 +129,7 @@ In both sort orders, unknown owners come last for `uid` and `user`, and unknown 
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
-The open file filters search the same link targets that `getProcessOpenFileDetails` reports, including ` (deleted)`, pipes, and sockets. Substrings are case-sensitive. Both tests must pass on one target. A descriptor without a readable target cannot match. The search reads only the links and never opens or checks the status of a target. A connection filter can match a different descriptor.
+The open file filters search the same link targets that `getProcessOpenFileDetails` reports, including ` (deleted)`, pipes, and sockets. Substrings are case-sensitive. Both tests must pass on one target. A descriptor without a readable target cannot match. The search reads only the links and never opens or checks the status of a target. It opens `/proc/<pid>` and `/proc/<pid>/fd` itself, so a filter for these paths also finds the calling process. A connection filter can match a different descriptor.
 
 Both query methods check the process record and `customPredicate` before searching descriptors. They skip processes that disappear or deny access and check the PID's start time again after a match. If the search runs out of file descriptors or memory, `queryProcesses` reports the error.
 

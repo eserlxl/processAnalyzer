@@ -1650,10 +1650,12 @@ TEST_F(OptionValueTest, RejectsUnknownNetworkProtocolAndListsValidNames) {
 }
 
 TEST_F(OptionValueTest, RejectsUnknownNetworkStateAndListsValidNames) {
-    expectRejection({"list", "--net-state", "LISTENING"}, {
-        "'LISTENING'",
-        "ESTABLISHED SYN_SENT SYN_RECV FIN_WAIT1 FIN_WAIT2 TIME_WAIT CLOSE CLOSE_WAIT LAST_ACK LISTEN CLOSING UNKNOWN UNCONN",
-    });
+    for (const std::string value : {"LISTENING", "LISTEN,ESTABLISHED", "TCP,TCP6"}) {
+        expectRejection({"list", "--net-state", value}, {
+            "--net-state '" + value + "'",
+            "ESTABLISHED SYN_SENT SYN_RECV FIN_WAIT1 FIN_WAIT2 TIME_WAIT CLOSE CLOSE_WAIT LAST_ACK LISTEN CLOSING UNKNOWN UNCONN",
+        });
+    }
     const auto parsed = parseCommand({"list", "--net-state=uNcOnN"});
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->networkState, "UNCONN");

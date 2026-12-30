@@ -3,6 +3,7 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "analyzer/internal/helpers.h"
 #include "analyzer/process_model.h"
 #include "cli/args.h"
 #include "utils/scoped_fd.h"
@@ -12,7 +13,9 @@
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <fcntl.h>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -159,6 +162,22 @@ TEST_F(QueryProcessesTest, OpenFileSearchLeavesTargetsAndExcludedProcessesAlone)
     inotify_event event{};
     EXPECT_EQ(::read(events.get(), &event, sizeof(event)), -1);
     EXPECT_EQ(errno, EAGAIN);
+}
+
+TEST_F(QueryProcessesTest, OpenFileSearchSkipsDescriptorsClosedMeanwhile) {
+    mockProc->createFdDir(kPidAlphaA, {{3, "/tmp/a"}, {4, "/tmp/b"}, {5, "/tmp/c"}});
+    const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), kPidAlphaA);
+    ASSERT_TRUE(directory);
+    int targets = 0;
+    const auto found = directory->anyOpenFile(analyzer.getProcPath(), [&](const std::string&) {
+        // The search has listed all three names by now.
+        for (const auto* name : {"3", "4", "5"}) std::filesystem::remove(analyzer.getProcPath() / "10/fd" / name);
+        ++targets;
+        return false;
+    });
+    ASSERT_TRUE(found) << found.error().message();
+    EXPECT_FALSE(*found);
+    EXPECT_EQ(targets, 1);
 }
 
 TEST_F(QueryProcessesTest, FilterByPid) {
@@ -696,6 +715,34 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsResourceErrorsAndSkipsVani
             if (error == ESRCH || error == EACCES) ::_exit(result && result->empty() ? 0 : 1);
             ::_exit(!result && result.error() == std::error_code(error, std::generic_category()) ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
+    }
+}
+
+TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft) {
+    for (const bool sockets : {false, true}) {
+        for (const rlim_t free : {0, 1, 8}) {
+            SCOPED_TRACE(std::format("sockets: {}, free descriptors: {}", sockets, free));
+            ProcessFilter filter;
+            filter.pidFilter = kNetPid;
+            if (sockets) {
+                filter.networkConnectionFilter.emplace().localPort = kListeningPort;
+            } else {
+                filter.openFileContains = "socket:";
+            }
+            // It runs between the record of the process and the search.
+            filter.customPredicate = [free](const ProcessInfo&) {
+                const utils::ScopedFd next(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+                const auto count = static_cast<rlim_t>(next.get()) + free;
+                const rlimit limit{.rlim_cur = count, .rlim_max = count};
+                if (next.get() < 0 || ::setrlimit(RLIMIT_NOFILE, &limit) != 0) ::_exit(2);
+                return true;
+            };
+            EXPECT_EXIT({
+                const auto result = analyzer.queryProcesses(filter);
+                if (free > 1) ::_exit(result && result->size() == 1 ? 0 : 1);
+                ::_exit(!result && result.error() == std::errc::too_many_files_open ? 0 : 1);
+            }, testing::ExitedWithCode(0), "");
+        }
     }
 }
 
