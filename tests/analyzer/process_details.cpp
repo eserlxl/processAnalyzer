@@ -989,6 +989,15 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
         if ((event.mask & IN_OPEN) != 0U) ++opens;
     }
     EXPECT_EQ(opens, 1);
+
+    // A root that has ended needs no scan.
+    const utils::ScopedFd scan(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    ASSERT_GE(::inotify_add_watch(scan.get(), (mockRootPath / "60/stat").c_str(), IN_OPEN), 0);
+    descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(70);
+    ASSERT_TRUE(descendants.has_value());
+    EXPECT_TRUE(descendants->empty());
+    inotify_event event{};
+    EXPECT_EQ(::read(scan.get(), &event, sizeof(event)), -1);
 }
 
 TEST_F(HierarchyScanTest, DescendantsLeaveOutReusedPidsAndAdoptedChildren) {
@@ -1033,6 +1042,29 @@ TEST_F(HierarchyScanTest, DescendantsStayInOrderWhenTheRootAdoptsOne) {
     const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(10);
     ASSERT_TRUE(descendants.has_value());
     EXPECT_EQ(pidsInOrder(*descendants), (std::vector<pid_t>{20, 50, 60, 40, 70}));
+}
+
+TEST_F(HierarchyScanTest, DescendantsNeedTheRecordOfTheRootAfterTheScan) {
+    mockProc->createStat(20, {.pid = 20, .comm = "child", .ppid = 10});
+    mockProc->createDirectoryAt("30");
+    const auto last = mockRootPath / "30/stat";
+    ASSERT_EQ(::mkfifo(last.c_str(), 0600), 0);
+    const auto descendantsAfter = [&](const auto& change) {
+        mockProc->createStat(10, {.pid = 10, .comm = "root"});
+        const std::jthread changer([&] {
+            const std::ofstream writer(last);
+            change();
+        });
+        return ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(10);
+    };
+    // When the root ends, its files are gone from an open directory too.
+    for (const char* gone : {"10/stat", "10"}) {
+        const auto none = descendantsAfter([&] { std::filesystem::remove_all(mockRootPath / gone); });
+        ASSERT_TRUE(none.has_value()) << gone << ": " << none.error().message();
+        EXPECT_TRUE(none->empty()) << gone;
+    }
+    EXPECT_EQ(descendantsAfter([&] { mockProc->createProcFile(10, "stat", "broken"); }),
+              std::unexpected(utils::UtilsError::analyzerParsingError));
 }
 
 TEST_F(HierarchyScanTest, DescendantsReportDescriptorExhaustionBehindTheTree) {

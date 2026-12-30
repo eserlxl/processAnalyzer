@@ -76,6 +76,10 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int p
 
 utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTree(const ProcessAnalyzer& analyzer,
                                                                                   pid_t root) {
+    if (const auto directory = ProcessDirectory::open(analyzer.getProcPath(), root); !directory) {
+        if (directory.error() == utils::UtilsError::analyzerProcessNotFound) return {};
+        return std::unexpected(directory.error());
+    }
     const auto readStat = [&](pid_t pid) {
         return ProcessDirectory::open(analyzer.getProcPath(), pid)
             .and_then([](const auto& directory) { return directory.readStat(); });
@@ -94,7 +98,8 @@ utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTre
     std::vector<std::pair<pid_t, long long>> tree;
     const auto rootStat = readStat(root);
     if (rootStat) tree.emplace_back(root, rootStat->startTimeTicks);
-    else if (rootStat.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(rootStat.error());
+    else if (rootStat.error() != std::errc::no_such_process &&
+             rootStat.error() != std::errc::no_such_file_or_directory) return std::unexpected(rootStat.error());
 
     // The root counts as visited, so a loop never lists it as its own descendant.
     std::unordered_set<pid_t> visited{root};
