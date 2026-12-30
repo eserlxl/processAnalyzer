@@ -312,12 +312,16 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
 
 // Implementation of ProcessAnalyzer::getProcessEnvironment
 utils::Result<std::vector<std::string>> ProcessAnalyzer::getProcessEnvironment(int pid) const {
-    const auto content = Internal::readProcessFile(procPath, pid, "environ");
+    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+    const auto content = directory->readOwnFile("environ");
     if (!content) {
         // Only a raw ESRCH with a readable stat means the process has no address space.
         if (content.error() == std::make_error_code(std::errc::no_such_process)) return {};
-        // A zombie has none either, but on older kernels, such as 7.0, its file belongs to root.
-        if (const auto process = getProcessDetails(pid); process && process->state == "Z") return {};
+        if (content.error() == std::errc::permission_denied) {
+            // A zombie has none either, but on older kernels, such as 7.0, its file belongs to root.
+            if (const auto process = directory->readStat(); process && process->state == "Z") return {};
+        }
         return std::unexpected(content.error());
     }
 

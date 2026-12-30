@@ -5,12 +5,14 @@
 #include "analyzer/core.h"
 #include "cli/args.h"
 #include "cli/commands.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <csignal>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <sys/inotify.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
@@ -69,6 +71,8 @@ TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {
     const auto environPath = std::filesystem::path(mockProc->getPath()) / std::to_string(kPid) / "environ";
     std::filesystem::permissions(environPath, std::filesystem::perms::none, std::filesystem::perm_options::replace);
 
+    const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    const int watch = ::inotify_add_watch(notifications.get(), (environPath.parent_path() / "status").c_str(), IN_OPEN);
     auto result = analyzer.getProcessEnvironment(kPid);
     // Older kernels lock this file of a zombie, which has no environment any more.
     mockProc->createStat(kPid, {.pid = kPid, .comm = "zombie", .state = 'Z'});
@@ -81,6 +85,10 @@ TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
     EXPECT_EQ(zombie, std::vector<std::string>{});
+    // The stat file alone tells that it is a zombie.
+    EXPECT_GE(watch, 0);
+    inotify_event event{};
+    EXPECT_EQ(::read(notifications.get(), &event, sizeof(event)), -1);
 }
 
 TEST(GetProcessEnvironmentEdgeCases, EntryWithEqualsInValuePreserved) {
