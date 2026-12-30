@@ -117,8 +117,9 @@ bool isGone(const std::error_code& error) {
 // deleted or renamed. The text of the link may name another file by now.
 OpenFileType openFileType(const std::filesystem::path& entry, std::optional<uint64_t>& sizeBytes, std::error_code& ec) {
     struct statx info{};
-    // With a sync, a network mount whose server is gone would block the call.
-    if (::statx(AT_FDCWD, entry.c_str(), AT_STATX_DONT_SYNC, STATX_TYPE | STATX_SIZE, &info) != 0) {
+    // With a sync, a network mount whose server is gone would block the call. On SMB, asking for the
+    // size can block it as well. The kernel hands a size that it knows along with the type.
+    if (::statx(AT_FDCWD, entry.c_str(), AT_STATX_DONT_SYNC, STATX_TYPE, &info) != 0) {
         ec.assign(errno, std::generic_category());
     }
     switch (info.stx_mode & S_IFMT) {
@@ -305,8 +306,8 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
         } else {
             fdInfo.type = openFileType(entry, fdInfo.sizeBytes, ec);
             if (live && isGone(ec)) continue;
-            // A saved link leads to whatever file has that name on this computer.
-            if (!live) fdInfo.sizeBytes.reset();
+            // A saved link leads to whatever file has that name on this computer, and a namespace has no length.
+            if (!live || !fdInfo.path.starts_with('/')) fdInfo.sizeBytes.reset();
         }
         openFiles.push_back(std::move(fdInfo));
     }

@@ -418,16 +418,17 @@ uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
 for stopped and traced processes.
 
 Open file searches use the link targets listed by `show PID --open-files`,
-including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`.
-If you give both options, one descriptor must match both. A connection filter
-can match a different descriptor. The search reads only the links in
-`/proc/PID/fd`. It never opens the targets or asks for their file status.
+including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`,
+but not the size behind them. If you give both options, one descriptor must
+match both. A connection filter can match a different descriptor. The search
+reads only the links in `/proc/PID/fd`. It never opens the targets or asks for
+their file status.
 
 A deleted file can still fill the disk while a process holds it open. The first
 command below finds such processes. Then `show PID --open-files` gives the size
-of each file that one of them holds. To find what keeps a mount busy, check open
-files and working directories separately. A shell may still have its working
-directory on the mount.
+of each regular file that one of them holds. To find what keeps a mount busy,
+check open files and working directories separately. A shell may still have its
+working directory on the mount.
 
 ```bash
 ./processAnalyzer list --open-file '(deleted)'

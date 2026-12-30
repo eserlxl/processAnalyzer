@@ -373,6 +373,18 @@ TEST_F(DescriptorAccessTest, ClassifiesDeletedRegularFileAsFile) {
     }
 }
 
+TEST_F(DescriptorAccessTest, NamespaceHasNoSize) {
+    const utils::ScopedFd fd(::open("/proc/self/ns/mnt", O_RDONLY | O_CLOEXEC));
+    ASSERT_GE(fd.get(), 0);
+
+    const auto result = ProcessAnalyzer{}.getProcessOpenFileDetails(::getpid());
+    ASSERT_TRUE(result.has_value());
+    const auto it = std::ranges::find(*result, fd.get(), &OpenFileDescriptorInfo::fd);
+    ASSERT_NE(it, result->end());
+    EXPECT_TRUE(it->path.starts_with("mnt:[")) << it->path;
+    EXPECT_FALSE(it->sizeBytes);
+}
+
 TEST_F(DescriptorAccessTest, TypesByOpenDescriptorNotLinkText) {
     const auto dirPath = testDir / "open_dir";
     ASSERT_TRUE(std::filesystem::create_directory(dirPath));
