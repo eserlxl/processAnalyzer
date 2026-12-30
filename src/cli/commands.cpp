@@ -141,19 +141,9 @@ utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, cons
     filter.pidFilter = args.pid;
     std::optional<std::set<std::pair<pid_t, long long>>> subtree;
     if (args.subtreePid) {
-        subtree.emplace();
-        const auto root = analyzer.getProcessDetails(*args.subtreePid);
-        if (root) {
-            const auto descendants = analyzer.getAllDescendantProcesses(root->pid);
-            if (descendants) {
-                subtree->emplace(root->pid, root->startTimeTicks);
-                for (const auto& child : *descendants) subtree->emplace(child.pid, child.startTimeTicks);
-            } else if (descendants.error() != std::errc::no_such_process) {
-                return std::unexpected(descendants.error());
-            }
-        } else if (root.error() != std::errc::no_such_process) {
-            return std::unexpected(root.error());
-        }
+        const auto tree = Internal::listProcessTree(analyzer, *args.subtreePid);
+        if (!tree) return std::unexpected(tree.error());
+        subtree.emplace(tree->begin(), tree->end());
     }
     std::string self;
     if (args.name || args.nameRegexPattern || args.cmdlineFilter || args.cmdlineRegexPattern ||

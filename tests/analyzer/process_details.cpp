@@ -295,6 +295,7 @@ TEST(SnapshotTest, OneFreeDescriptorAllowsListingButStopsProcessScans) {
         const auto exhausted = std::unexpected(std::errc::too_many_files_open);
         EXPECT_EQ(analyzer.queryProcesses(), exhausted);
         EXPECT_EQ(analyzer.snapshot(), exhausted);
+        EXPECT_EQ(analyzer.getAllDescendantProcesses(pid), exhausted);
         constexpr auto noWait = std::chrono::milliseconds(0);
         EXPECT_EQ(analyzer.getProcessUsage({pid}, noWait), exhausted);
     };
@@ -964,12 +965,15 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
     mockProc->buildProcess(childHigh).withName("child-high").withParent(rootPid).create();
     mockProc->buildProcess(grandLow).withName("grand-low").withParent(childLow).create();
     mockProc->buildProcess(grandHigh).withName("grand-high").withParent(childHigh).create();
+    mockProc->buildProcess(60).withName("unrelated").withParent(0).create();
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
     ASSERT_GE(notifications.get(), 0);
     // Close events keep consecutive opens from being coalesced into one event.
     ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "stat").c_str(),
                                   IN_OPEN | IN_CLOSE_NOWRITE), 0);
+    // An unrelated process has only its stat file read.
+    ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "60/status").c_str(), IN_OPEN), 0);
 
     auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
     ASSERT_TRUE(descendants.has_value());
@@ -985,6 +989,44 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
         if ((event.mask & IN_OPEN) != 0U) ++opens;
     }
     EXPECT_EQ(opens, 1);
+}
+
+TEST_F(HierarchyScanTest, DescendantsLeaveOutReusedPidsAndAdoptedChildren) {
+    mockProc->createStat(10, {.pid = 10, .comm = "root", .starttime = 50});
+    mockProc->createStat(20, {.pid = 20, .comm = "child of the former root", .ppid = 10, .starttime = 49});
+    mockProc->createStat(30, {.pid = 30, .comm = "child", .ppid = 10, .starttime = 50});
+    mockProc->createStat(40, {.pid = 40, .comm = "grandchild", .ppid = 30, .starttime = 60});
+    mockProc->createStat(50, {.pid = 50, .comm = "grandchild of the former root", .ppid = 20, .starttime = 60});
+    mockProc->createStat(60, {.pid = 60, .comm = "adopted", .ppid = 30, .starttime = 60});
+    mockProc->createStat(70, {.pid = 70, .comm = "child of the adopted one", .ppid = 60, .starttime = 60});
+
+    // The function opens this file when the tree is known, before it reads the other files of a process.
+    const auto boot = mockRootPath / "stat";
+    ASSERT_EQ(::mkfifo(boot.c_str(), 0600), 0);
+    const std::jthread replace([&] {
+        const std::ofstream writer(boot);
+        mockProc->createStat(40, {.pid = 40, .comm = "new", .ppid = 30, .starttime = 61});
+        mockProc->createStat(60, {.pid = 60, .comm = "adopted", .ppid = 1, .starttime = 60});
+    });
+    const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(10);
+    ASSERT_TRUE(descendants.has_value());
+    EXPECT_EQ(pidsInOrder(*descendants), std::vector<pid_t>{30});
+}
+
+TEST_F(HierarchyScanTest, DescendantsReportDescriptorExhaustionBehindTheTree) {
+    mockProc->buildProcess(10).withParent(0).create();
+    mockProc->buildProcess(20).withParent(10).create();
+    const auto boot = mockRootPath / "stat";
+    ASSERT_EQ(::mkfifo(boot.c_str(), 0600), 0);
+    EXPECT_EXIT({
+        const std::jthread limit([&] {
+            const std::ofstream writer(boot);
+            const rlimit none{};
+            if (::setrlimit(RLIMIT_NOFILE, &none) != 0) ::_exit(2);
+        });
+        const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(10);
+        ::_exit(descendants == std::unexpected(std::errc::too_many_files_open) ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(HierarchyScanTest, UnreadableRootReturnsPermissionDenied) {

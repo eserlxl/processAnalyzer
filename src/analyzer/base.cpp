@@ -6,7 +6,7 @@
 #include "analyzer/internal/filter_helpers.h"
 #include <chrono>
 #include <filesystem>
-#include <queue>
+#include <ranges>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -18,18 +18,6 @@
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 
 namespace process_analyzer {
-
-namespace {
-
-utils::Result<std::vector<ProcessInfo>> queryForParent(const ProcessAnalyzer& analyzer, int pid, const ProcessFilter& filter) {
-    if (const auto parent = Internal::ProcessDirectory::open(analyzer.getProcPath(), pid); !parent) {
-        if (parent.error() == utils::UtilsError::analyzerProcessNotFound) return std::vector<ProcessInfo>{};
-        return std::unexpected(parent.error());
-    }
-    return analyzer.queryProcesses(filter);
-}
-
-} // namespace
 
 ProcessAnalyzer::ProcessAnalyzer(std::filesystem::path path) : procPath(std::move(path)) {}
 
@@ -74,48 +62,66 @@ utils::Result<ProcessInfo> ProcessAnalyzer::getParentProcess(int pid) const {
 }
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getChildProcesses(int pid) const {
+    if (const auto parent = Internal::ProcessDirectory::open(procPath, pid); !parent) {
+        if (parent.error() == utils::UtilsError::analyzerProcessNotFound) return std::vector<ProcessInfo>{};
+        return std::unexpected(parent.error());
+    }
     ProcessFilter filter;
     filter.ppidFilter = pid;
-    auto children = queryForParent(*this, pid, filter);
+    auto children = queryProcesses(filter);
     if (children) std::erase_if(*children, [pid](const ProcessInfo& process) { return process.pid == pid; });
     return children;
 }
 
-utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
-    auto snapshotResult = queryForParent(*this, pid, {});
-    if (!snapshotResult || snapshotResult->empty()) return snapshotResult;
-
-    // The snapshot is in PID order, so the children of each parent are too.
-    std::vector<ProcessInfo> descendants;
-    auto& processes = *snapshotResult;
-    std::unordered_map<pid_t, std::vector<size_t>> childrenByParent;
-    childrenByParent.reserve(processes.size());
-    for (size_t i = 0; i < processes.size(); ++i) {
-        childrenByParent[processes[i].ppid].push_back(i);
+utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTree(const ProcessAnalyzer& analyzer,
+                                                                                  pid_t root) {
+    const auto readStat = [&](pid_t pid) {
+        return ProcessDirectory::open(analyzer.getProcPath(), pid)
+            .and_then([](const auto& directory) { return directory.readStat(); });
+    };
+    const auto pids = analyzer.getPids();
+    if (!pids) return std::unexpected(pids.error());
+    // The PIDs are in order, so the children of each parent are too.
+    std::unordered_map<pid_t, std::vector<std::pair<pid_t, long long>>> childrenByParent;
+    childrenByParent.reserve(pids->size());
+    for (const int pid : *pids) {
+        const auto process = readStat(pid);
+        if (process) childrenByParent[process->ppid].emplace_back(pid, process->startTimeTicks);
+        else if (isResourceExhaustion(process.error())) return std::unexpected(process.error());
     }
 
-    std::queue<pid_t> pending;
-    std::unordered_set<pid_t> visited;
-    visited.reserve(processes.size() + 1);
+    std::vector<std::pair<pid_t, long long>> tree;
+    const auto rootStat = readStat(root);
+    if (rootStat) tree.emplace_back(root, rootStat->startTimeTicks);
+    else if (rootStat.error() != utils::UtilsError::analyzerProcessNotFound) return std::unexpected(rootStat.error());
+
     // The root counts as visited, so a loop never lists it as its own descendant.
-    visited.insert(pid);
-    pending.push(pid);
-
-    while (!pending.empty()) {
-        const pid_t currentParent = pending.front();
-        pending.pop();
-
-        auto it = childrenByParent.find(currentParent);
-        if (it == childrenByParent.end()) {
-            continue;
+    std::unordered_set<pid_t> visited{root};
+    for (std::size_t next = 0; next < tree.size(); ++next) {
+        const auto [parent, parentStart] = tree[next];
+        for (const auto& child : childrenByParent[parent]) {
+            // A child with an earlier start belongs to a former process with the PID of this parent.
+            if (child.second >= parentStart && visited.insert(child.first).second) tree.push_back(child);
         }
-        for (size_t index : it->second) {
-            const pid_t childPid = processes[index].pid;
-            if (!visited.insert(childPid).second) {
-                continue;
-            }
-            descendants.push_back(std::move(processes[index]));
-            pending.push(childPid);
+    }
+    return tree;
+}
+
+utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
+    const auto tree = Internal::listProcessTree(*this, pid);
+    if (!tree) return std::unexpected(tree.error());
+
+    std::vector<ProcessInfo> descendants;
+    // When a parent ends meanwhile, a process outside the tree can adopt its children.
+    std::unordered_set<pid_t> kept{pid};
+    auto context = Internal::makeProcessRecordContext(*this);
+    for (const auto& [child, startTicks] : *tree | std::views::drop(1)) {
+        auto process = Internal::readProcessDetails(procPath, child, context);
+        if (process && process->startTimeTicks == startTicks && kept.contains(process->ppid)) {
+            kept.insert(child);
+            descendants.push_back(std::move(*process));
+        } else if (!process && Internal::isResourceExhaustion(process.error())) {
+            return std::unexpected(process.error());
         }
     }
     return descendants;

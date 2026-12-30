@@ -373,15 +373,15 @@ TEST_F(CliCommandsTest, SubtreeIncludesRootAndMatchingDescendants) {
 }
 
 TEST_F(CliCommandsTest, SubtreeRejectsReusedPids) {
-    const auto io = analyzer.getProcPath() / "200/io";
-    ASSERT_EQ(::mkfifo(io.c_str(), 0600), 0);
+    // The search opens this file when the tree is known, before it reads a process.
+    const auto boot = analyzer.getProcPath() / "stat";
+    ASSERT_EQ(::mkfifo(boot.c_str(), 0600), 0);
     args.subtreePid = parentPid;
     args.singleField = "pid";
 
-    // The scan of the tree has read both start times by the time it opens this file.
     const std::jthread replace([&] {
-        const std::ofstream writer(io);
-        fs::remove(io);
+        const std::ofstream writer(boot);
+        fs::remove(boot);
         mockProc.createStat(parentPid, {.pid = parentPid, .comm = "new parent", .starttime = 11});
         mockProc.createStat(workerPid, {.pid = workerPid, .comm = "new worker", .ppid = parentPid, .starttime = 12});
     });
@@ -390,15 +390,10 @@ TEST_F(CliCommandsTest, SubtreeRejectsReusedPids) {
     EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
-TEST_F(CliCommandsTest, SubtreeReportsDescendantLookupFailure) {
-    const auto dir = analyzer.getProcPath() / "100";
-    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+TEST_F(CliCommandsTest, SubtreeReportsLookupFailure) {
+    fs::rename(analyzer.getProcPath() / "100", analyzer.getProcPath() / "old");
+    mockProc.createFileAt("100", "");
     args.subtreePid = parentPid;
-    const std::jthread replace([&] {
-        const std::ofstream writer(dir / "io");
-        fs::rename(dir, analyzer.getProcPath() / "old");
-        mockProc.createFileAt("100", "");
-    });
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     EXPECT_EQ(err.str(), "Error listing processes: Not a directory\n");
     EXPECT_TRUE(out.str().empty()) << out.str();

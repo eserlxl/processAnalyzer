@@ -68,6 +68,8 @@ utils::Result<ProcessInfo> readProcessDetails(const std::filesystem::path& procP
 utils::Result<std::vector<ProcessInfo>> queryProcesses(
     const ProcessAnalyzer& analyzer, const ProcessFilter& filter, ProcessRecordContext& context,
     ProcessSortField sortBy, SortOrder sortOrder);
+// The process and its descendants, level by level, each with its start ticks. Empty if there is no such process.
+utils::Result<std::vector<std::pair<pid_t, long long>>> listProcessTree(const ProcessAnalyzer& analyzer, pid_t root);
 
 // The sockets that pass the connection filter of one query, by network namespace.
 struct SocketTableCache {
