@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--count N` for `list`, `name`, and `user` keeps the first N matches after sorting, in every output format and with `--field`.
+
 ### Changed
 
 - `summary`, `top`, and `system` follow the rule that the last `--output` counts, so `summary -o table -o json` prints JSON. An unknown format is still an error.

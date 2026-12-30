@@ -70,6 +70,10 @@ Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuse
 Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBstart\-time\fR, \fBcmdline\fR, \fBexec\-path\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR. Equal keys stay in PID order.
 .IP "\fB\-\-sort\-order\fR \fIasc\fR|\fIdesc\fR"
 Sort ascending or descending (default \fBasc\fR).
+.IP "\fB\-\-count\fR \fIN\fR"
+Keep the first \fIN\fR matches after filtering and sorting. Use a positive integer. The default is all matches.
+The limit applies to all formats and \fB\-\-field\fR.
+Trees use only the selected rows. A process whose parent is absent becomes a root.
 .IP "\fB\-b\fR, \fB\-\-brief\fR"
 Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR use it anyway.
 .SS Column options (list, name, user, show, pid, top)

@@ -66,7 +66,7 @@ struct ParsedArguments {
     int perfDurationMs = kDefaultPerfDurationMs; // Sample duration in ms for --perf.
     static constexpr int kDefaultWatchIntervalSeconds = 2;
     std::optional<int> watchIntervalSeconds;  // --watch [SECONDS]: continuous refresh of the system and top commands.
-    std::optional<int> topCount;              // --count N: row limit for the top command.
+    std::optional<int> topCount;              // --count N: row limit for top, list, name and user.
     bool topByIo = false;                     // --io: rank the top command by disk I/O instead of CPU.
     bool topByMem = false;                    // --mem: rank the top command by resident memory.
     std::optional<int> signalNumber;          // Resolved signal number for the `signal` command.

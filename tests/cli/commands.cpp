@@ -99,12 +99,50 @@ TEST_F(CliCommandsTest, ListField) {
 }
 
 TEST_F(CliCommandsTest, ListFieldWithNoMatches) {
-    args.singleField = "pid";
-    args.name = "absent";
+    const auto parsed = parseCommand({"--count=2", "--name", "absent", "--field", "pid"});
+    ASSERT_TRUE(parsed) << err.str();
 
-    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
+}
+
+TEST_F(CliCommandsTest, CountLimitsSortedMatches) {
+    constexpr int tiedPid = 300;
+    constexpr int largePid = 400;
+    constexpr int excludedPid = 500;
+    mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}, {"VmRSS", "300 kB"}});
+    mockProc.buildProcess(tiedPid).withName("worker2").withStatusField("Uid", "100 100 100 100")
+        .withStatusField("VmRSS", "300 kB").create();
+    mockProc.buildProcess(largePid).withName("worker3").withParent(workerPid)
+        .withStatusField("Uid", "100 100 100 100").withStatusField("VmRSS", "400 kB").create();
+    mockProc.buildProcess(excludedPid).withName("other").withStatusField("VmRSS", "500 kB").create();
+
+    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+        words.insert(words.end(), {"--sort-by", "rss", "--sort-order", "desc", "--count", "2"});
+        SCOPED_TRACE(testing::PrintToString(words));
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed) << err.str();
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
+        EXPECT_TRUE(err.str().empty()) << err.str();
+    };
+    check({"list", "--max-rss", "400", "--columns", "pid"}, "PID     \n--------\n400     \n200     \n");
+    check({"name", "worker", "--columns", "pid", "-o", "csv"}, "pid\n400\n200\n");
+    check({"list", "--max-rss", "400", "--columns", "pid", "-o", "json"},
+          "[\n  {\n    \"pid\": 400\n  },\n  {\n    \"pid\": 200\n  }\n]\n");
+    check({"list", "--max-rss", "400", "--columns", "pid", "-o", "ndjson"}, "{\"pid\": 400}\n{\"pid\": 200}\n");
+    check({"user", "alice", "--field", "pid"}, "400\n200\n");
+    check({"--max-rss", "400", "-o", "tree"}, "200 worker\n  400 worker3\n");
+    check({"name", "parent", "--field", "pid"}, "100\n");
+
+    const auto unsorted = parseCommand({"list", "--name", "worker", "--count", "1", "--field", "pid"});
+    ASSERT_TRUE(unsorted) << err.str();
+    EXPECT_EQ(commandOutput(mockProc.getPath(), *unsorted), "200\n");
+
+    printVerticalProcessDetails(analyzer.getProcessDetails(largePid).value());
+    std::cout << '\n';
+    printVerticalProcessDetails(analyzer.getProcessDetails(workerPid).value());
+    check({"list", "--max-rss", "400", "-o", "vertical"}, out.str());
 }
 
 TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {

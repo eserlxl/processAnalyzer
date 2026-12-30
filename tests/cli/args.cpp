@@ -297,7 +297,8 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     };
     check({"list", "name", "user", "show", "pid", "top", "system", "summary", "signal", "renice", "affinity"},
           {{"--help"}, {"-h"}, {"--version"}, {"-V"}});
-    check({"top"}, {{"--count", "1"}, {"--io"}, {"--mem"}});
+    check({"list", "name", "user", "top"}, {{"--count", "1"}});
+    check({"top"}, {{"--io"}, {"--mem"}});
     check({"system", "top"}, {{"--watch"}});
     check({"show", "list", "name", "user", "top", "summary"}, {{"--pid", "2"}, {"-p", "2"}});
     check({"list", "name", "user"}, {{"--sort-by", "pid"}, {"--sort-order", "desc"}, {"--brief"}, {"-b"}});
@@ -500,7 +501,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"system"},
         {"--help"},
         {"--version"},
-        {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc"},
+        {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc", "--count", "5"},
         {"show", "--pid", "1", "--children", "--open-files"},
         {"system", "--watch", "1"},
         {"top"},
@@ -557,7 +558,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "myuser", "--sort-by", "cpu-time", "--sort-order", "desc"},
         {"show", "--pid", "1234"},
         {"show", "--pid", "1234", "--children", "--threads", "--open-files", "--network"},
-        {"list", "--name", "nginx", "--field", "pid"},
+        {"list", "--name", "nginx", "--count", "1", "--field", "pid"},
         {"show", "--pid", "1234", "--network"},
         {"list", "--user", "myuser", "--output", "json"},
         {"list", "--columns", "pid,name,state,rss", "--output", "csv"},
@@ -1231,13 +1232,12 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
              {.option = "--min-threads"}, {.option = "--max-threads"}, {.option = "--min-priority"}, {.option = "--max-priority"},
              {.option = "--sort-by"}, {.option = "--sort-order"}, {.option = "--columns"}, {.option = "--field"},
              {.option = "--output"}, {.option = "--net-protocol"}, {.option = "--net-state"},
-             {.option = "--state", .invalidValue = "RS"}, {.option = "--count", .invalidValue = "0"},
+             {.option = "--state", .invalidValue = "RS"},
              {.option = "--name-regex", .invalidValue = "["}, {.option = "--cmdline-regex", .invalidValue = "["},
              {.option = "--exec-path-regex", .invalidValue = "("}, {.option = "--remote-addr-regex", .invalidValue = "("},
          })) {
-        const std::string command = option == "--count" ? "top" : "list";
-        expectRejection({command, option}, {option + " requires a"});
-        expectRejection({command, option, invalid}, {"'" + invalid + "'"});
+        expectRejection({"list", option}, {option + " requires a"});
+        expectRejection({"list", option, invalid}, {"'" + invalid + "'"});
     }
     for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--remote-addr", "--remote-port"}) {
         expectRejection({"list", option}, {option + " requires a"});
@@ -1605,7 +1605,13 @@ TEST_F(OptionValueTest, LimitErrorsSayWhatTheyExpect) {
         expectRejection({"list", option, "100MB"},
                         {option, "'100MB'", "Use whole KB, for example 102400 for 100 MiB."});
     }
-    expectRejection({"top", "--count", "0"}, {"--count", "'0'", "1 or more"});
+    for (const char* command : {"top", "list"}) {
+        expectRejection({command, "--count"}, {"--count requires a positive integer argument."});
+        for (const std::string value : {"0", "-1", "1.5", "2147483648"}) {
+            expectRejection({command, "--count", value},
+                            {"Invalid value for --count '" + value + "'. Use a whole number, 1 or more."});
+        }
+    }
     for (const std::string option : {"--min-threads", "--max-threads"}) {
         expectRejection({"list", option, "-1"}, {option, "'-1'", "0 or more"});
     }

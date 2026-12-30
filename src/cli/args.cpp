@@ -95,7 +95,7 @@ namespace {
         {.name = "--affinity", .commands = inspectionCommands, .flag = &ParsedArguments::showAffinity},
         {.name = "--perf", .commands = inspectionCommands},
         {.name = "--watch", .commands = " system top "},
-        {.name = "--count", .commands = " top "},
+        {.name = "--count", .commands = " list name user top "},
         {.name = "--io", .commands = " top ", .flag = &ParsedArguments::topByIo},
         {.name = "--mem", .commands = " top ", .flag = &ParsedArguments::topByMem},
     });
@@ -544,6 +544,7 @@ void printUsage() {
     printNames("  --sort-by <field>        Sort processes by a specific field (",
                sortSpecs | std::views::transform(&SortFieldSpec::name), ")\n");
     std::cout << "  --sort-order <asc|desc>  Sort order (ascending or descending, default: asc)\n"
+              << "  --count <N>              Keep the first N matches after sorting (default: all)\n"
               << "  -b, --brief              Use the short set of columns for list (name and user use it already)\n"
               << "\nColumn options for list, name, user, show, pid and top:\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"

@@ -42,7 +42,7 @@ processAnalyzer [command] [options]
 ```
 
 -   **`[command]`**: The action to perform, such as `list` or `show`. If no command is provided, `list` is used by default.
--   **`[options]`**: Flags to filter, sort, or format the output.
+-   **`[options]`**: Flags to filter, sort, limit, or format the output.
 
 The CLI reports unsupported options and conflicting combinations on standard error and exits with status 2.
 Use `help`, `--help`, or `-h` to display help, and `--version` or `-V` to print the program version. The flags also work after a command other than `help`.
@@ -61,17 +61,19 @@ Run examples that start with `./processAnalyzer` from the build directory.
 
 ### `list` Command
 
-The `list` command enumerates, filters, and sorts readable processes. It is the
-default command; `name <text>` and `user <username>` apply `--name` and `--user`
-with the brief columns. `list` shows one row for each readable process, not one
-per thread as `ps -L` does; threads are in `show <PID> --threads`. Processes can
-end while the list is made. The mounted `/proc` determines which processes are
-visible. A container can have a private PID namespace or share one with other
-containers or the host.
+The `list` command filters and sorts readable processes. It is the default
+command. `name <text>` and `user <username>` apply `--name` and `--user` with the
+brief columns. All three commands show every match by default. Use `--count N`
+to keep the first N matches after sorting.
+
+Each row represents one process. For individual threads, use
+`show <PID> --threads` or `ps -L`. Processes can end while the list is made.
+The mounted `/proc` determines which processes are visible. A container can
+have a private PID namespace or share one with other containers or the host.
 
 ```bash
-# List all processes owned by the user "www-data", sorted by memory usage
-./processAnalyzer list --user www-data --sort-by rss --sort-order desc
+# Show the five processes owned by www-data that use the most resident memory
+./processAnalyzer list --user www-data --sort-by rss --sort-order desc --count 5
 ```
 
 ### `show` Command
@@ -353,12 +355,13 @@ fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 
 ### Sorting Options
 
-Apply these options with `list`, `name`, or `user` to order the results.
+Use these options with `list`, `name`, or `user` to order or limit the results.
 
 | Option | Description |
 | :--- | :--- |
 | `--sort-by <field>` | Field to sort by. See **Sort Field Reference** below for valid values. |
 | `--sort-order <order>` | Sort order. Valid values: `asc` (ascending) or `desc` (descending). Default is `asc`. |
+| `--count N` | Keep the first N processes after filtering and sorting. N must be a positive integer. The limit applies to all formats and `--field`. Without it, all matches are shown. |
 
 ### Sort Field Reference
 
@@ -403,7 +406,7 @@ Only the last format has to work with the command. For example,
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table; `show` and `pid` default to a vertical report. `-o tree` shows only the rows that match the filters, grouped by parent PID in the requested sort order. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
+| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a vertical report. `-o tree` groups processes by parent PID after filtering, sorting, and applying `--count`. A process whose parent is absent becomes a root. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
 | `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column and add it to trees. |
@@ -754,8 +757,8 @@ If `/proc` contains no process directories at all (for example when it is not mo
 9.  **Investigate a web server process**:
     ```bash
     # Inspect the first matching process if one is running
-    if NGINX_PIDS=$(./processAnalyzer list --name nginx --field pid); then
-        ./processAnalyzer show --pid "${NGINX_PIDS%%$'\n'*}" --network
+    if NGINX_PID=$(./processAnalyzer list --name nginx --count 1 --field pid); then
+        ./processAnalyzer show --pid "$NGINX_PID" --network
     fi
     ```
 

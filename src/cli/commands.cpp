@@ -995,6 +995,9 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (processesResult->empty() && reportEmptyProc(analyzer, "listing processes")) {
         return ExitStatus::error;
     }
+    if (args.topCount && std::cmp_greater(processesResult->size(), *args.topCount)) {
+        processesResult->resize(*args.topCount);
+    }
     printProcesses(args, *processesResult);
     if (processesResult->empty()) {
         explainNoMatch(args, filter, analyzer);
