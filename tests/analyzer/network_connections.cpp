@@ -496,9 +496,29 @@ TEST_F(SocketNamespaceTest, StreamRefreshesTablesAfterCallerPauses) {
     EXPECT_EQ(pids, (std::vector{firstPid, secondPid}));
 }
 
+TEST_F(SocketNamespaceTest, StopsAfterTheLastWantedSocket) {
+    // Our own tables are missing, but those of the process hold its only socket.
+    mockProc.createSymlinkAt("100/ns/net", "net:[4026531841]");
+    mockProc.createSymlinkAt("self/ns/net", "net:[4026531840]");
+    const auto connections = analyzer.getNetworkConnections(firstPid);
+    ASSERT_TRUE(connections.has_value());
+    EXPECT_EQ(connections->size(), 1U);
+
+    // A filter needs no other descriptor after a match, so these unreadable ones do not matter.
+    mockProc.createProcFile(firstPid, "fd/5", "");
+    mockProc.createProcFile(firstPid, "fd/6", "");
+    const auto first = *fs::directory_iterator(analyzer.getProcPath() / "100/fd");
+    if (!first.is_symlink()) mockProc.createSymlinkAt("100/fd" / first.path().filename(), "socket:[1001]");
+
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches.has_value());
+    ASSERT_EQ(matches->size(), 1U);
+    EXPECT_EQ(matches->front().pid, firstPid);
+}
+
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
-    constexpr int noSocketPid = 300;
-    mockProc.buildProcess(noSocketPid).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+    // Without a namespace link, only a process with sockets is worth reading the tables for.
+    mockProc.buildProcess(300).withName("plain").withFd(socketFd, "pipe:[1001]").create();
     mockProc.createSymlinkAt("300/net", "../100/net");
     mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
@@ -513,18 +533,22 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
     if (notifications.get() < 0) GTEST_SKIP() << "No inotify instance is free";
-    std::multiset<int> watches;
-    for (const auto* protocol : {"tcp", "tcp6", "udp", "udp6"}) {
+    const auto watchTable = [&](const char* protocol) {
         const auto path = fs::path("100/net") / protocol;
         mockProc.createSymlinkAt(fs::path("200/net") / protocol, "../.." / path);
         // Close events keep consecutive opens from being coalesced.
         const int watch = ::inotify_add_watch(notifications.get(), (analyzer.getProcPath() / path).c_str(),
                                               IN_OPEN | IN_CLOSE_NOWRITE);
-        ASSERT_GE(watch, 0);
-        watches.insert(watch);
-    }
+        EXPECT_GE(watch, 0);
+        return watch;
+    };
+    const int tcp = watchTable("tcp");
+    const int tcp6 = watchTable("tcp6");
+    const int udp = watchTable("udp");
+    const int udp6 = watchTable("udp6");
+    const std::multiset watches{tcp, tcp6, udp, udp6};
 
-    const auto openedTables = [&] {
+    const auto opened = [&] {
         std::multiset<int> opens;
         inotify_event event{};
         while (::read(notifications.get(), &event, sizeof(event)) == static_cast<ssize_t>(sizeof(event))) {
@@ -533,24 +557,31 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
         return opens;
     };
 
-    const auto matches = analyzer.queryProcesses(filter);
-    ASSERT_TRUE(matches.has_value());
-    EXPECT_EQ(matches->size(), 4U);
-    EXPECT_EQ(openedTables(), watches);
+    const auto checkQuery = [&](this const auto& self, size_t count, const std::multiset<int>& expected,
+                                int attempts = 5) -> void {
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches.has_value());
+        EXPECT_EQ(matches->size(), count);
+        const auto opens = opened();
+        // A search of the temporary folder can also open the tables and descriptor folders.
+        if (opens.size() > expected.size() && attempts > 1) return self(count, expected, attempts - 1);
+        EXPECT_EQ(opens, expected);
+    };
+    checkQuery(4, watches);
 
     // A slow stream may read them again.
     constexpr std::chrono::milliseconds maxTableAge{100};
     const auto start = std::chrono::steady_clock::now();
     EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 4);
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    EXPECT_TRUE(openedTables() == watches || elapsed > maxTableAge);
+    EXPECT_TRUE(opened() == watches || elapsed > maxTableAge);
 
     // Nor are our own tables searched twice for a socket that they do not list.
     mockProc.createFdDir(firstPid, {{socketFd + 2, "socket:[1006]"}});
     const auto connections = analyzer.getNetworkConnections(firstPid);
     ASSERT_TRUE(connections.has_value());
     EXPECT_EQ(connections->size(), 1U);
-    EXPECT_EQ(openedTables(), watches);
+    EXPECT_EQ(opened(), watches);
 
     // A failed UDP lookup must not force the next process to read TCP again.
     constexpr int partialPid = 40;
@@ -558,11 +589,39 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     mockProc.createSymlinkAt("40/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("40/net/tcp", "../../100/net/tcp");
     mockProc.createSymlinkAt("40/net/tcp6", "../../100/net/tcp6");
+    mockProc.createSymlinkAt("40/net/udp6", "../../100/net/udp6");
     ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "40/net/udp"));
-    const auto readable = analyzer.queryProcesses(filter);
-    ASSERT_TRUE(readable.has_value());
-    EXPECT_EQ(readable->size(), 4U);
-    EXPECT_EQ(openedTables(), watches);
+    checkQuery(4, watches);
+
+    for (const int pid : {partialPid, 50, firstPid, secondPid, 400}) {
+        const auto path = analyzer.getProcPath() / std::to_string(pid) / "fd";
+        ASSERT_GE(::inotify_add_watch(notifications.get(), path.c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+    }
+    auto& criteria = *filter.networkConnectionFilter;
+    criteria.localPort = httpPort;
+    checkQuery(0, watches);
+    criteria.socketType = SocketType::tcp;
+    criteria.addressFamily = AddressFamily::iPv4;
+    checkQuery(0, {tcp});
+    criteria.addressFamily = AddressFamily::iPv6;
+    checkQuery(0, {tcp6});
+    criteria.socketType = SocketType::udp;
+    checkQuery(0, {udp6});
+    criteria.addressFamily = AddressFamily::iPv4;
+    checkQuery(0, {udp});
+    criteria.state = "LISTEN";
+    checkQuery(0, {});
+    criteria.socketType.reset();
+    criteria.addressFamily.reset();
+    checkQuery(0, {tcp, tcp6});
+    criteria.state = "CLOSE";
+    checkQuery(0, {tcp, tcp6});
+    criteria.state = "UNCONN";
+    checkQuery(0, {udp, udp6});
+    criteria.state = "ESTABLISHED";
+    checkQuery(0, watches);
+    criteria.state = "UNKNOWN";
+    checkQuery(0, watches);
 }
 
 TEST_F(SocketNamespaceTest, UnreadableTableFailsLookupAndSkipsProcess) {

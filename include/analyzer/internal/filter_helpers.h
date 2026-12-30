@@ -5,7 +5,7 @@
 
 #include "analyzer/process_model.h"
 #include "analyzer/network_model.h"
-#include <vector>
+#include <span>
 
 namespace process_analyzer::Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
 
@@ -20,7 +20,7 @@ struct SocketTableCache;
 // Returns true if at least one connection in `conns` satisfies all criteria in netFilter.
 [[nodiscard]] bool passesNetworkFilter(
     const ProcessFilter::NetworkFilterCriteria& netFilter,
-    const std::vector<NetworkConnection>& conns
+    std::span<const NetworkConnection> conns
 );
 
 } // namespace process_analyzer::Internal

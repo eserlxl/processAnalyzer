@@ -18,6 +18,7 @@
 #include <string_view>
 #include <sys/types.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -65,23 +66,19 @@ utils::Result<std::vector<ProcessInfo>> queryProcesses(
     const ProcessAnalyzer& analyzer, const ProcessFilter& filter, ProcessRecordContext& context,
     ProcessSortField sortBy, SortOrder sortOrder);
 
+// The sockets that pass the connection filter of one query, by network namespace.
 struct SocketTableCache {
-    struct Row {
-        size_t order;
-        NetworkConnection connection;
-    };
-    using Table = std::unordered_map<uint64_t, Row>;
     struct NamespaceTable {
         size_t nextFile = 0;
-        Table table;
+        std::unordered_set<uint64_t> inodes;
         std::chrono::steady_clock::time_point readAt;
     };
 
     const std::filesystem::path& procPath;
-    std::optional<std::unordered_map<std::string, NamespaceTable>> tables{std::in_place};
     std::chrono::steady_clock::duration maxTableAge = std::chrono::steady_clock::duration::max();
+    std::unordered_map<std::string, NamespaceTable> tables = {}; // NOLINT(readability-redundant-member-init) -- GCC wants it for designated initializers
 
-    utils::Result<std::vector<NetworkConnection>> connections(pid_t pid);
+    utils::Result<bool> matches(pid_t pid, const ProcessFilter::NetworkFilterCriteria& filter);
 };
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);

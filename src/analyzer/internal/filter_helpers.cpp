@@ -36,8 +36,7 @@ namespace Internal {
 bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, SocketTableCache& sockets) {
     if (!passesStaticFilters(filter, pInfo)) return false;
     if (!filter.networkConnectionFilter) return true;
-    const auto connections = sockets.connections(pInfo.pid);
-    if (!connections || !passesNetworkFilter(*filter.networkConnectionFilter, *connections)) return false;
+    if (!sockets.matches(pInfo.pid, *filter.networkConnectionFilter).value_or(false)) return false;
 
     // The PID may have changed hands since the process record was read.
     const auto current = ProcessDirectory::open(sockets.procPath, pInfo.pid)
@@ -69,7 +68,7 @@ bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) 
 }
 
 bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
-                         const std::vector<NetworkConnection>& conns) {
+                         std::span<const NetworkConnection> conns) {
     return std::ranges::any_of(conns, [&netFilter](const NetworkConnection& conn) {
         if (netFilter.localPort && conn.localPort != *netFilter.localPort) return false;
         if (netFilter.remotePort && conn.remotePort != *netFilter.remotePort) return false;
