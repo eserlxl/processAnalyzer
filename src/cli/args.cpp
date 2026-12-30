@@ -625,10 +625,15 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
     }
 }
 
-bool isKnownOption(std::string_view arg) {
-    const auto option = arg.substr(0, optionEquals(arg));
-    return option.starts_with('-') &&
-           (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end());
+void noteOptionsTakenAsText(const ParsedArguments& args, std::ostream& notes) {
+    for (const auto& scope : optionScopes) {
+        if (!scope.text || scope.name != scope.filter || !(args.*scope.text)) continue; // -u is --user again
+        const std::string_view text = *(args.*scope.text);
+        const auto option = text.substr(0, optionEquals(text));
+        if (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end()) {
+            notes << "Note: '" << text << "' was taken as the text of " << scope.name << ".\n";
+        }
+    }
 }
 
 std::span<const SortFieldSpec> sortFieldSpecs() {

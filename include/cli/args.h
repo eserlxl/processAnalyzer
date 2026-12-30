@@ -5,6 +5,7 @@
 #define CLI_ARGS_H
 
 #include <cstdint>
+#include <iosfwd>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,8 +93,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 // Empty when the pattern is no valid regular expression.
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
 
-// True when arg is one of this program's option names (or --option=VALUE).
-[[nodiscard]] bool isKnownOption(std::string_view arg);
+// Names each text filter that got an option of this program as its text, as in `--name --user`.
+void noteOptionsTakenAsText(const ParsedArguments& args, std::ostream& notes);
 
 struct SortFieldSpec {
     std::string_view name;

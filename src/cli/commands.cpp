@@ -4,7 +4,6 @@
 #include "cli/commands.h"
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -237,27 +236,7 @@ std::optional<bool> findSocket(const ProcessFilter& filter, const ProcessAnalyze
 // An empty search does not prove that there is no such process. Returns the result of findSocket().
 std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter,
                                    const ProcessAnalyzer& analyzer, std::ostream& notes = std::cerr) {
-    for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
-             {"--name", &args.name},
-             {"--user", &args.user},
-             {"--cmdline", &args.cmdlineFilter},
-             {"--exec-path", &args.executablePathFilter},
-             {"--cwd", &args.cwdFilter},
-             {"--open-file", &args.openFileFilter},
-             {"--name-regex", &args.nameRegexPattern},
-             {"--cmdline-regex", &args.cmdlineRegexPattern},
-             {"--exec-path-regex", &args.executablePathRegexPattern},
-             {"--cwd-regex", &args.cwdRegexPattern},
-             {"--open-file-regex", &args.openFileRegexPattern},
-             {"--local-addr", &args.networkLocalAddrFilter},
-             {"--local-addr-regex", &args.networkLocalAddrRegexPattern},
-             {"--remote-addr", &args.networkRemoteAddrFilter},
-             {"--remote-addr-regex", &args.networkRemoteAddrRegexPattern},
-         })) {
-        if (*text && isKnownOption(**text)) {
-            notes << "Note: '" << **text << "' was taken as the text of " << option << ".\n";
-        }
-    }
+    noteOptionsTakenAsText(args, notes);
     if (filter.userFilter && !filter.uidFilter) {
         notes << "Note: no account named '" << *filter.userFilter << "' was found.\n";
     }
