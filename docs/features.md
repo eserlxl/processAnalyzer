@@ -30,7 +30,7 @@ Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protoco
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
 | Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
 
-Use `list --open-file '(deleted)'` to find processes that still hold deleted files open.
+Use `list --open-file '(deleted)'` to find processes that still hold deleted files open. `show <pid> --open-files` gives the size of each regular file.
 For a busy mount, check `list --open-file /mnt/backup` and `list --cwd /mnt/backup` separately.
 
 `list`, `name`, and `user` also support the following options.

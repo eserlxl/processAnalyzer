@@ -7,6 +7,7 @@
 #include "cli/command_test.h"
 #include "cli/commands.h"
 #include "cli/output.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -1416,6 +1418,13 @@ TEST_F(CliCommandsTest, ShowOpenFilesAndNetworkBothReportLockedFdError) {
 }
 
 TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
+    constexpr off_t logSize = 6'291'456;
+    const auto logPath = fs::canonical(mockProc.getPath()) / "app.log";
+    const utils::ScopedFd log(::open(logPath.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
+    ASSERT_EQ(::ftruncate(log.get(), logSize), 0);
+    ASSERT_TRUE(fs::remove(logPath));
+    const utils::ScopedFd device(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    ASSERT_GE(device.get(), 0);
     const ChildProcess child; // It has the descriptors of this process and does not change them.
     ProcessAnalyzer realProc("/proc");
     args.command = "show";
@@ -1429,6 +1438,9 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     for (const auto& file : files) {
         EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: ", file.fd))) << file.fd << out.str();
     }
+    EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {} (deleted), 6291456 B\n", log.get(), logPath.string())))
+        << out.str();
+    EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: /dev/null\n", device.get()))) << out.str();
 }
 
 TEST_F(CliCommandsTest, EmptySectionsSaySo) {

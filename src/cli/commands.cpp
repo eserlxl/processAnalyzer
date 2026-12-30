@@ -1150,7 +1150,9 @@ void printOpenFiles(const std::vector<OpenFileDescriptorInfo>& fds) {
     std::cout << "\nOpen Files:\n";
     for (const auto& fdInfo : fds) {
         std::cout << "  fd " << std::setw(3) << fdInfo.fd << ": "
-                  << escapeForTerminal(fdInfo.path) << "\n";
+                  << escapeForTerminal(fdInfo.path);
+        if (fdInfo.sizeBytes) std::cout << ", " << *fdInfo.sizeBytes << " B";
+        std::cout << "\n";
     }
 }
 

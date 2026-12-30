@@ -423,9 +423,11 @@ If you give both options, one descriptor must match both. A connection filter
 can match a different descriptor. The search reads only the links in
 `/proc/PID/fd`. It never opens the targets or asks for their file status.
 
-A deleted file can still fill the disk while a process holds it open. To find
-what keeps a mount busy, check open files and working directories separately.
-A shell may still have its working directory on the mount.
+A deleted file can still fill the disk while a process holds it open. The first
+command below finds such processes. Then `show PID --open-files` gives the size
+of each file that one of them holds. To find what keeps a mount busy, check open
+files and working directories separately. A shell may still have its working
+directory on the mount.
 
 ```bash
 ./processAnalyzer list --open-file '(deleted)'
@@ -804,7 +806,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
-| `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. |
+| `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. The line of a regular file ends with its size in bytes, as in `/var/log/app.log (deleted), 6291456 B`. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are usually not included. |
 | `--maps` | Show memory mappings: hexadecimal address range (end excluded), permissions (read, write, execute, then `p` for private or `s` for shared), and a file path, a label such as `[heap]`, or nothing. |

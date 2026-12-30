@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -154,6 +155,7 @@ TEST_F(GetOpenFilesTest, ClassifiesFdTypes) {
     std::map<int, OpenFileType> typeByFd;
     for (const auto& fdInfo : result.value()) {
         typeByFd[fdInfo.fd] = fdInfo.type;
+        EXPECT_FALSE(fdInfo.sizeBytes) << fdInfo.path; // The link may name another file on this computer.
     }
     ASSERT_EQ(typeByFd.size(), 4U);
     EXPECT_EQ(typeByFd[0], OpenFileType::socket);
@@ -358,15 +360,17 @@ TEST_F(DescriptorAccessTest, ClassifiesDeletedRegularFileAsFile) {
     ASSERT_EQ(::unlink(filePath.c_str()), 0);
 
     ProcessAnalyzer analyzer("/proc");
-    auto result = analyzer.getProcessOpenFileDetails(getpid());
-    ASSERT_TRUE(result.has_value());
+    for (const std::string_view content : {"", "some bytes"}) {
+        ASSERT_EQ(::write(fd.get(), content.data(), content.size()), std::ssize(content));
+        const auto result = analyzer.getProcessOpenFileDetails(getpid());
+        ASSERT_TRUE(result.has_value());
 
-    const auto it = std::ranges::find_if(*result, [&](const OpenFileDescriptorInfo& info) {
-        return info.fd == fd.get();
-    });
-    ASSERT_NE(it, result->end());
-    EXPECT_EQ(it->type, OpenFileType::file);
-    EXPECT_NE(it->path.find("(deleted)"), std::string::npos);
+        const auto it = std::ranges::find(*result, fd.get(), &OpenFileDescriptorInfo::fd);
+        ASSERT_NE(it, result->end());
+        EXPECT_EQ(it->type, OpenFileType::file);
+        EXPECT_NE(it->path.find("(deleted)"), std::string::npos);
+        EXPECT_EQ(it->sizeBytes, content.size());
+    }
 }
 
 TEST_F(DescriptorAccessTest, TypesByOpenDescriptorNotLinkText) {
@@ -397,6 +401,7 @@ TEST_F(DescriptorAccessTest, TypesByOpenDescriptorNotLinkText) {
     });
     ASSERT_NE(it, result->end());
     EXPECT_EQ(it->type, OpenFileType::other);
+    EXPECT_FALSE(it->sizeBytes);
 }
 
 TEST_F(DescriptorAccessTest, ClassifiesUnprefixedFifoAndRelativeFile) {

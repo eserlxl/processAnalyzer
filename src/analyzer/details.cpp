@@ -113,14 +113,15 @@ bool isGone(const std::error_code& error) {
 
 // The entry in the fd folder leads to the open file itself, also when that was
 // deleted or renamed. The text of the link may name another file by now.
-OpenFileType openFileType(const std::filesystem::path& entry, std::error_code& ec) {
+OpenFileType openFileType(const std::filesystem::path& entry, std::optional<uint64_t>& sizeBytes, std::error_code& ec) {
     struct statx info{};
     // With a sync, a network mount whose server is gone would block the call.
-    if (::statx(AT_FDCWD, entry.c_str(), AT_STATX_DONT_SYNC, STATX_TYPE, &info) != 0) {
+    if (::statx(AT_FDCWD, entry.c_str(), AT_STATX_DONT_SYNC, STATX_TYPE | STATX_SIZE, &info) != 0) {
         ec.assign(errno, std::generic_category());
     }
     switch (info.stx_mode & S_IFMT) {
         case S_IFREG:
+            if ((info.stx_mask & STATX_SIZE) != 0) sizeBytes = info.stx_size;
             return OpenFileType::file;
         case S_IFCHR:
         case S_IFBLK:
@@ -300,8 +301,10 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
         } else if (fdInfo.path.starts_with("anon_inode:")) {
             fdInfo.type = OpenFileType::anonInode;
         } else {
-            fdInfo.type = openFileType(entry, ec);
+            fdInfo.type = openFileType(entry, fdInfo.sizeBytes, ec);
             if (live && isGone(ec)) continue;
+            // A saved link leads to whatever file has that name on this computer.
+            if (!live) fdInfo.sizeBytes.reset();
         }
         openFiles.push_back(std::move(fdInfo));
     }
