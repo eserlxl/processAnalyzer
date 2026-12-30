@@ -32,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -1019,8 +1020,10 @@ TEST_F(CliCommandsTest, EmptyListingTellsThatASocketMatches) {
 TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
     const std::string table = "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 4711\n";
     const auto check = [&](const std::string& port, std::string_view end, int status = ExitStatus::noMatch) {
-        for (const auto* format : {"json", "ndjson"}) {
-            const auto parsed = parseCommand({"summary", "--local-port", port, "--output", format});
+        for (auto words : std::to_array<std::vector<std::string>>({
+                 {"json"}, {"ndjson"}, {"ndjson", "--watch", "1", "--iterations", "1"}})) {
+            words.insert(words.begin(), {"summary", "--local-port", port, "--output"});
+            const auto parsed = parseCommand(words);
             ASSERT_TRUE(parsed);
             out.str("");
             EXPECT_EQ(runCommand(*parsed, analyzer), status);
@@ -1039,6 +1042,25 @@ TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
     check("8080", R"("total_vm_kb": 1200, "socket_found": true})" "\n", ExitStatus::ok);
 }
 
+TEST_F(CliCommandsTest, SummaryLooksAtTheSocketsOnce) {
+    mockProc.createFileAt("self/net/tcp", "header\n");
+    mockProc.createFileAt("self/net/udp", "header\n");
+    const auto parsed = parseCommand({"summary", "--local-port", "8080", "--output", "json"});
+    ASSERT_TRUE(parsed);
+    bool once = false;
+    // Another program can open the table as well.
+    for (int attempts = 5; !once && attempts > 0; --attempts) {
+        const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+        if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+        ASSERT_GE(::inotify_add_watch(events.get(), (analyzer.getProcPath() / "self/net/tcp").c_str(),
+                                      IN_OPEN | IN_CLOSE_NOWRITE), 0);
+        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
+        std::array<inotify_event, 4> seen{};
+        once = ::read(events.get(), seen.data(), sizeof(seen)) == 2 * sizeof(inotify_event);
+    }
+    EXPECT_TRUE(once) << "The note and the JSON report can contradict each other";
+}
+
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
     char firstLetter = 0;
     if (::readlink("/proc/1/exe", &firstLetter, 1) >= 0 || errno != EACCES) {
@@ -1054,6 +1076,11 @@ TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
     args.networkLocalPort = 1;
     expectNote(1, true);
     expectNote(::getpid(), false);
+    args.command = "summary";
+    args.outputFormat = "json";
+    expectNote(1, true);
+    EXPECT_TRUE(out.str().contains(R"("socket_found": )")) << out.str();
+    args.outputFormat.reset();
     args.networkLocalPort.reset();
     args.executablePathFilter = "/no such program";
     for (const auto* command : {"list", "summary", "top"}) {

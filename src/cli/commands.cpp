@@ -228,8 +228,9 @@ utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, cons
 }
 
 // An empty search does not prove that there is no such process.
-void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer,
-                    std::ostream& notes = std::cerr) {
+// Returns whether a socket passes the connection filter, if there is one and the socket tables are readable.
+std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter,
+                                   const ProcessAnalyzer& analyzer, std::ostream& notes = std::cerr) {
     for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
              {"--name", &args.name},
              {"--user", &args.user},
@@ -268,14 +269,16 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
                          "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
-    if (filter.networkConnectionFilter &&
-        Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter).value_or(false)) {
-        notes << "Note: a socket matches, but this search found no process that holds it.\n";
+    std::optional<bool> socketFound;
+    if (filter.networkConnectionFilter) {
+        const auto found = Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter);
+        if (found) socketFound = *found;
+        if (socketFound == true) notes << "Note: a socket matches, but this search found no process that holds it.\n";
     }
     const bool executable = filter.executablePathContains || filter.executablePathRegex;
     const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;
     const bool descriptors = filter.networkConnectionFilter || filter.openFileContains || filter.openFileRegex;
-    if (!descriptors && !executable && !cwd) return;
+    if (!descriptors && !executable && !cwd) return socketFound;
     ProcessFilter remaining = filter;
     remaining.networkConnectionFilter.reset();
     remaining.openFileContains.reset();
@@ -302,9 +305,10 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         if (skipped) {
             notes << "Note: some processes were skipped. Reading these details needs root "
                          "(CAP_SYS_PTRACE, for descriptors also CAP_DAC_READ_SEARCH).\n";
-            return;
+            break;
         }
     }
+    return socketFound;
 }
 
 constexpr int labelWidth = 20;
@@ -797,7 +801,6 @@ int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& anal
         std::stringstream notes;
         const int rc = writeReport(*filter, reportTime, out, notes);
         if (rc == ExitStatus::error) return rc;
-        if (rc == ExitStatus::noMatch) explainNoMatch(args, *filter, analyzer, notes);
 
         // Clearing the screen also clears the notes below the previous report.
         std::string messages;
@@ -830,7 +833,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // neither `system` (system metrics) nor `top` (ranking) reports.
     const bool asJson = args.outputFormat.has_value();
     return repeatProcessFrames(args, analyzer, [&](const ProcessFilter& filter, std::string_view reportTime,
-                                                    std::ostream& out, std::ostream&) {
+                                                    std::ostream& out, std::ostream& notes) {
         const auto processes = analyzer.queryProcesses(filter);
         if (!processes) {
             std::cerr << "Error reading process snapshot: " << errorMessage(processes.error()) << "\n";
@@ -840,12 +843,8 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return ExitStatus::error;
         }
         auto summary = summarizeProcesses(*processes);
-        if (asJson && filter.networkConnectionFilter) {
-            const auto found = processes->empty()
-                ? Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter)
-                : utils::Result<bool>(true);
-            if (found) summary.socketFound = *found;
-        }
+        if (processes->empty()) summary.socketFound = explainNoMatch(args, filter, analyzer, notes);
+        else if (filter.networkConnectionFilter) summary.socketFound = true;
         printProcessSummary(summary, asJson, reportTime, out);
         return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
     });
@@ -1046,6 +1045,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         auto& target = args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out;
         const int rc = runTopOnce(filter, reportTime, target, notes);
         if (asArray) out << "]\n";
+        if (rc == ExitStatus::noMatch) explainNoMatch(args, filter, analyzer, notes);
         return rc;
     });
 }

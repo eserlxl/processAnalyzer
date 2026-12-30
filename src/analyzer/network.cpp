@@ -241,7 +241,7 @@ utils::Result<bool> Internal::hasOpenSocket(const std::filesystem::path& procPat
     bool found = false;
     const auto readFile = [&](const char* path) { return utils::readTextFile(procPath / "self" / path); };
     const auto error = readTables(tables, readFile, &filter, nullptr, [&](const NetworkConnection& connection) {
-        found = found || (connection.inode != 0 && passesNetworkFilter(filter, {&connection, 1})); // 0: already closed
+        found = found || (connection.inode != 0 && passesNetworkFilter(filter, {&connection, 1})); // 0: no program holds it
     });
     if (error && !found) return std::unexpected(error);
     return found;
