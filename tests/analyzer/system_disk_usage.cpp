@@ -212,8 +212,3 @@ TEST_F(GetSystemDiskUsageTest, UnnamedTmpfsHidesOlderMountAndCarriageReturnStays
     EXPECT_EQ(mounts->front().mountPoint, path);
     EXPECT_EQ(mounts->front().filesystemType, "fuse.my type");
 }
-
-TEST_F(GetSystemDiskUsageTest, MissingMountsReturnsError) {
-    auto result = analyzer.getSystemDiskUsage();
-    EXPECT_FALSE(result.has_value());
-}

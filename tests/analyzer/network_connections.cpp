@@ -524,6 +524,10 @@ TEST_F(SocketNamespaceTest, StreamRefreshesTablesAfterCallerPauses) {
     mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
     mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
+    // It holds the socket of the first process, which the new tables no longer have.
+    mockProc.buildProcess(300).withName("late").withFd(socketFd, "socket:[1001]").create();
+    mockProc.createSymlinkAt("300/ns/net", "net:[4026531840]");
+    mockProc.createSocketTable(300, "tcp", "header\n");
 
     std::vector<int> pids;
     for (const auto& match : analyzer.streamQueryProcesses(filter)) {

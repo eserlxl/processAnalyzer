@@ -110,6 +110,16 @@ TEST_F(StoredStreamTest, RetainsFilterValuesFromStreamCreation) {
     EXPECT_EQ(pids, std::vector<int>{kPidBravo});
 }
 
+TEST_F(StoredStreamTest, EndsAtOnceWithoutAProcDirectory) {
+    const ProcessAnalyzer missing(mockProc->getPath() + "/missing");
+    ProcessFilter onePid;
+    onePid.pidFilter = kPidBravo;
+    const auto isEmpty = [](std::generator<ProcessInfo> stream) { return stream.begin() == stream.end(); };
+    EXPECT_TRUE(isEmpty(missing.streamQueryProcesses()));
+    EXPECT_TRUE(isEmpty(missing.streamQueryProcesses({}, ProcessSortField::rss)));
+    EXPECT_TRUE(isEmpty(missing.streamQueryProcesses(onePid)));
+}
+
 TEST_F(StoredStreamTest, KeepsItsOwnAnalyzer) {
     ProcessFilter nameFilter;
     nameFilter.nameContains = "proc";
@@ -130,24 +140,6 @@ TEST_F(StoredStreamTest, KeepsItsOwnAnalyzer) {
     EXPECT_EQ(collect(lazyStream), (std::vector<int>{kPidAlpha, kPidCharlie}));
     EXPECT_EQ(collect(sortedStream), (std::vector<int>{kPidCharlie, kPidAlpha}));
     EXPECT_EQ(collect(singlePidStream), std::vector<int>{kPidBravo});
-}
-
-TEST_F(StreamQueryProcessesTest, NoFilterReturnsAllProcesses) {
-    std::vector<int> pids;
-    for (const auto& info : analyzer.streamQueryProcesses()) {
-        pids.push_back(info.pid);
-    }
-    std::ranges::sort(pids);
-    EXPECT_EQ(pids, (std::vector<int>{kPidAlpha, kPidBravo, kPidCharlie}));
-}
-
-TEST_F(StreamQueryProcessesTest, DefaultSortIsAscendingByPid) {
-    std::vector<int> pids;
-    for (const auto& info : analyzer.streamQueryProcesses()) {
-        pids.push_back(info.pid);
-    }
-    ASSERT_EQ(pids.size(), 3U);
-    EXPECT_TRUE(std::ranges::is_sorted(pids));
 }
 
 TEST_F(StreamQueryProcessesTest, StreamsPidsInTheRequestedOrder) {

@@ -75,12 +75,6 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
     EXPECT_EQ(stats.interruptsByNumber.at(2), 300ULL);
 }
 
-TEST_F(GetSystemActivityStatsTest, MissingStatReturnsError) {
-    auto result = analyzer.getSystemActivityStats();
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
-}
-
 TEST(SystemActivityRatesTest, ReturnsNonNegativeRates) {
     ProcessAnalyzer analyzer("/proc");
     auto result = analyzer.getSystemActivityRates(std::chrono::milliseconds(1));
@@ -88,13 +82,6 @@ TEST(SystemActivityRatesTest, ReturnsNonNegativeRates) {
     EXPECT_GE(result->contextSwitchesPerSec, 0.0);
     EXPECT_GE(result->interruptsPerSec,      0.0);
     EXPECT_GE(result->processForkRate,       0.0);
-}
-
-TEST(SystemActivityRatesTest, MissingStatReturnsError) {
-    MockProc mockProc("mock_proc_activity_rates_absent");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    auto result = analyzer.getSystemActivityRates(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
 }
 
 class SystemRatesTest : public ::testing::Test {

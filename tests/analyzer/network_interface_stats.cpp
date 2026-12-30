@@ -55,13 +55,6 @@ TEST_F(GetNetworkInterfaceStatsTest, ParsesValidDevFile) {
     EXPECT_EQ(eth0.txDropped, 8);
 }
 
-TEST_F(GetNetworkInterfaceStatsTest, HandlesMissingFile) {
-    mockProc.createDirectoryAt("net");
-    auto statsResult = analyzer.getNetworkInterfaceStats();
-    ASSERT_FALSE(statsResult.has_value());
-    EXPECT_EQ(statsResult.error(), utils::UtilsError::fileNotFound);
-}
-
 TEST_F(GetNetworkInterfaceStatsTest, ReportsPermissionDeniedForLockedFile) {
     if (::geteuid() == 0) GTEST_SKIP() << "Root can read locked files";
 

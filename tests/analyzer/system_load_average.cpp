@@ -28,16 +28,11 @@ TEST_F(GetSystemLoadAverageTest, ParsesLoadAverageFields) {
     EXPECT_DOUBLE_EQ(avg.fifteenMin, 0.87);
 }
 
-TEST_F(GetSystemLoadAverageTest, MissingLoadavgReturnsError) {
-    auto result = analyzer.getSystemLoadAverage();
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
-}
-
 TEST_F(GetSystemLoadAverageTest, MalformedLoadavgReturnsError) {
     mockProc.createFileAt("loadavg", "not a number\n");
     auto result = analyzer.getSystemLoadAverage();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
 }
 
 // A program that uses the library may set any global locale.

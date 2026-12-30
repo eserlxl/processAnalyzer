@@ -44,11 +44,6 @@ TEST_F(GetSystemBootTimeTest, ParsesBootTimeAfterManyCpus) {
     EXPECT_EQ(result.value(), kBootTime);
 }
 
-TEST_F(GetSystemBootTimeTest, MissingStatFileReturnsError) {
-    auto result = analyzer.getSystemBootTimeUnix();
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST_F(GetSystemBootTimeTest, StatFileWithNoBtimeReturnsError) {
     mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
@@ -57,5 +52,6 @@ TEST_F(GetSystemBootTimeTest, StatFileWithNoBtimeReturnsError) {
         "processes 678\n");
 
     auto result = analyzer.getSystemBootTimeUnix();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
 }

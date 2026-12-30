@@ -11,9 +11,11 @@
 #include <array>
 #include <cerrno>
 #include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <sys/inotify.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -153,6 +155,23 @@ TEST(ProcRootErrorTest, PidFunctionsReportProcDirectoryErrorInsteadOfProcessNotF
                               utils::make_error_code(utils::UtilsError::analyzerPermissionDenied));
         }
     }
+}
+
+// This is the answer of the kernel with hidepid=1.
+TEST(ProcRootErrorTest, ForbiddenProcessDirectoryGivesPermissionDenied) {
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed.";
+    MockProc mockProc("mock_proc_forbidden_process");
+    mockProc.buildProcess(kPidA).create();
+    const ProcessAnalyzer analyzer(mockProc.getPath());
+    std::vector<unsigned> calls{SYS_openat};
+#ifdef SYS_open
+    calls.push_back(SYS_open);
+#endif
+    EXPECT_EXIT({
+        if (!refuseSystemCalls(calls, EPERM)) ::_exit(2);
+        const auto details = analyzer.getProcessDetails(kPidA);
+        ::_exit(!details && details.error() == utils::UtilsError::analyzerPermissionDenied ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST(ProcRootErrorTest, NormalProcessLookupDoesNotOpenProcDirectory) {

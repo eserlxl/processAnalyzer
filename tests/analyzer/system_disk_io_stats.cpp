@@ -66,11 +66,6 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesMultipleDevices) {
     EXPECT_EQ(result.value()[1].deviceName, "sda1");
 }
 
-TEST_F(GetSystemDiskIoStatsTest, MissingDiskstatsReturnsError) {
-    auto result = analyzer.getSystemDiskIoStats();
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST_F(GetSystemDiskIoStatsTest, RejectsOneBrokenRowAmongDevices) {
     const std::string rows = "8 0 sda 1 2 3 4 5 6 7 8 9 10 11\n"
                              "8 1 sdb 1 2 3 4 5 6 7 8 9 10 ";
@@ -93,13 +88,6 @@ TEST(SystemDiskIoRatesTest, ReturnsNonNegativeRates) {
         EXPECT_GE(r.sectorsReadPerSec,    0.0);
         EXPECT_GE(r.sectorsWrittenPerSec, 0.0);
     }
-}
-
-TEST(SystemDiskIoRatesTest, MissingDiskstatsReturnsError) {
-    MockProc mockProc("mock_proc_disk_io_rates_absent");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    auto result = analyzer.getSystemDiskIoRates(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
 }
 
 TEST(SystemDiskIoRatesTest, ZeroDurationReturnsFiniteRates) {

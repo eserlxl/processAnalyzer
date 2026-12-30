@@ -73,12 +73,3 @@ TEST(NetworkInterfaceRatesTest, ResultCountMatchesStatCount) {
         EXPECT_EQ(ratesResult->at(i).interfaceName, statsResult->at(i).interfaceName);
     }
 }
-
-// Missing net/dev file → both getNetworkInterfaceStats calls fail → error propagated.
-TEST(NetworkInterfaceRatesTest, MissingNetDevFileReturnsError) {
-    MockProc mockProc("mock_proc_net_rates_no_dev");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-
-    auto result = analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
-}

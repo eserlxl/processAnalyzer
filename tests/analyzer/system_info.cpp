@@ -10,6 +10,7 @@
 
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,18 +64,6 @@ TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
     }
 }
 
-TEST_F(GetSystemInfoTest, MissingUptimeReturnsError) {
-    mockProc.createVersion("Linux version 6.1.0");
-    auto result = analyzer.getSystemInfo();
-    EXPECT_FALSE(result.has_value());
-}
-
-TEST_F(GetSystemInfoTest, MissingVersionReturnsError) {
-    mockProc.createUptime(kUptimeSecs, kIdleSecs);
-    auto result = analyzer.getSystemInfo();
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST(SystemClockTicksTest, ReturnsPositiveValueOnLinux) {
     auto result = ProcessAnalyzer::getSystemClockTicksPerSecond();
     ASSERT_TRUE(result.has_value());
@@ -105,14 +94,6 @@ TEST(SystemCpuStatsTest, ParsesCpuLine) {
     EXPECT_EQ(stats.guestNice, 0ULL);
 }
 
-TEST(SystemCpuStatsTest, MissingStatReturnsError) {
-    MockProc mockProc("mock_proc_cpu_stats_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-
-    auto result = analyzer.getSystemCpuStats();
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST(SystemCpuStatsTest, MalformedCpuLineReturnsError) {
     MockProc mockProc("mock_proc_cpu_stats_malformed_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
@@ -120,7 +101,8 @@ TEST(SystemCpuStatsTest, MalformedCpuLineReturnsError) {
     mockProc.createFileAt("stat", "cpu  100 20\n");
 
     auto result = analyzer.getSystemCpuStats();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
 }
 
 TEST(SystemCpuStatsTest, StatFileWithNoCpuAggregateLineReturnsError) {
@@ -133,7 +115,8 @@ TEST(SystemCpuStatsTest, StatFileWithNoCpuAggregateLineReturnsError) {
         "cpu1 80 10 40 900 5 2 1 0 0 0\n");
 
     auto result = analyzer.getSystemCpuStats();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::analyzerParsingError);
 }
 
 TEST(SystemCpuStatsTest, ParsesCpuLineWithoutOptionalFields) {
@@ -175,14 +158,6 @@ TEST(SystemCpuUsageTest, ReturnsPercentageInRange) {
     EXPECT_LE(result.value().cpuPercentage, 100.0);
 }
 
-TEST(SystemCpuUsageTest, MissingStatReturnsError) {
-    MockProc mockProc("mock_proc_cpu_usage_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    // No stat file — getSystemCpuStats() will fail on the first call.
-    auto result = analyzer.getSystemCpuUsage(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST(PerCpuUsageTest, ReturnsUsageForEachCoreInRange) {
     ProcessAnalyzer analyzer("/proc");
     auto result = analyzer.getPerCpuUsage(std::chrono::milliseconds(1));
@@ -194,13 +169,6 @@ TEST(PerCpuUsageTest, ReturnsUsageForEachCoreInRange) {
         EXPECT_GE(core.cpuPercentage, 0.0);
         EXPECT_LE(core.cpuPercentage, 100.0);
     }
-}
-
-TEST(PerCpuUsageTest, MissingStatReturnsError) {
-    MockProc mockProc("mock_proc_per_cpu_usage_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    auto result = analyzer.getPerCpuUsage(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
 }
 
 TEST(SystemCpuUsageTest, ReturnZeroWhenStatUnchanged) {
@@ -242,11 +210,35 @@ TEST(NetworkInterfaceRatesTest, ReturnsFourRates) {
     }
 }
 
-TEST(NetworkInterfaceRatesTest, MissingNetDevReturnsError) {
-    MockProc mockProc("mock_proc_net_rates_absent_test");
-    ProcessAnalyzer analyzer(mockProc.getPath());
-    auto result = analyzer.getNetworkInterfaceRates(std::chrono::milliseconds(1));
-    EXPECT_FALSE(result.has_value());
+// A caller can tell a missing file from a broken one.
+TEST(SystemFilesTest, MissingFilesGiveFileNotFound) {
+    MockProc mockProc("mock_proc_without_system_files");
+    const ProcessAnalyzer analyzer(mockProc.getPath());
+    constexpr std::chrono::milliseconds sample{1};
+    const auto check = [](const char* call, const auto& result) {
+        ASSERT_FALSE(result.has_value()) << call;
+        EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound) << call << ": got " << result.error().message();
+    };
+    check("getSystemInfo", analyzer.getSystemInfo());
+    check("getSystemBootTimeUnix", analyzer.getSystemBootTimeUnix());
+    check("getSystemMemoryInfo", analyzer.getSystemMemoryInfo());
+    check("getSystemLoadAverage", analyzer.getSystemLoadAverage());
+    check("getSystemCpuStats", analyzer.getSystemCpuStats());
+    check("getSystemCpuUsage", analyzer.getSystemCpuUsage(sample));
+    check("getPerCpuUsage", analyzer.getPerCpuUsage(sample));
+    check("getSystemActivityStats", analyzer.getSystemActivityStats());
+    check("getSystemActivityRates", analyzer.getSystemActivityRates(sample));
+    check("getSystemDiskUsage", analyzer.getSystemDiskUsage());
+    check("getSystemDiskIoStats", analyzer.getSystemDiskIoStats());
+    check("getSystemDiskIoRates", analyzer.getSystemDiskIoRates(sample));
+    check("getNetworkInterfaceStats", analyzer.getNetworkInterfaceStats());
+    check("getNetworkInterfaceRates", analyzer.getNetworkInterfaceRates(sample));
+
+    mockProc.createVersion("Linux version 6.1.0");
+    check("getSystemInfo without uptime", analyzer.getSystemInfo());
+    ASSERT_TRUE(std::filesystem::remove(std::filesystem::path(mockProc.getPath()) / "version"));
+    mockProc.createUptime(1.0, 1.0);
+    check("getSystemInfo without version", analyzer.getSystemInfo());
 }
 
 class BrokenProcTextTest : public ::testing::Test {
@@ -365,8 +357,9 @@ TEST_F(BrokenProcTextTest, RejectsBrokenStatActivityBootTimeAndCpu) {
 
 TEST_F(BrokenProcTextTest, RejectsBrokenCpuAffinityList) {
     constexpr int pid = 6100;
-    constexpr std::array<std::string_view, 9> badLists{
+    constexpr std::array<std::string_view, 10> badLists{
         "0,broken,3",
+        "0-8192",
         "3-1",
         "0-2000000000",
         "0-2147483647",

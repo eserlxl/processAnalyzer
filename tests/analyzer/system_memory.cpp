@@ -46,12 +46,6 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
     EXPECT_EQ(info.swapFreeKB, kSwapFree);
 }
 
-TEST_F(GetSystemMemoryInfoTest, MissingMeminfoReturnsError) {
-    auto result = analyzer.getSystemMemoryInfo();
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
-}
-
 TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {
     for (const auto* contents : {"MemFree: 12 kB\n", "MemTotal: 0 kB\n"}) {
         SCOPED_TRACE(contents);

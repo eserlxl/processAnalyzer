@@ -53,12 +53,12 @@ TEST(SetProcessNiceValueTest, SetsNiceValueOnChild) {
 
 TEST(GetProcessCpuAffinityTest, ParsesRange) {
     constexpr int kPid = 5500;
-    constexpr int cpuCount = 192;
+    constexpr int cpuCount = 8192; // the most that Linux can be built for
 
     MockProc mockProc("mock_proc_affinity_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
     mockProc.buildProcess(kPid).withName("affinproc").withParent(1)
-        .withStatusField("Cpus_allowed_list", "0-191").create();
+        .withStatusField("Cpus_allowed_list", "0-8191").create();
 
     auto result = analyzer.getProcessCpuAffinity(kPid);
     ASSERT_TRUE(result.has_value());
