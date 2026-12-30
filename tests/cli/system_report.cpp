@@ -225,34 +225,29 @@ TEST(SystemReportTest, PadsNamesByTerminalColumns) {
 TEST(SystemReportTest, AlignsLargeNetworkCounters) {
     auto report = unreadableReport();
     report.network = std::vector<NetworkInterfaceStats>{
-        {.interfaceName = "eth0", .rxBytes = 100000000000000, .rxPackets = 30, .rxErrors = 0, .rxDropped = 0,
+        {.interfaceName = "eth0", .rxBytes = 1000000000000000, .rxPackets = 30, .rxErrors = 0, .rxDropped = 0,
          .txBytes = 20, .txPackets = 40, .txErrors = 0, .txDropped = 0},
-        {.interfaceName = "eth1", .rxBytes = 50, .rxPackets = 18446744073709551615ULL, .rxErrors = 0, .rxDropped = 0,
+        {.interfaceName = "eth1", .rxBytes = 50, .rxPackets = 70, .rxErrors = 0, .rxDropped = 0,
          .txBytes = 60, .txPackets = 80, .txErrors = 0, .txDropped = 0},
     };
 
-    const auto text = print(report, /*asJson=*/false);
-    EXPECT_EQ(text.out,
+    // Only the column of the large counter grows, so the table still fits into 80 columns.
+    EXPECT_EQ(print(report, /*asJson=*/false).out,
         "\n=== Network Interfaces ===\n"
-        "Interface                   RX Bytes             TX Bytes           RX Packets           TX Packets\n"
-        "---------------------------------------------------------------------------------------------------\n"
-        "eth0                 100000000000000                   20                   30                   40\n"
-        "eth1                              50                   60 18446744073709551615                   80\n");
+        "Interface               RX Bytes       TX Bytes     RX Packets     TX Packets\n"
+        "-----------------------------------------------------------------------------\n"
+        "eth0            1000000000000000             20             30             40\n"
+        "eth1                          50             60             70             80\n");
 
-    report.network->front().rxBytes = 10;
-    auto& second = report.network->back();
-    second.rxPackets = 70;
-    for (auto* counter : {&second.rxBytes, &second.txBytes, &second.rxPackets, &second.txPackets}) {
-        const auto small = std::exchange(*counter, 100'000'000'000'000ULL);
-        EXPECT_EQ(print(report, /*asJson=*/false).out, std::format(
-            "\n=== Network Interfaces ===\n"
-            "Interface              RX Bytes        TX Bytes      RX Packets      TX Packets\n"
-            "-------------------------------------------------------------------------------\n"
-            "eth0                         10              20              30              40\n"
-            "eth1            {:>15} {:>15} {:>15} {:>15}\n",
-            second.rxBytes, second.txBytes, second.rxPackets, second.txPackets));
-        *counter = small;
-    }
+    report.network->front().txBytes = 200000000000000;
+    report.network->back().rxPackets = 18446744073709551615ULL;
+    report.network->back().txPackets = 80000000000000000;
+    EXPECT_EQ(print(report, /*asJson=*/false).out,
+        "\n=== Network Interfaces ===\n"
+        "Interface               RX Bytes        TX Bytes           RX Packets        TX Packets\n"
+        "---------------------------------------------------------------------------------------\n"
+        "eth0            1000000000000000 200000000000000                   30                40\n"
+        "eth1                          50              60 18446744073709551615 80000000000000000\n");
 }
 
 TEST(SystemReportTest, NamesUnreadableParts) {

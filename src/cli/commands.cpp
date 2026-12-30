@@ -658,25 +658,28 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
     if (check(report.network, "network interfaces") && !report.network->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int minNumWidth = 14;
-        std::uint64_t largest = 0;
-        for (const auto& iface : *report.network) {
-            largest = std::max({largest, iface.rxBytes, iface.txBytes, iface.rxPackets, iface.txPackets});
-        }
-        const int numWidth = std::max(minNumWidth, static_cast<int>(std::to_string(largest).size()));
+        const auto widthOf = [&](auto counter) {
+            const auto largest = std::ranges::max(*report.network | std::views::transform(counter));
+            return std::max(minNumWidth, static_cast<int>(std::to_string(largest).size()));
+        };
+        const int rxBytes = widthOf(&NetworkInterfaceStats::rxBytes);
+        const int txBytes = widthOf(&NetworkInterfaceStats::txBytes);
+        const int rxPackets = widthOf(&NetworkInterfaceStats::rxPackets);
+        const int txPackets = widthOf(&NetworkInterfaceStats::txPackets);
         out << "\n=== Network Interfaces ===\n";
         out << std::left << std::setw(ifNameWidth) << "Interface"
-            << ' ' << std::right << std::setw(numWidth) << "RX Bytes"
-            << ' ' << std::setw(numWidth) << "TX Bytes"
-            << ' ' << std::setw(numWidth) << "RX Packets"
-            << ' ' << std::setw(numWidth) << "TX Packets"
+            << ' ' << std::right << std::setw(rxBytes) << "RX Bytes"
+            << ' ' << std::setw(txBytes) << "TX Bytes"
+            << ' ' << std::setw(rxPackets) << "RX Packets"
+            << ' ' << std::setw(txPackets) << "TX Packets"
             << "\n";
-        out << std::string(ifNameWidth + (numWidth * 4) + 4, '-') << "\n";
+        out << std::string(ifNameWidth + rxBytes + txBytes + rxPackets + txPackets + 4, '-') << "\n";
         for (const auto& iface : *report.network) {
             out << paddedName(iface.interfaceName, ifNameWidth)
-                << ' ' << std::right << std::setw(numWidth) << iface.rxBytes
-                << ' ' << std::setw(numWidth) << iface.txBytes
-                << ' ' << std::setw(numWidth) << iface.rxPackets
-                << ' ' << std::setw(numWidth) << iface.txPackets
+                << ' ' << std::right << std::setw(rxBytes) << iface.rxBytes
+                << ' ' << std::setw(txBytes) << iface.txBytes
+                << ' ' << std::setw(rxPackets) << iface.rxPackets
+                << ' ' << std::setw(txPackets) << iface.txPackets
                 << "\n";
         }
     }
