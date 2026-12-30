@@ -25,7 +25,7 @@ The repository root holds the top-level CMake build and preset definitions, form
 ## What to Change
 
 For each new filter, test a process that matches and one that does not.
-`Program.ManPageListsOptions` checks only that each long option in `--help` has an entry in the manual section with the matching heading.
+`Program.ManPageListsOptions` checks only that each long option in `--help`, and each of the values `json` and `ndjson` of `--output`, has an entry in the manual section with the matching heading.
 
 | Addition | Files | Tests to extend | Guides |
 | :--- | :--- | :--- | :--- |

@@ -23,6 +23,8 @@ set_target_properties(ProcessAnalyzerTests PROPERTIES
     COMPILE_WARNING_AS_ERROR ON)
 # This test replaces a function that the library calls with the same setting.
 set_source_files_properties(analyzer/system_disk_usage.cpp PROPERTIES COMPILE_DEFINITIONS _FILE_OFFSET_BITS=64)
+# This one reads the examples of the guides.
+set_source_files_properties(cli/args.cpp PROPERTIES COMPILE_DEFINITIONS "PROJECT_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
 include(GoogleTest)
 gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)

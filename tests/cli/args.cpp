@@ -12,7 +12,9 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
@@ -566,104 +568,63 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
     }
 }
 
-TEST_F(OptionScopeTest, ParsesUsageExamples) {
-    // Shell wrappers and pipelines are stripped, and PID placeholders use example values.
-    const auto examples = std::to_array<std::vector<std::string>>({
-        {"list"},
-        {"show", "1"},
-        {"show", "--pid", "1"},
-        {"system"},
-        {"--help"},
-        {"--version"},
-        {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc", "--count", "5"},
-        {"show", "--pid", "1", "--children", "--open-files"},
-        {"show", "1234", "--ancestors"},
-        {"system", "--watch", "1"},
-        {"system", "--sample", "1000", "--watch", "2"},
-        {"top"},
-        {"top", "--columns", "user,cmdline"},
-        {"top", "--columns", "user,cmdline", "--no-truncate-cmdline"},
-        {"top", "--io", "--count", "10"},
-        {"top", "--io", "--sample", "100"},
-        {"top", "--pid", "241,270"},
-        {"top", "--output", "json"},
-        {"top", "--watch", "2"},
-        {"top", "--watch", "60", "--output", "ndjson"},
-        {"top", "--pid", "1", "--columns", "name,start-ticks", "--watch", "1", "-o", "ndjson"},
-        {"top", "--user", "www-data", "--count", "10"},
-        {"top", "--local-port", "8080", "--watch"},
-        {"summary"},
-        {"summary", "--name", "worker", "--watch", "5"},
-        {"summary", "--watch", "5", "--iterations", "10", "-o", "ndjson"},
-        {"summary", "--net-state", "established"},
-        {"summary", "--output", "json"},
-        {"signal", "4242", "TERM"},
-        {"signal", "4242", "KILL"},
-        {"signal", "4242", "9"},
-        {"signal", "4242", "0"},
-        {"renice", "4242", "10"},
-        {"renice", "4242", "-5"},
-        {"affinity", "4242", "0,2-3"},
-        {"affinity", "4242", "0"},
-        {"show", "--pid", "1", "--affinity"},
-        {"show", "--pid", "1", "--descendants", "--env", "--maps", "--limits", "--cgroup"},
-        {"show", "--pid", "1", "--environment"},
-        {"list", "--brief", "--no-truncate-cmdline"},
-        {"list", "--pid", "1"},
-        {"list", "--ppid", "1"},
-        {"summary", "--subtree", "241"},
-        {"top", "--subtree", "241", "--watch"},
-        {"list", "--subtree", "241", "-o", "tree", "--columns", "pid,user,rss"},
-        {"list", "--name", "nginx"},
-        {"list", "--user", "root"},
-        {"list", "--uid", "1000"},
-        {"list", "--state", "Z"},
-        {"list", "--state", "R,D"},
-        {"list", "--cmdline", "worker"},
-        {"list", "--exec-path", "/usr/bin"},
-        {"list", "--name-regex", "^(fire|chrom)"},
-        {"list", "--name-regex", "^python3?$"},
-        {"list", "--cmdline-regex", R"(\.py$)"},
-        {"list", "--exec-path-regex", R"(/bin/python3(\.\d+)?$)"},
-        {"list", "--min-rss", "51200"},
-        {"list", "--max-rss", "102400"},
-        {"list", "--cwd", "/mnt/backup"},
-        {"list", "--cwd-regex", "^/mnt/backup(/|$)"},
-        {"list", "--open-file", "(deleted)"},
-        {"list", "--open-file-regex", "^/mnt/backup(/|$)"},
-        {"list", "--min-vm", "1024"},
-        {"list", "--max-vm", "524288"},
-        {"list", "--min-threads", "4"},
-        {"list", "--max-threads", "16"},
-        {"list", "--min-priority", "0"},
-        {"list", "--max-priority", "19"},
-        {"list", "--local-port", "8080"},
-        {"list", "--remote-port", "443"},
-        {"list", "--local-addr", "127.0."},
-        {"list", "--net-state", "listen", "--local-addr-regex", R"(^(0\.0\.0\.0|::)$)"},
-        {"list", "--remote-addr", "10.0.0"},
-        {"list", "--remote-addr-regex", R"(^(::ffff:)?192\.168\.)"},
-        {"list", "--net-protocol", "tcp"},
-        {"list", "--net-protocol", "tcp,tcp6", "--net-state", "listen"},
-        {"list", "--net-state", "listen"},
-        {"list", "--field", "pid"},
-        {},
-        {"list", "--name", "bash"},
-        {"list", "--sort-by", "rss", "--sort-order", "desc"},
-        {"list", "--user", "myuser", "--sort-by", "cpu-time", "--sort-order", "desc"},
-        {"show", "--pid", "1234"},
-        {"show", "--pid", "1234", "--children", "--threads", "--open-files", "--network"},
-        {"list", "--name", "nginx", "--count", "1", "--field", "pid"},
-        {"show", "--pid", "1234", "--network"},
-        {"list", "--user", "myuser", "--output", "json"},
-        {"list", "--columns", "pid,name,state,rss", "--output", "csv"},
-        {"list", "--output", "tree"},
-        {"list", "--columns", "pid,user,rss", "--output", "tree"},
-        {"show", "--pid", "1", "--output", "vertical"},
-        {"list", "--name", "nginx", "--sort-by", "rss", "--sort-order", "desc"},
-        {"show", "--pid", "1", "--open-files", "--network"},
-        {"list", "--user", "www-data", "--output", "json"},
-    });
+// The commands of a shell line, each as a list of words.
+static std::vector<std::vector<std::string>> splitShellLine(std::string_view line) {
+    std::vector<std::vector<std::string>> commands(1);
+    std::string word;
+    char quote = '\0';
+    const auto endWord = [&] {
+        if (!word.empty()) commands.back().push_back(std::exchange(word, {}));
+    };
+    for (const char c : line) {
+        if (quote != '\0' ? c == quote : c == '\'' || c == '"') {
+            quote = quote != '\0' ? '\0' : c;
+        } else if (quote != '\0' || !std::string_view(" #();|&>").contains(c)) {
+            word += c;
+        } else {
+            endWord();
+            if (c == '#') break;
+            if (c != ' ') commands.emplace_back();
+        }
+    }
+    endWord();
+    return commands;
+}
+
+// How the guides and the manual page call this program in their shell examples, without its name.
+static std::vector<std::vector<std::string>> readExamples() {
+    std::vector<std::vector<std::string>> examples;
+    for (const auto* name : {"README.md", "docs/build.md", "docs/features.md", "docs/testing.md", "docs/usage.md",
+                             "docs/processAnalyzer.1"}) {
+        std::ifstream guide(std::filesystem::path(PROJECT_DIR) / name);
+        EXPECT_TRUE(guide) << name;
+        bool shell = false;
+        for (std::string line; std::getline(guide, line);) {
+            const auto text = utils::trim(line);
+            if (text.starts_with("```") || text == ".nf" || text == ".fi") {
+                shell = text.ends_with("sh") || text == ".nf"; // bash or sh
+            } else if (shell) {
+                for (auto& words : splitShellLine(utils::replaceAll(line, R"(\-)", "-"))) {
+                    // Other words can stand in front of the program.
+                    const auto program = std::ranges::find_if(words, [](const auto& word) {
+                        return word.ends_with("processAnalyzer");
+                    });
+                    if (program == words.end()) continue;
+                    words.erase(words.begin(), std::next(program));
+                    // A placeholder or a variable stands for a process ID.
+                    std::ranges::replace_if(words, [](const auto& word) { return word == "PID" || word.starts_with('$'); },
+                                            "4242");
+                    examples.push_back(std::move(words));
+                }
+            }
+        }
+    }
+    return examples;
+}
+
+TEST_F(OptionScopeTest, ParsesExamplesOfTheGuides) {
+    const auto examples = readExamples();
+    EXPECT_GT(examples.size(), 60U);
 
     testing::internal::CaptureStdout();
     printUsage();
@@ -673,7 +634,8 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         expectParse(args);
         for (const auto& arg : args) {
             if (arg.starts_with("--")) {
-                EXPECT_TRUE(help.contains(arg + ' ') || help.contains(arg + ',')) << arg;
+                const auto option = arg.substr(0, arg.find('='));
+                EXPECT_TRUE(help.contains(option + ' ') || help.contains(option + ',')) << arg;
             }
         }
     }
