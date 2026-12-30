@@ -2214,6 +2214,7 @@ TEST_F(TerminalTextTest, ShowPrintsEverySectionEscaped) {
             "Nice Value:        0\n"
             "RSS Memory:        0 KB\n"
             "Virtual Memory:    0 KB\n"
+            "Swap Memory:       N/A\n"
             "Threads:           1\n"
             "Start Time (UTC):  N/A\n"
             "Elapsed Time:      N/A\n"

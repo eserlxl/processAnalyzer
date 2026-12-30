@@ -1313,6 +1313,7 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         {.name = "state", .field = ProcessSortField::state},
         {.name = "rss", .field = ProcessSortField::rss},
         {.name = "vm", .field = ProcessSortField::vmsize},
+        {.name = "swap", .field = ProcessSortField::swap},
         {.name = "threads", .field = ProcessSortField::threads},
         {.name = "start-time", .field = ProcessSortField::startTime},
         {.name = "cmdline", .field = ProcessSortField::cmdline},

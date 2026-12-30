@@ -242,6 +242,7 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
     const auto vertical = testing::internal::GetCapturedStdout();
     for (const auto* line : {
              "UID:               N/A\n", "User:              N/A\n", "Nice Value:        0\n",
+             "Swap Memory:       N/A\n",
              "Start Time (UTC):  N/A\n", "Elapsed Time:      N/A\n",
              "Executable Path:   N/A\n", "Working Directory: N/A\n",
              "CPU User Time:     0.00 s\n", "CPU Kernel Time:   0.00 s\n",
@@ -308,21 +309,21 @@ TEST(OutputTest, StartTicksDoNotNeedBootTime) {
 
 TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
     ProcessInfo unknown;
-    const std::vector<std::string> columns{"user", "exec-path", "cwd", "cmdline"};
+    const std::vector<std::string> columns{"user", "swap", "exec-path", "cwd", "cmdline"};
 
     testing::internal::CaptureStdout();
     printProcessJson({unknown}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "[\n  {\n    \"user\": null,\n    \"exec_path\": null,\n    \"cwd\": null,\n    \"cmdline\": \"\"\n  }\n]\n");
+              "[\n  {\n    \"user\": null,\n    \"swap_kb\": null,\n    \"exec_path\": null,\n    \"cwd\": null,\n    \"cmdline\": \"\"\n  }\n]\n");
 
     testing::internal::CaptureStdout();
     printProcessNdjson({unknown}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
-              "{\"user\": null, \"exec_path\": null, \"cwd\": null, \"cmdline\": \"\"}\n");
+              "{\"user\": null, \"swap_kb\": null, \"exec_path\": null, \"cwd\": null, \"cmdline\": \"\"}\n");
 
     testing::internal::CaptureStdout();
     printProcessCsv({unknown}, columns);
-    EXPECT_EQ(testing::internal::GetCapturedStdout(), "user,exec_path,cwd,cmdline\nN/A,N/A,N/A,\n");
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "user,swap_kb,exec_path,cwd,cmdline\nN/A,N/A,N/A,N/A,\n");
 
     for (const auto& [field, expected] : std::array{
              std::pair{"user", "N/A\n"},
@@ -338,7 +339,7 @@ TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
     testing::internal::CaptureStdout();
     printProcessTable({unknown}, columns, false);
     const auto table = testing::internal::GetCapturedStdout();
-    EXPECT_TRUE(table.ends_with("\nN/A             N/A                            N/A                            "
+    EXPECT_TRUE(table.ends_with("\nN/A             N/A        N/A                            N/A                            "
                                 "                                        \n")) << table;
 }
 
@@ -437,6 +438,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         .withStatusField("Uid", "1000\t1001\t1002\t1003")
         .withStatusField("VmRSS", "2048 kB")
         .withStatusField("VmSize", "4096 kB")
+        .withStatusField("VmSwap", "1536 kB")
         .withStatusField("Threads", "3")
         .withCmdline({"bash", "-c", "true"})
         .withExe("/bin/bash")
@@ -470,6 +472,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         {"state", R"("state": "S")"},
         {"rss", R"("rss_kb": 2048)"},
         {"vm", R"("vm_kb": 4096)"},
+        {"swap", R"("swap_kb": 1536)"},
         {"threads", R"("threads": 3)"},
         {"cmdline", R"("cmdline": "bash -c true")"},
         {"start-time", R"("start_time": "2009-02-13T23:31:30Z")"},
@@ -511,11 +514,11 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     printProcessCsv({info}, columns);
     EXPECT_EQ(testing::internal::GetCapturedStdout(),
               std::format(
-                  "pid,ppid,uid,user,name,state,rss_kb,vm_kb,threads,cmdline,start_time,start_ticks,elapsed_time_seconds,"
-                  "exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
+                  "pid,ppid,uid,user,name,state,rss_kb,vm_kb,swap_kb,threads,cmdline,start_time,start_ticks,"
+                  "elapsed_time_seconds,exec_path,nice,cwd,cpu_time_seconds,cpu_user_time_seconds,cpu_kernel_time_seconds,"
                   "io_read_bytes,io_write_bytes,priority\n"
-                  "1234,56,1000,alice,bash,S,2048,4096,3,bash -c true,2009-02-13T23:31:30Z,{},{},/bin/bash,-4,/home/alice,"
-                  "{},{},{},512,640,16\n",
+                  "1234,56,1000,alice,bash,S,2048,4096,1536,3,bash -c true,2009-02-13T23:31:30Z,{},{},/bin/bash,-4,"
+                  "/home/alice,{},{},{},512,640,16\n",
                   startTicks, info.elapsedSeconds, totalSec, userSec, kernelSec));
 
     testing::internal::CaptureStdout();
@@ -523,11 +526,11 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     const auto table = testing::internal::GetCapturedStdout();
     EXPECT_TRUE(table.starts_with(
         "PID      PPID     UID        USER            NAME                      STATE        RSS(KB)    VM(KB)     "
-        "THREADS  CMDLINE                                  START-TIME (UTC)       START-TICKS  ELAPSED-TIME     "
+        "SWAP(KB)   THREADS  CMDLINE                                  START-TIME (UTC)       START-TICKS  ELAPSED-TIME     "
         "EXEC-PATH                      NICE   CWD                            CPU-TIME(S) CPU-USER-TIME(S) "
         "CPU-KERNEL-TIME(S) IO-READ(B)       IO-WRITE(B)      PRIORITY")) << table;
     EXPECT_TRUE(table.ends_with(std::format(
-        "\n1234     56       1000       alice           bash                      S            2048       4096       3        "
+        "\n1234     56       1000       alice           bash                      S            2048       4096       1536       3        "
         "bash -c true                             2009-02-13 23:31:30    {:<12} {:<16} "
         "/bin/bash                      -4     /home/alice                    {:<11} {:<16} "
         "{:<18} 512              640              16      \n",
@@ -546,6 +549,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
                   "Nice Value:        -4\n"
                   "RSS Memory:        2048 KB\n"
                   "Virtual Memory:    4096 KB\n"
+                  "Swap Memory:       1536 KB\n"
                   "Threads:           3\n"
                   "Start Time (UTC):  2009-02-13 23:31:30\n"
                   "Elapsed Time:      {}\n"
@@ -830,6 +834,7 @@ TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown)
     for (const auto& [field, expected] : std::array{
              std::pair{"start-time", std::string{"2026-12-28T23:23:00Z\nN/A\n"}},
              std::pair{"elapsed-time", std::string{"93784\nN/A\n"}},
+             std::pair{"swap", std::string{"0\nN/A\n"}},
              std::pair{"cpu-time", totalWide + "\n0.00\n"},
              std::pair{"cpu-user-time", userWide + "\n0.00\n"},
              std::pair{"cpu-kernel-time", kernelOne + "\n0.00\n"},

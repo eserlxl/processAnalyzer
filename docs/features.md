@@ -35,7 +35,7 @@ For a busy mount, check `list --open-file /mnt/backup` and `list --cwd /mnt/back
 
 `list`, `name`, and `user` also support the following options.
 
-- Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
+- Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `swap`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
 - Keep the first `N` matches after sorting with `--count N`. By default, listings show all matches.
 
 ## Output

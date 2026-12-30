@@ -1,6 +1,6 @@
 # API Reference
 
-Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
+Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner and `swapKB`, `ioAvailable` for I/O counters and `startTimeKnown` for the Unix start time and elapsed time.
 
 Scans require permission to list the configured proc directory. A direct lookup such as `getProcessDetails(pid)` can succeed with only search permission on that directory. If the PID directory is missing, the analyzer checks the proc directory separately and reports any error opening it. A missing proc directory gives `fileNotFound`, a regular file `notADirectory`, and denied access `analyzerPermissionDenied`. Other errors keep their system code.
 
@@ -35,7 +35,7 @@ Several threads may call any function of one analyzer at the same time. Function
 
 ### Core Process Information
 
-Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
+Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. `swapKB` comes only from `status` and is 0 when its line is missing or invalid, as for kernel threads and zombies. It counts private memory in swap, not shared memory. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
 
 `ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Filtering and sorting by command line use this same text.
 
@@ -123,9 +123,9 @@ An unknown executable path or working directory matches no condition on that fie
 
 The CLI uses `std::regex::ECMAScript | std::regex_constants::__polynomial` to avoid excessive backtracking and usually adds an anchored prefix to search all starting positions together. Back-references require the plain matcher, which can exhaust the stack on older `libstdc++`. `ProcessFilter` uses `std::regex_search` directly, so even with those flags it can retry a long search at each position. Use `^` when the match must start at the beginning.
 
-`ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes` and `priority`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss` and `vmsize` are memory sizes in KB.
+`ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes`, `priority` and `swap`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss`, `vmsize` and `swap` are memory sizes in KB.
 
-In both sort orders, unknown owners come last for `uid` and `user`, and unknown I/O counters come last for `ioReadBytes` and `ioWriteBytes`.
+In both sort orders, unknown owners come last for `uid` and `user`, unknown sizes come last for `swap`, and unknown I/O counters come last for `ioReadBytes` and `ioWriteBytes`.
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 

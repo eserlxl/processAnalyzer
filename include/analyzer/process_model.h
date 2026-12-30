@@ -24,6 +24,7 @@ struct ProcessInfo {
     std::string state = "?";
     long long residentMemoryKB = 0;
     long long virtualMemoryKB = 0;
+    long long swapKB = 0;           // Private memory in swap, without shared memory
     long threadCount = 0;
     std::string cmdline;
 
@@ -39,7 +40,7 @@ struct ProcessInfo {
     int priority = 0;               // Kernel priority (stat field 18)
     int nice = 0;                   // Nice value (stat field 19), from -20 to 19
     // False when the values could not be read; they are only placeholders then.
-    bool uidKnown = false;          // uid and username
+    bool uidKnown = false;          // uid, username and swapKB
     bool ioAvailable = false;       // ioReadBytes and ioWriteBytes
     bool startTimeKnown = false;    // startTimeUnix and elapsedSeconds
 };
@@ -183,6 +184,7 @@ enum class ProcessSortField : std::uint8_t {
     ioReadBytes,
     ioWriteBytes,
     priority,
+    swap,
 };
 
 enum class SortOrder : std::uint8_t {

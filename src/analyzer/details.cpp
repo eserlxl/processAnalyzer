@@ -95,10 +95,12 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
                 info.uidKnown = true;
                 info.username = context.userName(info.uid);
             }
-        } else if (label == "VmSize:" || label == "VmRSS:") {
+        } else if (label == "VmSize:" || label == "VmRSS:" || label == "VmSwap:") {
             const auto fields = Internal::splitFields(values);
             if (fields.size() == 2 && fields[1] == "kB") {
-                parseCount(fields[0], label == "VmSize:" ? info.virtualMemoryKB : info.residentMemoryKB);
+                if (label == "VmSize:") parseCount(fields[0], info.virtualMemoryKB);
+                if (label == "VmRSS:") parseCount(fields[0], info.residentMemoryKB);
+                if (label == "VmSwap:") parseCount(fields[0], info.swapKB);
             }
         } else if (label == "Threads:") {
             const auto fields = Internal::splitFields(values);

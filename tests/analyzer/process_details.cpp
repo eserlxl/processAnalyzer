@@ -88,6 +88,7 @@ protected:
     static constexpr int kAbsentPid = 9999;
     static constexpr uid_t kUid = 1000;
     static constexpr long long kRssKb = 2048;
+    static constexpr long long kSwapKb = 1536;
     static constexpr long kThreads = 4;
 
     void SetUp() override {
@@ -99,6 +100,7 @@ protected:
             .withCwd(std::filesystem::temp_directory_path())
             .withStatusField("Uid", "1000\t1001\t1002\t1003")
             .withStatusField("VmRSS", "2048 kB")
+            .withStatusField("VmSwap", "1536 kB")
             .withStatusField("Threads", "4")
             .create();
 
@@ -132,6 +134,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_TRUE(info.uidKnown);
     EXPECT_EQ(info.uid, kUid);
     EXPECT_EQ(info.residentMemoryKB, kRssKb);
+    EXPECT_EQ(info.swapKB, kSwapKb);
     EXPECT_EQ(info.threadCount, kThreads);
     EXPECT_EQ(info.cmdline, "myproc --flag");
     EXPECT_EQ(info.executablePath, "/usr/bin/myproc");
@@ -527,7 +530,8 @@ TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
     for (const std::string value : {"-1", "100abc", "18446744073709551616"}) {
         SCOPED_TRACE(value);
         mockProc->createStatus(pid, {
-            {"Uid", "1\t2\t3\t" + value}, {"VmSize", value + " kB"}, {"VmRSS", value + " kB"}, {"Threads", value},
+            {"Uid", "1\t2\t3\t" + value}, {"VmSize", value + " kB"}, {"VmRSS", value + " kB"},
+            {"VmSwap", value + " kB"}, {"Threads", value},
         });
         mockProc->createProcFile(pid, "io", "read_bytes: 1\nwrite_bytes: " + value + '\n');
         const auto record = analyzer.getProcessDetails(pid);
@@ -535,9 +539,26 @@ TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
         EXPECT_FALSE(record->uidKnown);
         EXPECT_EQ(record->virtualMemoryKB, 2);
         EXPECT_EQ(record->residentMemoryKB, 0);
+        EXPECT_EQ(record->swapKB, 0);
         EXPECT_EQ(record->threadCount, 3);
         EXPECT_FALSE(record->ioAvailable);
     }
+}
+
+TEST_F(RecordNumbersTest, SwapIsZeroWithoutItsLineAndUnknownWithoutStatus) {
+    constexpr int pid = 4242;
+    const ProcessAnalyzer analyzer(mockRootPath);
+    mockProc->createStat(pid, {.pid = pid, .comm = "worker"});
+    const auto withoutStatus = analyzer.getProcessDetails(pid);
+    ASSERT_TRUE(withoutStatus.has_value());
+    EXPECT_FALSE(withoutStatus->uidKnown);
+    EXPECT_EQ(withoutStatus->swapKB, 0);
+
+    mockProc->createStatus(pid, {{"Uid", "1\t2\t3\t4"}});
+    const auto kernelThread = analyzer.getProcessDetails(pid);
+    ASSERT_TRUE(kernelThread.has_value());
+    EXPECT_TRUE(kernelThread->uidKnown);
+    EXPECT_EQ(kernelThread->swapKB, 0);
 }
 
 TEST_F(RecordNumbersTest, ReadsIoAfterAnUnrelatedWideCounter) {

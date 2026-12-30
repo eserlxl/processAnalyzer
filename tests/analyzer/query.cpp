@@ -866,6 +866,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         const char* exe;
         const char* cmdline;
         const char* cwd;
+        const char* swap;
     };
     constexpr unsigned long kb = 1024;
     constexpr unsigned long long big = 0x1'0000'0000; // needs more than 32 bits
@@ -877,7 +878,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .priority = 20, .num_threads = 3, .starttime = 2, .vsize = 3 * kb, .rss = 4,
             },
             .io = {.readBytes = big, .writeBytes = 2}, .uids = "20\t3\t100\t4",
-            .exe = "/bin/b", .cmdline = "cmd-c", .cwd = "/work/a",
+            .exe = "/bin/b", .cmdline = "cmd-c", .cwd = "/work/a", .swap = "1 kB",
         },
         {
             .stat = {
@@ -885,7 +886,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .priority = -2, .num_threads = 2, .starttime = 1, .vsize = 2 * kb, .rss = 1,
             },
             .io = {.readBytes = 1, .writeBytes = 3}, .uids = "3\t100\t4\t20",
-            .exe = "/bin/a", .cmdline = "cmd-d", .cwd = "/work/d",
+            .exe = "/bin/a", .cmdline = "cmd-d", .cwd = "/work/d", .swap = "4294967296 kB",
         },
         {
             .stat = {
@@ -893,7 +894,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .priority = 3, .num_threads = 1, .starttime = 3, .vsize = 4 * kb, .rss = 3,
             },
             .io = {.readBytes = 2, .writeBytes = big}, .uids = "100\t4\t20\t3",
-            .exe = "/bin/d", .cmdline = "cmd-b", .cwd = "/work/c",
+            .exe = "/bin/d", .cmdline = "cmd-b", .cwd = "/work/c", .swap = "2 kB",
         },
         {
             .stat = {
@@ -901,12 +902,12 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
                 .priority = -101, .num_threads = 4, .starttime = 4, .vsize = kb, .rss = 2,
             },
             .io = {.readBytes = 3, .writeBytes = 1}, .uids = "4\t20\t3\t100",
-            .exe = "/bin/c", .cmdline = "cmd-a", .cwd = "/work/b",
+            .exe = "/bin/c", .cmdline = "cmd-a", .cwd = "/work/b", .swap = "3 kB",
         },
     });
-    for (const auto& [stat, io, uids, exe, cmdline, cwd] : rows) {
+    for (const auto& [stat, io, uids, exe, cmdline, cwd, swap] : rows) {
         mockProc->buildProcess(stat.pid).withName(stat.comm).withStat(stat).withIoStats(io)
-            .withStatusField("Uid", uids).withExe(exe).withCmdline({cmdline}).withCwd(cwd).create();
+            .withStatusField("Uid", uids).withStatusField("VmSwap", swap).withExe(exe).withCmdline({cmdline}).withCwd(cwd).create();
     }
 
     const std::map<ProcessSortField, std::vector<pid_t>> expectedOrders{
@@ -929,6 +930,7 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
         {ProcessSortField::ioReadBytes,    {2, 3, 4, 1}},
         {ProcessSortField::ioWriteBytes,   {4, 1, 2, 3}},
         {ProcessSortField::priority,       {4, 2, 3, 1}},
+        {ProcessSortField::swap,           {1, 3, 4, 2}},
     };
     std::set<std::vector<pid_t>> distinctOrders;
     for (const auto& [field, order] : expectedOrders) {
@@ -950,12 +952,12 @@ TEST_F(QuerySortTest, OrdersEveryFieldInBothDirections) {
 
 using SortUnknownLastTest = QuerySortTest;
 
-TEST_F(SortUnknownLastTest, UnknownIoAndOwnersFollowKnownValuesInBothOrders) {
+TEST_F(SortUnknownLastTest, UnknownIoOwnersAndSwapFollowKnownValuesInBothOrders) {
     constexpr int unknownPid = kLowPid - 1;
     constexpr int rootPid = kHighPid + 1;
     mockProc->buildProcess(unknownPid).create();
     mockProc->buildProcess(rootPid).withStatusField("Uid", "0\t1\t2\t3").create();
-    mockProc->buildProcess(kHighPid).withStatusField("Uid", "1\t0\t3\t2")
+    mockProc->buildProcess(kHighPid).withStatusField("Uid", "1\t0\t3\t2").withStatusField("VmSwap", "1 kB")
         .withIoStats({.readBytes = 1, .writeBytes = 1}).create();
     mockProc->buildProcess(kLowPid).create();
     mockProc->createIo(kLowPid, {});
@@ -965,6 +967,7 @@ TEST_F(SortUnknownLastTest, UnknownIoAndOwnersFollowKnownValuesInBothOrders) {
              std::tuple{ProcessSortField::ioWriteBytes, kLowPid, rootPid},
              std::tuple{ProcessSortField::uid, rootPid, kLowPid},
              std::tuple{ProcessSortField::user, rootPid, kLowPid},
+             std::tuple{ProcessSortField::swap, rootPid, kLowPid},
          }) {
         SCOPED_TRACE(testing::PrintToString(field));
         EXPECT_EQ(sortedPids(field, SortOrder::asc), (std::vector<pid_t>{zeroPid, kHighPid, unknownPid, otherUnknown}));

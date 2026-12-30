@@ -90,7 +90,7 @@ For \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR, give one o
 Each PID counts once. Missing processes are skipped. The other filters still apply.
 .SS Listing options (list, name, user)
 .IP "\fB\-\-sort\-by\fR \fIfield\fR"
-Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBstart\-time\fR, \fBcmdline\fR, \fBexec\-path\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR. Equal keys stay in PID order.
+Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBswap\fR, \fBthreads\fR, \fBstart\-time\fR, \fBcmdline\fR, \fBexec\-path\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR. Equal keys stay in PID order.
 .IP "\fB\-\-sort\-order\fR \fIasc\fR|\fIdesc\fR"
 Sort ascending or descending (default \fBasc\fR).
 .IP "\fB\-\-count\fR \fIN\fR"
@@ -105,7 +105,7 @@ Select distinct columns for table, CSV, JSON, or NDJSON output. Vertical reports
 With \fBlist\fR, \fBname\fR, and \fBuser\fR, \fB\-\-output tree\fR also accepts columns.
 They appear in the given order before the indented name, which always appears once at the end.
 In \fBtop\fR, they take the place of the name behind the PID and the ranking values.
-Valid columns are \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+Valid columns are \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBswap\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
 Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR.
 In trees, append it after the name and keep the selected columns at their usual widths.
@@ -232,7 +232,7 @@ Elapsed times are whole seconds and CPU times are seconds with two decimals.
 In JSON and NDJSON, \fBsystem\fR and \fBsummary\fR give the start of each report as \fBreport_time\fR in UTC to whole seconds.
 \fBtop\fR adds this key only in NDJSON, with the same time for every process in a report.
 Unknown values appear as \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR.
-Examples include unreadable owners, UTC start times, executable paths, working directories, and I/O counters.
+Examples include unreadable owners, swap sizes, UTC start times, executable paths, working directories, and I/O counters.
 The tick count is available even when the UTC start time is unknown.
 An empty command line stays empty text.
 Human-readable output escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.

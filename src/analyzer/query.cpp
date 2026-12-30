@@ -94,6 +94,7 @@ utils::Result<std::vector<ProcessInfo>> Internal::queryProcesses(
             case ProcessSortField::ioReadBytes:     return a.ioReadBytes < b.ioReadBytes;
             case ProcessSortField::ioWriteBytes:    return a.ioWriteBytes < b.ioWriteBytes;
             case ProcessSortField::priority:        return a.priority < b.priority;
+            case ProcessSortField::swap:            return a.swapKB < b.swapKB;
         }
         std::unreachable();
     };
@@ -104,7 +105,7 @@ utils::Result<std::vector<ProcessInfo>> Internal::queryProcesses(
     );
     if (sortBy == ProcessSortField::ioReadBytes || sortBy == ProcessSortField::ioWriteBytes) {
         std::ranges::stable_partition(filteredProcesses, &ProcessInfo::ioAvailable);
-    } else if (sortBy == ProcessSortField::uid || sortBy == ProcessSortField::user) {
+    } else if (sortBy == ProcessSortField::uid || sortBy == ProcessSortField::user || sortBy == ProcessSortField::swap) {
         std::ranges::stable_partition(filteredProcesses, &ProcessInfo::uidKnown);
     }
 

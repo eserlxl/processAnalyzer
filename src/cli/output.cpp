@@ -126,6 +126,7 @@ namespace {
         column<&ProcessInfo::state>("state", "state", 12),
         column<&ProcessInfo::residentMemoryKB>("rss", "rss_kb", 10, "(KB)"),
         column<&ProcessInfo::virtualMemoryKB>("vm", "vm_kb", 10, "(KB)"),
+        column<&ProcessInfo::swapKB, &ProcessInfo::uidKnown>("swap", "swap_kb", 10, "(KB)"),
         column<&ProcessInfo::threadCount>("threads", "threads", 8),
         column<&ProcessInfo::cmdline>("cmdline", "cmdline", 40),
         {
@@ -385,6 +386,7 @@ void printVerticalProcessDetails(const ProcessInfo& info) {
               << "Nice Value:        " << info.nice << "\n"
               << "RSS Memory:        " << info.residentMemoryKB << " KB\n"
               << "Virtual Memory:    " << info.virtualMemoryKB << " KB\n"
+              << "Swap Memory:       " << (info.uidKnown ? std::to_string(info.swapKB) + " KB" : "N/A") << "\n"
               << "Threads:           " << info.threadCount << "\n"
               << "Start Time (UTC):  " << displayText(info, "start-time") << "\n"
               << "Elapsed Time:      " << displayText(info, "elapsed-time") << "\n"

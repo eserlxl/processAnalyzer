@@ -83,7 +83,7 @@ The `show` command reports details for one process (`show <PID>`,
 children, descendants, open files, sockets, threads, environment, maps, limits,
 cgroups, affinity, and live performance. Some details require `sudo` (see [Safety](#safety)).
 
-The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
+The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), swap memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
 
 With `hidepid` or systemd's `ProtectProc`, even root can lack access.
 For a hidden PID, `show` can report no such process (status 1). If access to
@@ -483,7 +483,7 @@ Use these options with `list`, `name`, or `user` to order or limit the results.
 ### Sort Field Reference
 
 Use these values with `--sort-by`. Processes with equal values stay in ascending PID order.
-When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come last in both ascending and descending order.
+When sorting by `uid`, `user`, `swap`, `io-read`, or `io-write`, unknown values come last in both ascending and descending order.
 
 | Field | Sorts by |
 | :--- | :--- |
@@ -495,6 +495,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 | `state` | State character (R, S, D, Z, T, …) |
 | `rss` | Resident set size (KB) |
 | `vm` | Virtual memory size |
+| `swap` | Private memory in swap (KB) |
 | `threads` | Thread count |
 | `start-time` | Process start time in clock ticks since boot |
 | `cmdline` | Recorded command line (up to 128 KiB) |
@@ -569,8 +570,8 @@ Each note appears once when text is redirected or you use NDJSON. On a text
 terminal, it appears below every frame where it applies.
 The same rule applies to the note about unreadable I/O counters in `top --io`.
 
-Unknown UIDs, usernames, UTC start times, elapsed times, executable paths, working
-directories, and unreadable I/O counters appear as `N/A` in tables, vertical
+Unknown UIDs, usernames, swap sizes, UTC start times, elapsed times, executable paths,
+working directories, and unreadable I/O counters appear as `N/A` in tables, vertical
 reports, CSV, and `--field` output, and as `null` in JSON and NDJSON. An empty
 command line stays an empty string (`""` in JSON, NDJSON, and single-column
 CSV), because kernel threads and ended processes have none.
@@ -617,6 +618,7 @@ header use the machine key.
 | `state` | `state` | string | State character (`R`, `S`, `D`, `Z`, `T`, `t`, …). |
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
 | `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
+| `swap` | `swap_kb` | integer (KB) or `null` | Private memory in swap in KB. Shared memory in swap is not included. `0` for kernel threads and zombies. `null` (`N/A`) when `/proc/<pid>/status` cannot be read. |
 | `threads` | `threads` | integer | Thread count. |
 | `cmdline` | `cmdline` | string | Command line, with a space between arguments. Holds at most the first 128 KiB, like `ps`. Empty string when absent or unreadable; never `null`. Tables cut it to 40 terminal columns (less in a tight [`top`](#top-command) table) unless you add `--no-truncate-cmdline`. |
 | `start-time` | `start_time` | string (ISO 8601 UTC) or `null` | Start time as `YYYY-MM-DDTHH:MM:SSZ` in JSON, NDJSON, CSV, and `--field` (`YYYY-MM-DD HH:MM:SS` in tables and vertical reports). `null` (`N/A`) when unknown. |
@@ -648,6 +650,13 @@ more, even for its owner.
 address space and says little about RAM, so a search with `--min-vm` can match a
 process that uses little RAM. One KB is 1024 bytes. CPU times become `null`
 (`N/A`) only if the system clock tick rate cannot be queried.
+
+A process that was moved to swap has a small `rss`. `swap` shows how much of it
+is there. To find the processes with the most memory in swap, run this command.
+
+```bash
+./processAnalyzer list --sort-by swap --sort-order desc --count 10 --columns pid,user,name,swap,rss
+```
 
 ### Command JSON Formats
 
