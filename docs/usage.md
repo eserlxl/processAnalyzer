@@ -603,7 +603,8 @@ and `summary`, print control characters and invalid UTF-8 bytes in names,
 arguments, and paths as `\n`, `\t`, `\r`, or `\xNN`, so a process cannot send
 control codes to the terminal or split a row. Each byte of a Unicode text
 direction control appears as `\xNN`. `--field` and CSV print the raw
-bytes. JSON and NDJSON write control characters and the line ends U+2028 and U+2029 as
+bytes for other programs, and control codes in them take effect on a terminal.
+JSON and NDJSON write control characters and the line ends U+2028 and U+2029 as
 escapes such as `\u001b`, preserve other valid UTF-8, and replace each invalid
 byte in text with U+FFFD. A one-column CSV writes an empty value as `""`, so the
 row can be read as one field. At command completion, an output write failure

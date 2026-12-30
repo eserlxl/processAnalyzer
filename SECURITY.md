@@ -27,4 +27,6 @@ Remove passwords and secrets from command lines and environments before you send
 
 ## What does not count
 
-`processAnalyzer` shows what the kernel lets its user read (for example, command lines or process metadata of other users that `/proc` exposes).
+- `processAnalyzer` shows what the kernel lets its user read (for example, command lines or process metadata of other users that `/proc` exposes).
+- `--field` and CSV output contain the raw bytes of names, arguments, and paths, because they are made for other programs and not for a terminal.
+- `renice` and `affinity` use the numeric PID, so they can reach a new process that has reused it. So can `signal`, but only on Linux before 5.3 or where a system call filter blocks `pidfd_open`.
