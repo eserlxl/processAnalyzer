@@ -823,7 +823,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |
 | `--affinity` | Show the CPU cores that the process's main thread may run on. |
-| `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. The line of a regular file ends with its size in bytes, as in `/var/log/app.log (deleted), 6291456 B`. |
+| `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. The line of a regular file ends with its size in bytes, as in `/var/log/app.log (deleted), 6291456 B`. A sparse file takes less disk space than that. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are usually not included. |
 | `--maps` | Show memory mappings: hexadecimal address range (end excluded), permissions (read, write, execute, then `p` for private or `s` for shared), and a file path, a label such as `[heap]`, or nothing. |
@@ -880,6 +880,7 @@ If `/proc` contains no process directories at all (for example when it is not mo
 - **Privileges and containers:** Without root, the program cannot read details such as open files, environments, memory maps, I/O counters, or sockets of other users' processes (and some of your own, such as set-user-ID programs). Use `sudo` when you need them; root in a container may still lack `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`.
 - **Capabilities and `sudo` rules:** Do not give the program file capabilities (such as `setcap cap_sys_ptrace+ep`) while every user may run it: each of them could then read the environments and memory maps of all processes. A `sudo` rule that allows the program allows `signal`, `renice`, and `affinity` as well; name the allowed commands in the rule, for example `list` and `system`.
 - **Sensitive output:** Command lines and environment variables can contain passwords. Review an export before sharing it.
+- **CSV in a spreadsheet:** Every user chooses the names and command lines of their processes. Import such columns as text, because a spreadsheet can take a value that starts with `=` for a formula.
 
 ---
 
