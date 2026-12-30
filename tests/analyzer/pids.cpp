@@ -166,26 +166,30 @@ TEST(ProcRootErrorTest, NormalProcessLookupDoesNotOpenProcDirectory) {
     const ProcessAnalyzer analyzer(mockProc.getPath());
     ASSERT_GE(::inotify_add_watch(events.get(), analyzer.getProcPath().c_str(), IN_OPEN), 0);
 
-    ASSERT_TRUE(analyzer.getProcessDetails(kPidB).has_value());
-    ASSERT_TRUE(analyzer.getParentProcess(kPidB).has_value());
-    ASSERT_TRUE(analyzer.getProcessOpenFileDetails(kPidB).has_value());
-    ASSERT_TRUE(analyzer.getNetworkConnections(kPidB).has_value());
-
     constexpr std::size_t bufSize = (sizeof(inotify_event) + NAME_MAX + 1) * 8;
     alignas(inotify_event) std::array<char, bufSize> buffer{};
-    int rootOpens = 0;
-    while (true) {
-        const ssize_t bytesRead = ::read(events.get(), buffer.data(), buffer.size());
-        if (bytesRead < 0) {
-            ASSERT_EQ(errno, EAGAIN);
-            break;
-        }
-        std::size_t offset = 0;
-        while (std::cmp_less(offset, bytesRead)) {
-            inotify_event event{};
-            std::memcpy(&event, buffer.data() + offset, sizeof(event));
-            if (event.len == 0) ++rootOpens;
-            offset += sizeof(event) + event.len;
+    int rootOpens = 1;
+    // A program that searches the temporary folder opens this one as well.
+    for (int attempts = 5; rootOpens != 0 && attempts > 0; --attempts) {
+        ASSERT_TRUE(analyzer.getProcessDetails(kPidB).has_value());
+        ASSERT_TRUE(analyzer.getParentProcess(kPidB).has_value());
+        ASSERT_TRUE(analyzer.getProcessOpenFileDetails(kPidB).has_value());
+        ASSERT_TRUE(analyzer.getNetworkConnections(kPidB).has_value());
+
+        rootOpens = 0;
+        while (true) {
+            const ssize_t bytesRead = ::read(events.get(), buffer.data(), buffer.size());
+            if (bytesRead < 0) {
+                ASSERT_EQ(errno, EAGAIN);
+                break;
+            }
+            std::size_t offset = 0;
+            while (std::cmp_less(offset, bytesRead)) {
+                inotify_event event{};
+                std::memcpy(&event, buffer.data() + offset, sizeof(event));
+                if (event.len == 0) ++rootOpens;
+                offset += sizeof(event) + event.len;
+            }
         }
     }
     EXPECT_EQ(rootOpens, 0);

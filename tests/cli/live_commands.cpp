@@ -373,7 +373,7 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     ParsedArguments args;
     args.command = "top";
     args.topCount = limit;
-    const auto checkReads = [&] {
+    const auto checkReads = [&](this const auto& self, int attempts = 5) -> void {
         const auto output = commandOutput(mockRootPath, args);
         EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
         EXPECT_EQ(output.contains("CMDLINE"), !args.selectedColumns.empty());
@@ -400,6 +400,8 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
                 else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
             }
         }
+        // A program that searches the temporary folder opens this one as well.
+        if (rootOpens > 1 && attempts > 1) return self(attempts - 1);
         EXPECT_EQ(rootOpens, 1);
         EXPECT_EQ(systemStatOpens, args.selectedColumns.empty() ? 0 : 1);
         EXPECT_EQ(statOpens, args.name ? 3 : 2);
