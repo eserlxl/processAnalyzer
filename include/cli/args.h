@@ -93,7 +93,7 @@ struct SortFieldSpec {
 
 void printUsage();
 
-// True when any process filter accepted by `top` is set; keep in sync with makeProcessFilter.
+// True when a filter other than the connection filters is set; keep in sync with makeProcessFilter.
 // Without filters, `top` needs only PIDs and stat/io for CPU and I/O sampling.
 // Selected columns can require full records afterward. Memory ranking always reads them.
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);

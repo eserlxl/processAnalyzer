@@ -874,7 +874,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
 
     EXPECT_NE(out.find("--count"), std::string::npos);
     EXPECT_NE(out.find("--io"), std::string::npos);
-    EXPECT_NE(out.find("--mem"), std::string::npos);
+    EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  --mem +[^\n]*Excludes --io and --sample)")));
     EXPECT_TRUE(out.contains("--sample <MS>"));
     EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));

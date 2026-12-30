@@ -534,7 +534,7 @@ void printUsage() {
               << "\nTop command options:\n"
               << "  --count <N>              Limit the ranking to the top N processes (default 15)\n"
               << "  --io                     Rank by disk I/O instead of CPU\n"
-              << "  --mem                    Rank by resident memory (no sampling delay; excludes --io)\n"
+              << "  --mem                    Rank by resident memory without sampling. Excludes --io and --sample.\n"
               << "  --output json            Emit the ranking as a JSON array\n"
               << "  --output ndjson          Write one JSON object per process with report_time in UTC.\n"
               << "\nGeneral options:\n"

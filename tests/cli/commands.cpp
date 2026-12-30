@@ -350,15 +350,39 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
         "0: 00000000000000000000000000000000:1F92 00000000000000000000000000000000:0000 07 "
         "00000000:00000000 00:00000000 00000000 1000 0 10004\n");
 
-    expectPid("--local-port", "8080", parentPid);
-    expectPid("--remote-port", "53", workerPid);
-    expectPid("--remote-addr", "10.0.0", workerPid);
-    expectPid("--remote-addr-regex", R"(^10\.)", workerPid);
-    expectPid("--net-protocol", "tcp", parentPid);
-    expectPid("--net-protocol", "udp", workerPid);
-    expectPid("--net-protocol", "tcp6", tcp6Pid);
-    expectPid("--net-protocol", "udp6", udp6Pid);
-    expectPid("--net-state", "listen", parentPid);
+    // The summary has no PIDs, so give each process its PID in KB of resident memory.
+    for (const int pid : {parentPid, workerPid, tcp6Pid, udp6Pid}) {
+        mockProc->createStatus(pid, {{"VmRSS", std::to_string(pid) + " kB"}});
+        mockProc->createIo(pid, {});
+    }
+    const auto check = [&](const char* option, const char* value, int pid) {
+        expectPid(option, value, pid);
+        for (auto words : std::to_array<std::vector<std::string>>({
+                 {"summary"}, {"top", "--mem"}, {"top", "--sample", "1"}, {"top", "--io", "--sample", "1"},
+             })) {
+            words.insert(words.end(), {option, value, "-o", "ndjson"});
+            SCOPED_TRACE(testing::PrintToString(words));
+            const auto args = parseCommand(words);
+            ASSERT_TRUE(args);
+            const auto output = commandOutput(mockRootPath, *args);
+            if (args->command == "summary") {
+                EXPECT_TRUE(output.contains(R"("process_count": 1,)")) << output;
+                EXPECT_TRUE(output.contains(std::format(R"("total_rss_kb": {},)", pid))) << output;
+            } else {
+                EXPECT_EQ(std::ranges::count(output, '\n'), 1) << output;
+                EXPECT_TRUE(output.contains(std::format(R"("pid": {},)", pid))) << output;
+            }
+        }
+    };
+    check("--local-port", "8080", parentPid);
+    check("--remote-port", "53", workerPid);
+    check("--remote-addr", "10.0.0", workerPid);
+    check("--remote-addr-regex", R"(^10\.)", workerPid);
+    check("--net-protocol", "tcp", parentPid);
+    check("--net-protocol", "udp", workerPid);
+    check("--net-protocol", "tcp6", tcp6Pid);
+    check("--net-protocol", "udp6", udp6Pid);
+    check("--net-state", "listen", parentPid);
 }
 
 std::string withoutReportTime(const std::string& line) {
