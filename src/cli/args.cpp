@@ -613,7 +613,7 @@ void printUsage() {
               << "\nProcess filters for list, name, user, top and summary:\n"
               << "  --name <name>            Match part of a process name, ignoring ASCII case (not for name)\n"
               << "  -u, --user <username>    Filter processes by username or user ID (not for user)\n"
-              << "  -s, --state <char>       Filter processes by state (e.g., 'R', 'S', 'Z')\n"
+              << "  -s, --state <char,...>   Match any state, e.g. R,D or T,t (commas without spaces)\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"
               << "  --min-rss <KB>           Filter processes with RSS >= KB\n"
@@ -764,14 +764,20 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--state" || arg == "-s") {
             const auto value = readValue("--state");
             if (!value) return std::nullopt;
-            const std::string state = *value == "t" ? "t" : utils::toUpper(*value);
             constexpr std::string_view validStates = "RSDTtZXxKWPI";
-            if (state.size() != 1 || !validStates.contains(state)) {
-                std::cerr << "Error: Invalid state '" << *value
-                          << "'. Use R, S, D, T, t, Z, X, x, K, W, P, or I.\n";
-                return std::nullopt;
+            for (const auto& part : utils::split(*value, ',')) {
+                const auto state = part == "t" ? part : utils::toUpper(part);
+                if (state.size() != 1 || !validStates.contains(state)) {
+                    std::cerr << "Error: Invalid state '" << part
+                              << "'. Use R, S, D, T, t, Z, X, x, K, W, P, or I.\n";
+                    return std::nullopt;
+                }
+                args.states.insert(state.front());
             }
-            args.stateFilter = state.front();
+            if (args.states.size() == 1) {
+                args.stateFilter = *args.states.begin();
+                args.states.clear();
+            }
         } else if (arg == "--sort-by") {
             const auto candidate = attachedValue.value_or(i + 1 < cliArgs.size() ? cliArgs[i + 1] : "");
             if (candidate.starts_with('-') && stringToProcessSortField(candidate.substr(1))) {
@@ -943,7 +949,7 @@ bool hasStaticProcessFilter(const ParsedArguments& args) {
     // Keep in sync with makeProcessFilter so top applies every static criterion.
     return args.pid || !args.pids.empty() || args.name || args.nameRegexPattern || args.cmdlineFilter ||
            args.cmdlineRegexPattern || args.executablePathFilter ||
-           args.executablePathRegexPattern || args.user || args.stateFilter ||
+           args.executablePathRegexPattern || args.user || args.stateFilter || !args.states.empty() ||
            args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||
            args.minVmKb || args.maxVmKb || args.minThreads || args.maxThreads ||
            args.minPriority || args.maxPriority;

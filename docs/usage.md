@@ -368,7 +368,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
-| `--state <char>`, `-s <char>` | Filter by process state. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state t` |
+| `--state <char,...>`, `-s <char,...>` | Match any listed state. Separate letters with commas and no spaces. Each state counts once. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state R,D` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
@@ -390,6 +390,10 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). TCP does not include TCP6, the protocol of a server that listens on `[::]` for IPv6 and IPv4 clients. | `--net-protocol tcp` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. A UDP socket that waits for data is UNCONN, not LISTEN. | `--net-state listen` |
+
+Use `list --state R,D` to see running or runnable processes and those in
+uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
+for stopped and traced processes.
 
 Filters for executable paths and connections skip processes that may not be
 inspected, which without root are those of all other users and some of your own,

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--pid` takes several process IDs in `list`, `name`, `user`, `top`, and `summary`, as in `--pid 241,270`.
 - `show PID --ancestors` shows the parent of a process, the parent of that one, and so on.
 - `list`, `name`, and `user` accept `--columns` with `--output tree` and show the columns before the indented names.
+- `--state` accepts several states, as in `--state R,D` or `-s T,t`.
 
 ### Changed
 

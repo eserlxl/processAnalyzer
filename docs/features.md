@@ -17,6 +17,7 @@
 `list`, `name`, `user`, `top`, and `summary` accept these [process filters](usage.md#filtering-options).
 `name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
 Use `--pid 241,270` to select several processes in one report. Separate positive PIDs with commas and no spaces.
+Use `--state R,D` for the states that contribute to the load average or `-s T,t` for both kinds of stop.
 
 | Match | Options |
 | :--- | :--- |

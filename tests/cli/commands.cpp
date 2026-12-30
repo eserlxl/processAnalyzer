@@ -676,6 +676,17 @@ TEST_F(CliCommandsTest, ListDistinguishesTracingStopFromStop) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "200\n");
+
+    mockProc.buildProcess(300).create();
+    const auto stopped = parseCommand({"list", "-s", "T,t,T", "--field", "pid"});
+    ASSERT_TRUE(stopped);
+    EXPECT_EQ(commandOutput(mockProc.getPath(), *stopped), "100\n200\n");
+
+    const auto summary = parseCommand({"summary", "--state=t,r", "--pid", "100,200", "-o", "json"});
+    ASSERT_TRUE(summary);
+    const auto output = commandOutput(mockProc.getPath(), *summary);
+    EXPECT_TRUE(output.contains(R"("by_state": {"t": 1})")) << output;
+    EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
 TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
@@ -1064,9 +1075,15 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
     }
 
     args.name.reset();
-    args.pids = {parentPid, absentPid};
+    args.states = {'S', 'D'};
     args.networkProtocol = "TCP";
     args.networkState = "LISTEN";
+    err.str("");
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
+
+    args.states.clear();
+    args.pids = {parentPid, absentPid};
     err.str("");
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(err.str().empty()) << err.str();

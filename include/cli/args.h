@@ -23,6 +23,7 @@ struct ParsedArguments {
     std::optional<std::string> name;
     std::optional<std::string> user;
     std::optional<char> stateFilter;
+    std::set<char> states;
     std::optional<ProcessSortField> sortBy;
     SortOrder sortOrder = SortOrder::asc; // Default to ascending
     bool briefMode = false;

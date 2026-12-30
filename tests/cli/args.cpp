@@ -131,6 +131,18 @@ TEST(ArgsTest, ParseCommandLineWithStateFilter) {
     EXPECT_EQ(parsed->command, "list");
     ASSERT_TRUE(parsed->stateFilter);
     EXPECT_EQ(*parsed->stateFilter, 'R');
+    EXPECT_TRUE(parsed->states.empty());
+
+    const auto list = parseCommand({"top", "-s", "d,R,D,T,t"});
+    ASSERT_TRUE(list);
+    EXPECT_FALSE(list->stateFilter);
+    EXPECT_EQ(list->states, (std::set<char>{'D', 'R', 'T', 't'}));
+    EXPECT_TRUE(hasStaticProcessFilter(*list));
+
+    const auto single = parseCommand({"list", "--state=r,R"});
+    ASSERT_TRUE(single);
+    EXPECT_EQ(single->stateFilter, 'R');
+    EXPECT_TRUE(single->states.empty());
 }
 
 TEST(ArgsTest, ParseCommandLineWithHelp) {
@@ -580,6 +592,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "root"},
         {"list", "--uid", "1000"},
         {"list", "--state", "Z"},
+        {"list", "--state", "R,D"},
         {"list", "--cmdline", "worker"},
         {"list", "--exec-path", "/usr/bin"},
         {"list", "--name-regex", "^(fire|chrom)"},
@@ -917,6 +930,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));
     EXPECT_TRUE(out.contains("-p, --pid <pid,...>"));
+    EXPECT_TRUE(out.contains("-s, --state <char,...>"));
     EXPECT_TRUE(out.contains("commas without spaces. For show, give one PID."));
     // The --watch line must name the top command, not only system.
     const std::string::size_type watchPos = out.find("--watch");
@@ -1392,6 +1406,12 @@ TEST_F(OptionValueTest, PreservesTracingStopAndValidatesOtherStates) {
     }
     expectRejection({"list", "--state", "A"}, {"Invalid state", "'A'"});
     expectRejection({"list", "--state="}, {"Invalid state ''"});
+    for (const auto& [list, part] : std::to_array<std::pair<const char*, const char*>>({
+             {",R", ""}, {"R,", ""}, {"R,,D", ""}, {"R,q,D", "q"}, {"R,DS", "DS"},
+             {"R, D", " D"}, {"R ,D", "R "}, {"R,D\t", "D\t"},
+         })) {
+        expectRejection({"list", "-s", list}, {std::format("Invalid state '{}'", part)});
+    }
 }
 
 TEST_F(OptionValueTest, RejectsNegativePpidMemoryAndThreadLimits) {
