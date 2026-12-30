@@ -128,11 +128,11 @@ utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::snapshot() const {
 std::generator<ProcessInfo> ProcessAnalyzer::streamProcessesFrom(ProcessAnalyzer analyzer) {
     auto pids = analyzer.getPids();
     if (!pids) co_return;
-    auto context = analyzer.makeProcessRecordContext();
+    auto context = Internal::makeProcessRecordContext(analyzer);
     for (int pid : *pids) {
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        auto detailsResult = analyzer.readProcessDetails(pid, context);
+        auto detailsResult = Internal::readProcessDetails(analyzer.procPath, pid, context);
         if (detailsResult) {
             co_yield detailsResult.value();
         }
@@ -170,14 +170,14 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcessesFrom(
     // Filter-only path: stream lazily without buffering all processes.
     auto pids = analyzer.getPids();
     if (!pids) co_return;
-    auto context = analyzer.makeProcessRecordContext();
+    auto context = Internal::makeProcessRecordContext(analyzer);
     // The caller can take any time between two matches, so a later process can use a socket that is too new for old tables.
     constexpr std::chrono::milliseconds maxTableAge{100};
     Internal::SocketTableCache sockets{.procPath = analyzer.procPath, .maxTableAge = maxTableAge};
     for (int pid : *pids) {
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        auto detailsResult = analyzer.readProcessDetails(pid, context);
+        auto detailsResult = Internal::readProcessDetails(analyzer.procPath, pid, context);
         if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets).value_or(false)) {
             co_yield *detailsResult;
         }

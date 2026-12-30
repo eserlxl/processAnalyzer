@@ -33,6 +33,18 @@ utils::Result<int> openDirectory(const fs::path& path) {
     return fd;
 }
 
+std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError) {
+    if (ec == std::errc::no_such_file_or_directory || ec == std::errc::no_such_process) {
+        return utils::make_error_code(missingError);
+    }
+    // A proc filesystem mounted with hidepid=1 answers EPERM.
+    if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted) {
+        return utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
+    }
+    if (ec == std::errc::not_a_directory) return utils::make_error_code(utils::UtilsError::notADirectory);
+    return ec;
+}
+
 } // namespace
 
 utils::Result<ProcessDirectory> ProcessDirectory::open(const fs::path& procPath, pid_t pid) {
@@ -111,18 +123,6 @@ std::string ProcessRecordContext::userName(uid_t uid) {
     if (error != 0 && ++failedLookups[uid] < maxFailedLookups) return std::to_string(uid);
     // An unknown user ID is remembered too, so one scan asks for it only once.
     return userNames.try_emplace(uid, account != nullptr ? account->pw_name : std::to_string(uid)).first->second;
-}
-
-std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError) {
-    if (ec == std::errc::no_such_file_or_directory || ec == std::errc::no_such_process) {
-        return utils::make_error_code(missingError);
-    }
-    // A proc filesystem mounted with hidepid=1 answers EPERM.
-    if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted) {
-        return utils::make_error_code(utils::UtilsError::analyzerPermissionDenied);
-    }
-    if (ec == std::errc::not_a_directory) return utils::make_error_code(utils::UtilsError::notADirectory);
-    return ec;
 }
 
 std::error_code processDirectoryError(const fs::path& procPath, const std::error_code& ec) {

@@ -182,11 +182,7 @@ utils::Result<void> Internal::ProcessDirectory::readIo(ProcessInfo& info) const 
 }
 
 utils::Result<ProcessInfo> ProcessAnalyzer::getProcessDetails(int pid) const {
-    auto context = makeProcessRecordContext();
-    return readProcessDetails(pid, context);
-}
-
-utils::Result<ProcessInfo> ProcessAnalyzer::readProcessDetails(int pid, Internal::ProcessRecordContext& context) const {
+    auto context = Internal::makeProcessRecordContext(*this);
     return Internal::readProcessDetails(procPath, pid, context);
 }
 

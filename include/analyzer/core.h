@@ -27,10 +27,6 @@
 
 namespace process_analyzer {
 
-namespace Internal { // NOLINT(readability-identifier-naming) -- existing internal namespace name used across analyzer sources
-struct ProcessRecordContext;
-}
-
 class ProcessAnalyzer {
 public:
     ProcessAnalyzer() : ProcessAnalyzer("/proc") {}
@@ -107,8 +103,6 @@ private:
     [[nodiscard]] static std::generator<ProcessInfo> streamProcessesFrom(ProcessAnalyzer analyzer);
     [[nodiscard]] static std::generator<ProcessInfo> streamQueryProcessesFrom(
         ProcessAnalyzer analyzer, ProcessFilter filter, ProcessSortField sortBy, SortOrder sortOrder);
-    [[nodiscard]] Internal::ProcessRecordContext makeProcessRecordContext() const;
-    [[nodiscard]] utils::Result<ProcessInfo> readProcessDetails(int pid, Internal::ProcessRecordContext& context) const;
 
     std::filesystem::path procPath;
 };

@@ -146,10 +146,6 @@ utils::Result<long> ProcessAnalyzer::getSystemClockTicksPerSecond() {
     return ticks;
 }
 
-Internal::ProcessRecordContext ProcessAnalyzer::makeProcessRecordContext() const {
-    return Internal::makeProcessRecordContext(*this);
-}
-
 Internal::ProcessRecordContext Internal::makeProcessRecordContext(const ProcessAnalyzer& analyzer) {
     const auto bootTime = analyzer.getSystemBootTimeUnix();
     const auto clockTicks = ProcessAnalyzer::getSystemClockTicksPerSecond();
