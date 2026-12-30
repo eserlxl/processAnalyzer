@@ -873,7 +873,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(out.find("--count"), std::string::npos);
-    EXPECT_NE(out.find("--io"), std::string::npos);
+    EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  --io +[^\n]*CPU%[^\n]*same sample)")));
     EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  --mem +[^\n]*Excludes --io and --sample)")));
     EXPECT_TRUE(std::regex_search(out, std::regex(
         R"(\n  --output json +Emit the ranking as a JSON array\n  --output ndjson +Write one JSON object per process )")));

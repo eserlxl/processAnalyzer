@@ -225,10 +225,40 @@ TEST_F(UsageSamplingTest, TopShowsFifteenEqualValuesInPidOrder) {
     }
 }
 
+TEST_F(CliCommandsTest, TopByIoShowsCpuOfBusyChild) {
+    auto parsed = parseCommand({"top", "--io", "--sample", "500", "-o", "ndjson"});
+    ASSERT_TRUE(parsed);
+    const auto parent = ::getpid();
+    const auto child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        while (::getppid() == parent) {}
+        ::_exit(0);
+    }
+    parsed->pid = child;
+    const std::regex cpu(R"("write_bytes_per_sec": (?:\d+|null), "cpu_percent": ([0-9.]+), )");
+    bool busy = false;
+    // A busy host can leave the child without a full tick in one sample.
+    for (int attempt = 0; attempt < 3 && !busy; ++attempt) {
+        const auto output = commandOutput("/proc", *parsed);
+        std::smatch match;
+        if (!std::regex_search(output, match, cpu)) {
+            ADD_FAILURE() << output;
+            break;
+        }
+        const double share = std::stod(match[1]);
+        busy = share > 0 && share <= 110; // One thread, allowing for tick rounding.
+    }
+    EXPECT_EQ(::kill(child, SIGKILL), 0);
+    EXPECT_EQ(::waitpid(child, nullptr, 0), child);
+    EXPECT_TRUE(busy);
+}
+
 TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
     constexpr unsigned long long unit = 1'000'000'000'000'000; // more digits than a column has
     constexpr int bothPid = 300;
     const auto zero = MockProc::ProcIoStats{}.toString();
+    const auto ticks = static_cast<unsigned long>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
     for (const bool json : {false, true}) {
         SCOPED_TRACE(json ? "json" : "table");
         mockProc->buildProcess(parentPid).withName("reader").withIoStats({.readBytes = 4 * unit}).create();
@@ -238,7 +268,11 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
                                : parseCommand({"top", "--io"});
         ASSERT_TRUE(args);
         std::vector<std::jthread> firstReads;
-        for (const int pid : {parentPid, workerPid, bothPid}) {
+        // Only a CPU sample spanning the first I/O read sees this second of CPU time.
+        firstReads.push_back(serveFirstReads(mockRootPath / std::to_string(parentPid) / "io", zero, 1, [&] {
+            mockProc->createStat(parentPid, {.pid = parentPid, .comm = "reader", .utime = ticks});
+        }));
+        for (const int pid : {workerPid, bothPid}) {
             firstReads.push_back(serveFirstReads(mockRootPath / std::to_string(pid) / "io", zero));
         }
         const auto start = std::chrono::steady_clock::now();
@@ -251,15 +285,23 @@ TEST_F(UsageSamplingTest, TopByIoAddsReadsAndWrites) {
 
         // Each process has its own time between two reads, so the printed rates decide which order is right.
         const std::regex row(json
-            ? R"("read_bytes_per_sec": ([0-9]+), "write_bytes_per_sec": ([0-9]+), "name": "([a-z]+))"
-            : R"(\n[0-9]+ +([0-9]+) +([0-9]+) +([a-z]+))");
+            ? R"("read_bytes_per_sec": (\d+), "write_bytes_per_sec": (\d+), "cpu_percent": ([0-9.]+), "name": "([a-z]+))"
+            : R"(\n\d+ +(\d+) +(\d+) +(\d+\.\d) +([a-z]+))");
         std::vector<unsigned long long> sums;
         for (std::sregex_iterator match(output.begin(), output.end(), row), end; match != end; ++match) {
             const auto read = std::stoull((*match)[1]);
             const auto written = std::stoull((*match)[2]);
-            const auto bytes = (*match)[3] == "both" ? 3 * unit : 4 * unit;
-            expectRate(read, (*match)[3] == "writer" ? 0 : bytes);
-            expectRate(written, (*match)[3] == "reader" ? 0 : bytes);
+            const auto percent = std::stod((*match)[3]);
+            const auto name = (*match)[4].str();
+            const auto bytes = name == "both" ? 3 * unit : 4 * unit;
+            expectRate(read, name == "writer" ? 0 : bytes);
+            expectRate(written, name == "reader" ? 0 : bytes);
+            if (name == "reader") {
+                EXPECT_GE(percent, (100.0 / elapsed.count()) - 0.05) << output;
+                EXPECT_LE(percent, 200.05) << output;
+            } else {
+                EXPECT_EQ(percent, 0.0) << output;
+            }
             sums.push_back(read + written);
         }
         EXPECT_EQ(sums.size(), 3U) << output;
@@ -288,7 +330,7 @@ TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking
         args->topByIo = io;
         args->noTruncateCmdline = false;
         const auto text = commandOutput(mockRootPath, *args);
-        EXPECT_TRUE(text.contains(mem ? "RSS (KB)" : io ? "Write B/s" : "CPU%")) << text;
+        EXPECT_TRUE(text.contains(mem ? "RSS (KB)" : io ? "Write B/s    CPU%" : "CPU%")) << text;
         EXPECT_TRUE(text.contains("USER") && text.contains("CMDLINE")) << text;
         EXPECT_FALSE(text.contains("NAME")) << text;
         EXPECT_TRUE(std::regex_search(text, owner)) << text;
@@ -296,7 +338,10 @@ TEST_F(UsageSamplingTest, TopColumnsShowTheOwnerAndEscapeArgumentsInEveryRanking
         EXPECT_EQ(std::ranges::count(text, '\n'), 3);
         EXPECT_TRUE(text.ends_with("~\n")) << text;
         std::istringstream lines(text);
-        for (std::string line; std::getline(lines, line);) EXPECT_LE(line.size(), 80U) << line;
+        for (std::string line; std::getline(lines, line);) {
+            EXPECT_LE(line.size(), 80U) << line;
+            if (io && line.starts_with("200 ")) { EXPECT_EQ(line.size(), 80U) << line; }
+        }
 
         args->noTruncateCmdline = true;
         const auto full = commandOutput(mockRootPath, *args);
@@ -323,7 +368,7 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
     mockProc->createCmdline(workerPid, {});
     EXPECT_EQ(commandOutput(mockRootPath, *args),
               "[{\"pid\": 200, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
-              "\"rss_kb\": 300, \"uid\": null, \"user\": null, \"cmdline\": \"\"}]\n");
+              "\"cpu_percent\": 0, \"rss_kb\": 300, \"uid\": null, \"user\": null, \"cmdline\": \"\"}]\n");
 
     const auto onlyPid = parseCommand({"top", "--mem", "--columns", "pid", "-o", "json"});
     ASSERT_TRUE(onlyPid);
@@ -559,7 +604,7 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
     });
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_EQ(out.str(), "[{\"pid\": 300, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
-                         "\"name\": \"other worker\"}]\n");
+                         "\"cpu_percent\": 0, \"name\": \"other worker\"}]\n");
 }
 
 TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
@@ -581,8 +626,8 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
         EXPECT_EQ(out.str(), byIo ? "=== Top processes by disk I/O (500 ms sample) ===\n"
-                                    "PID           Read B/s     Write B/s  NAME\n"
-                                    "200                N/A           N/A  python3\n"
+                                    "PID           Read B/s     Write B/s    CPU%  NAME\n"
+                                    "200                N/A           N/A     0.0  python3\n"
                                   : "=== Top processes by CPU (500 ms sample) ===\n"
                                     "PID         CPU%  NAME\n"
                                     "200          0.0  python3\n");
@@ -969,7 +1014,7 @@ TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
             continue;
         }
         const auto fields = byIo
-            ? R"("pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "name": "parent")"
+            ? R"("pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": 0, "name": "parent")"
             : R"("disk_usage": \[\])";
         const std::regex row(std::string(R"re(\{"report_time": "(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", )re")
                              + fields + R"(\}\n)");
@@ -1324,7 +1369,7 @@ TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
     // Only the first frame can read the counters of the worker, and the third one ends the command.
     class FrameBuffer : public StopOnSecondMarkerBuf {
     public:
-        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("N/A  worker\n"), counters(std::move(path)) {}
+        explicit FrameBuffer(fs::path path) : StopOnSecondMarkerBuf("N/A     0.0  worker\n"), counters(std::move(path)) {}
 
         int sync() override {
             fs::remove(counters);
@@ -1718,15 +1763,18 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
 
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
-    EXPECT_TRUE(out.str().ends_with("0             0  worker\n100                N/A           N/A  parent\n")) << out.str();
+    EXPECT_TRUE(out.str().ends_with("0             0     0.0  worker\n"
+                                    "100                N/A           N/A     0.0  parent\n")) << out.str();
 
     out.str("");
     err.str("");
     args.outputFormat = "json";
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
-    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}, "
-                         "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, \"name\": \"parent\"}]\n");
+    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, "
+                         "\"cpu_percent\": 0, \"name\": \"worker\"}, "
+                         "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
+                         "\"cpu_percent\": 0, \"name\": \"parent\"}]\n");
 
     // The note matters most when the limit hides these processes.
     out.str("");
@@ -1749,7 +1797,8 @@ TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
              std::tuple{true, false, true, "[]\n"},
              std::tuple{false, false, false, "=== Top processes by CPU (500 ms sample) ===\nPID         CPU%  NAME\n"},
              std::tuple{false, false, true, "[]\n"},
-             std::tuple{false, true, false, "=== Top processes by disk I/O (500 ms sample) ===\nPID           Read B/s     Write B/s  NAME\n"},
+             std::tuple{false, true, false, "=== Top processes by disk I/O (500 ms sample) ===\n"
+                                            "PID           Read B/s     Write B/s    CPU%  NAME\n"},
              std::tuple{false, true, true, "[]\n"},
          }) {
         SCOPED_TRACE(expected);

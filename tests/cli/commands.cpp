@@ -440,7 +440,8 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
     };
     check({"top", "--sample", "1"}, "[{\"pid\": 200, \"cpu_percent\": 0, \"name\": \"worker\"}]\n");
     check({"top", "--io", "--sample", "1"},
-          "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, \"name\": \"worker\"}]\n");
+          "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, "
+          "\"cpu_percent\": 0, \"name\": \"worker\"}]\n");
     check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
     check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
                        "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
@@ -1515,8 +1516,8 @@ TEST_F(MachineOutputTest, NdjsonWritesOneObjectPerLine) {
            R"({"pid": 200, "cpu_percent": 0, "rss_kb": 300, "name": "worker"})"});
     mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     args.topByIo = true;
-    check({R"({"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "rss_kb": 300, "name": "worker"})",
-           R"({"pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "rss_kb": 120, "name": "parent"})"});
+    check({R"({"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": 0, "rss_kb": 300, "name": "worker"})",
+           R"({"pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": 0, "rss_kb": 120, "name": "parent"})"});
     EXPECT_TRUE(err.str().starts_with("Note: some processes come last")) << err.str();
 }
 
@@ -1542,7 +1543,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
     for (const auto& [byMem, byIo, metric] : {
              std::tuple{true, false, R"("rss_kb": 400)"},
              std::tuple{false, false, R"("cpu_percent": 0)"},
-             std::tuple{false, true, R"("read_bytes_per_sec": null, "write_bytes_per_sec": null)"},
+             std::tuple{false, true, R"("read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": 0)"},
          }) {
         SCOPED_TRACE(metric);
         args.topByMem = byMem;

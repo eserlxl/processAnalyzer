@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 - `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
 - `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line. With `--watch`, `top` and `system` write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
+- `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON.
 
 ### Changed
 

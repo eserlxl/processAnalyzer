@@ -48,7 +48,10 @@ Searches by process name, command line, or executable path exclude the running \
 .IP "\fB\-\-count\fR \fIN\fR"
 Limit the ranking to the top \fIN\fR processes (at least 1; default 15).
 .IP "\fB\-\-io\fR"
-Rank by combined disk read and write byte rates instead of CPU. Excludes \fB\-\-mem\fR.
+Rank by the sum of the disk read and write rates in bytes per second.
+The rates are followed by the CPU share from the same sample (\fBcpu_percent\fR in JSON and NDJSON).
+Processes with unreadable I/O counters come last and still show their CPU share.
+Excludes \fB\-\-mem\fR.
 .IP "\fB\-\-mem\fR"
 Rank by resident memory with no sampling delay. Excludes \fB\-\-io\fR and \fB\-\-sample\fR.
 .IP "\fB\-\-output json\fR"

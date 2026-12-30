@@ -5,7 +5,7 @@
 - `list` shows readable processes. It is the default command. `name <text>` matches part of a process name and `user <username>` matches an owner.
 - `show <pid>`, `show --pid <pid>`, and `pid <pid>` show one process. [Inspection options](usage.md#inspection-options) add children, descendants, threads, open files, sockets, environment variables, memory maps, resource limits, cgroups, and CPU affinity.
 - `show --pid <pid> --perf [ms]` samples CPU use and disk I/O in two scans with one wait between them (200 ms by default).
-- `top` ranks processes by live CPU usage, disk I/O (`--io`), or resident memory (`--mem`). Set the row limit with `--count N` and choose [process details](usage.md#top-command) with `--columns`.
+- `top` ranks processes by live CPU usage, disk I/O (`--io`), or resident memory (`--mem`). With `--io`, it shows the read and write rates and CPU share from the same sample. Set the row limit with `--count N` and choose [process details](usage.md#top-command) with `--columns`.
 - `system` reports system information, uptime, load, CPU and memory use, filesystem space, disk I/O, network traffic, and system activity.
 - `--sample MS` sets the sample length in milliseconds for `top` and `top --io` (default 500) and for CPU usage and all rates in `system` (default 200). `top --mem` takes no sample.
 - `summary` reports counts by state, zombies, thread totals, and memory sums for all readable processes or those that match its filters. The RSS sum can count shared pages several times.

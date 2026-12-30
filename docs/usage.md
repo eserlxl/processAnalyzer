@@ -158,7 +158,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The counters of an ended child move to its parent when the parent collects its exit status, not when the child ends; the parent's rate can jump at that moment, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The table shows `Read B/s`, `Write B/s`, then `CPU%` from the same sample. When a parent collects a child's exit status, it inherits the child's I/O counters. A shell can therefore rank high without writing anything itself. Processes with unreadable I/O counters come last. Their rates appear as `N/A` in text and `null` in JSON and NDJSON. Their CPU share still appears. A note on standard error explains this. Without root, expect this for other users' processes and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Cannot be combined with `--io` or `--sample`.
 - `--sample MS` — set the sample length for CPU or disk I/O. Use whole milliseconds from 1 to 2147483647, as for `system`. Longer samples smooth out brief spikes. CPU time counts in clock ticks (usually 10 ms each), so a single tick in a sample of 20 ms already shows as 50%. Reading the processes before and after the sample takes a few milliseconds more, and rates use the time measured for each process.
 - `--columns <col1,col2,...>` — keep the PID and ranking values, then show the chosen [list columns](#column-reference) in place of the name. Include `name` to keep it. The PID and, with `--mem`, RSS appear only once, even if selected.
@@ -574,7 +574,7 @@ CPU and disk I/O use the sample length set by `--sample MS` (default 500 ms).
 | `report_time` | string (ISO 8601 UTC) | NDJSON only. Start of the ranking. |
 | `[].pid` | integer | Process ID. |
 | `[].name` | string | Process name. |
-| `[].cpu_percent` | number (%) | Share of one CPU over the sample (default mode). It can exceed 100. |
+| `[].cpu_percent` | number (%) | Share of one CPU over the sample (default and `--io` modes). It can exceed 100. |
 | `[].rss_kb` | integer (KB) | Resident set size in KB (`--mem` mode). |
 | `[].read_bytes_per_sec` | integer (bytes/s) or `null` | Storage read rate over the sample (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
 | `[].write_bytes_per_sec` | integer (bytes/s) or `null` | Storage write rate over the sample, including cancelled writes (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |

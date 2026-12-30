@@ -767,7 +767,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     });
     int metricWidth = cpuWidth;
     if (args.topByMem) metricWidth = ioWidth;
-    else if (args.topByIo) metricWidth = (2 * ioWidth) + 1;
+    else if (args.topByIo) metricWidth = (2 * (ioWidth + 1)) + cpuWidth;
     const auto fieldWidth = static_cast<std::size_t>(screenWidth - pidWidth - metricWidth - separatorWidth);
     const auto header = asJson ? std::string{} : topTableFields(columns, fieldWidth);
     const auto fields = [&](const ProcessInfo& info) {
@@ -851,7 +851,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
 
         const auto& procPath = analyzer.getProcPath();
-        const auto mode = args.topByIo ? ProcessUsageMode::diskIo : ProcessUsageMode::cpu;
+        const auto mode = args.topByIo ? ProcessUsageMode::cpuAndIo : ProcessUsageMode::cpu;
         // A direct PID lookup can open a thread directory that a listing of /proc omits.
         auto usages = filter.pidFilter ? analyzer.getProcessUsage(pids, sample, mode)
             : Internal::sampleListedProcesses(procPath, pids, sample, mode);
@@ -891,11 +891,9 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 << " (" << sample.count() << " ms sample) ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
             if (args.topByIo) {
-                out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s";
-            } else {
-                out << std::setw(cpuWidth) << "CPU%";
+                out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s" << ' ';
             }
-            out << header << "\n";
+            out << std::setw(cpuWidth) << "CPU%" << header << "\n";
         }
         const std::string unknownRate = asJson ? "null" : "N/A";
         std::size_t shown = 0;
@@ -914,19 +912,16 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 if (args.topByIo) {
                     out << R"(, "read_bytes_per_sec": )" << rateText(u.readBytesPerSec)
                         << R"(, "write_bytes_per_sec": )" << rateText(u.writeBytesPerSec);
-                } else {
-                    out << R"(, "cpu_percent": )" << u.cpuPercentage;
                 }
-                out << fields(*info) << objectEnd;
+                out << R"(, "cpu_percent": )" << u.cpuPercentage << fields(*info) << objectEnd;
             } else {
                 out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
                 if (args.topByIo) {
                     out << std::setw(ioWidth) << rateText(u.readBytesPerSec)
-                        << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec);
-                } else {
-                    out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage;
+                        << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec) << ' ';
                 }
-                out << fields(*info) << "\n";
+                out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage
+                    << fields(*info) << "\n";
             }
             ++shown;
         }
