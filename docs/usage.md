@@ -466,7 +466,7 @@ with its own network does not count. The exit status is still 1 when no process
 was found, which ends a script that uses `set -e`:
 
 ```bash
-# Does anybody listen on port 5432 here? Prints true or false, or null if a socket table cannot be read.
+# Does anybody listen on port 5432 here? Prints true or false, or null if that is unknown.
 report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
 jq .socket_found <<< "$report"
 ```
