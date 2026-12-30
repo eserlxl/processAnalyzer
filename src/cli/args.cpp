@@ -797,7 +797,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             return std::nullopt;
         }
         if (!scope->commands.contains(paddedCommand)) {
-            if (arg == "--network" && listingCommands.contains(paddedCommand)) {
+            if (arg == "--network" && filterCommands.contains(paddedCommand)) {
                 std::cerr << "Error: --network shows the sockets of one process (show, pid). "
                              "To search for a local port, use --local-port.\n";
             } else {

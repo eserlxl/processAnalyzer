@@ -311,6 +311,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {"list"}, {"name", "worker"}, {"user", "root"}, {"show"}, {"pid", "1"}, {"top"}, {"system"}, {"summary"},
         {"signal", "1", "0"}, {"renice", "1", "5"}, {"affinity", "1", "0"},
     });
+    const std::set<std::string> filterCommands{"list", "name", "user", "top", "summary"};
     const auto check = [&](std::initializer_list<std::string_view> allowed,
                            std::initializer_list<std::vector<std::string>> options) {
         for (const auto& command : commands) {
@@ -326,7 +327,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
                 } else if ((name == "pid" && pidOption) || (name == "name" && flag == "--name") ||
                            (name == "user" && (flag == "--user" || flag == "-u"))) {
                     expectParse(args, {"--" + name + " was given more than once."});
-                } else if (flag == "--network" && (name == "list" || name == "name" || name == "user")) {
+                } else if (flag == "--network" && filterCommands.contains(name)) {
                     expectParse(args, {"--network", "--local-port"});
                 } else {
                     expectParse(args, {std::format("{} cannot be used with the '{}' command.", flag, name)});
@@ -502,8 +503,6 @@ TEST_F(OptionScopeTest, RefusesUnsupportedOptionBeforeJudgingValue) {
     expectParse({"show", "1", "--name-regex", "["}, {"--name-regex cannot be used with the 'show' command."});
     expectParse({"list", "--perf", "0"}, {"--perf cannot be used with the 'list' command."});
     expectParse({"system", "--brief=yes"}, {"--brief cannot be used with the 'system' command."});
-    expectParse({"summary", "--network", "8080"}, {"--network cannot be used with the 'summary' command."});
-    expectParse({"top", "--network", "8080"}, {"--network cannot be used with the 'top' command."});
     expectParse({"show", "1", "--open-file"}, {"--open-file cannot be used with the 'show' command. Did you mean --open-files?"});
     expectParse({"top", "--open-files"}, {"--open-files cannot be used with the 'top' command. Did you mean --open-file?"});
     expectParse({"top", "--open-file=a", "--open-files"}, {"--open-files cannot be used with the 'top' command.\n"});
@@ -1729,7 +1728,7 @@ TEST_F(NetworkOptionTest, RefusesNetworkOnListingAndAcceptsLocalPort) {
     for (const auto& args : std::to_array<std::vector<std::string>>({
              {"--network"}, {"list", "--network"}, {"list", "--network", "8080"},
              {"list", "--network=8080"}, {"name", "worker", "--network", "8080"},
-             {"user", "sam", "--network"},
+             {"user", "sam", "--network"}, {"top", "--network", "8080"}, {"summary", "--network=8080"},
          })) {
         expectRejection(args, {message});
     }
