@@ -457,14 +457,15 @@ fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
 hold it. A note on standard error then says that a socket matches. It covers the
-network namespace of `processAnalyzer` and leaves out sockets that their program
-has closed, such as those in `TIME_WAIT`. For scripts, `summary` gives the same
-answer as `socket_found` in JSON and NDJSON. The exit status is still 1 when no
-process was found.
+network namespace of `processAnalyzer` and leaves out connections that no program
+holds, such as those in `TIME_WAIT` or `SYN_RECV`. For scripts, `summary` gives
+the same answer as `socket_found` in JSON and NDJSON. The exit status is still 1
+when no process was found, which can end a script with `set -e` or `pipefail`:
 
 ```bash
-# Does anybody listen on port 5432? Prints true or false.
-./processAnalyzer summary --local-port 5432 --net-state listen -o json | jq .socket_found
+# Does anybody listen on port 5432? Prints true or false, or null if the socket tables cannot be read.
+report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
+jq .socket_found <<< "$report"
 ```
 
 With `--net-protocol`, give one protocol, a pair with the same type
@@ -558,7 +559,8 @@ To compare snapshots, run `list --columns pid,start-ticks,name,rss -o json`.
 Within one boot and the same PID and time namespaces, `pid` and `start_ticks`
 together identify a process unless the kernel reuses the PID in the same clock
 tick. After a reboot the pair can repeat, above all for processes that start
-with the system. Add `start-time` to tell the two boots apart.
+with the system. To tell boots apart, save `/proc/sys/kernel/random/boot_id` with
+each snapshot.
 
 `list --field pid` prints one PID per line. Text values can contain line breaks.
 Use `--output ndjson` for one record per process, with one JSON object per
