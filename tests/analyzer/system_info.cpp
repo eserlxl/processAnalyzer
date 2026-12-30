@@ -26,15 +26,16 @@ protected:
 };
 
 TEST_F(GetSystemInfoTest, ParsesUptimeKernelAndHostname) {
+    constexpr auto version = "Linux version 6.1.0-test (gcc) #1 SMP";
     mockProc.createUptime(kUptimeSecs, kIdleSecs);
-    mockProc.createVersion("Linux version 6.1.0-test (gcc) #1 SMP");
+    mockProc.createVersion(version);
     mockProc.createFileAt("sys/kernel/hostname", "testhost\n");
 
     auto result = analyzer.getSystemInfo();
     ASSERT_TRUE(result.has_value());
     const SystemInfo& info = result.value();
     EXPECT_EQ(info.uptime, std::chrono::seconds(static_cast<long long>(kUptimeSecs)));
-    EXPECT_NE(info.kernelVersion.find("6.1.0"), std::string::npos);
+    EXPECT_EQ(info.kernelVersion, version);
     EXPECT_EQ(info.hostname, "testhost");
 }
 

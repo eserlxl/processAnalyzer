@@ -6,9 +6,12 @@
 #include "analyzer/process_model.h"
 #include "utils/testing_framework.h" // For MockProc
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <vector>
 
 using namespace process_analyzer;
@@ -116,4 +119,33 @@ TEST_F(GetProcessMemoryMapsTest, PreservesTrailingSpacesInPathname) {
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 1U);
     EXPECT_EQ((*result)[0].pathname, "/tmp/report ");
+}
+
+TEST(GetProcessMemoryMapsLiveTest, ReadsFirstAndLastMappedPages) {
+    const auto pageSizeResult = ::sysconf(_SC_PAGESIZE);
+    ASSERT_GT(pageSizeResult, 0);
+    const auto pageSize = static_cast<size_t>(pageSizeResult);
+    constexpr size_t pageCount = 200;
+    const auto length = pageCount * pageSize;
+    void* address = ::mmap(nullptr, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ASSERT_NE(address, MAP_FAILED);
+    const auto unmap = [length](void* ptr) { EXPECT_EQ(::munmap(ptr, length), 0); };
+    const std::unique_ptr<void, decltype(unmap)> region(address, unmap);
+    auto* const start = static_cast<char*>(region.get());
+
+    // Alternate permissions to keep adjacent pages in separate mappings.
+    for (size_t offset = 0; offset < length; offset += 2 * pageSize) {
+        ASSERT_EQ(::mprotect(start + offset, pageSize, PROT_READ), 0);
+    }
+
+    const auto maps = ProcessAnalyzer{}.getProcessMemoryMaps(::getpid());
+    ASSERT_TRUE(maps.has_value());
+    const auto containsPage = [&maps, pageSize](const char* page) {
+        const auto pageStart = reinterpret_cast<std::uintptr_t>(page);
+        return std::ranges::any_of(*maps, [pageStart, pageSize](const MemoryMapInfo& map) {
+            return map.startAddress <= pageStart && pageStart + pageSize <= map.endAddress;
+        });
+    };
+    EXPECT_TRUE(containsPage(start));
+    EXPECT_TRUE(containsPage(start + length - pageSize));
 }

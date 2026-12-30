@@ -5,6 +5,8 @@
 #include "analyzer/core.h"
 #include "utils/testing_framework.h"
 
+#include <vector>
+
 using namespace process_analyzer;
 
 class GetSystemBootTimeTest : public ::testing::Test {
@@ -27,10 +29,14 @@ TEST_F(GetSystemBootTimeTest, ParsesBootTimeFromStatFile) {
     EXPECT_EQ(result.value(), kBootTime);
 }
 
-TEST_F(GetSystemBootTimeTest, ParsesBootTimeFromSingleRecordMockSystemStat) {
-    MockProc::SystemStatData data;
-    data.btime = static_cast<unsigned long long>(kBootTime);
-    mockProc.createSystemStat(data);
+TEST_F(GetSystemBootTimeTest, ParsesBootTimeAfterManyCpus) {
+    constexpr size_t cpuCount = 192;
+    // These counters put btime beyond the first 8 KiB.
+    std::vector<MockProc::SystemStatData> cpus(cpuCount + 1,
+        {.user = 3'000'000, .nice = 44, .system = 700'000, .idle = 123'456'789,
+         .iowait = 13, .irq = 54, .softirq = 210});
+    cpus.front().btime = static_cast<unsigned long long>(kBootTime);
+    mockProc.createSystemStat(cpus);
 
     auto result = analyzer.getSystemBootTimeUnix();
     ASSERT_TRUE(result.has_value());

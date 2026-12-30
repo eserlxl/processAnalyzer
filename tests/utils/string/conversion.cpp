@@ -122,6 +122,7 @@ TEST(StringConversionTest, ToDoubleOutOfRange) {
 
     std::string underflowStr = "-1e+1000";
     EXPECT_TRUE(hasError(utils::toDouble(underflowStr), utils::UtilsError::outOfRange));
+    EXPECT_TRUE(hasError(utils::toDouble("1e-1000"), utils::UtilsError::outOfRange));
 }
 
 TEST(StringConversionTest, ToDoubleSpecialValues) {

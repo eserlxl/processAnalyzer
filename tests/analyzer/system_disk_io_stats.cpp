@@ -20,7 +20,7 @@ protected:
 
 TEST_F(GetSystemDiskIoStatsTest, ParsesDiskstatsEntry) {
     mockProc.createFileAt("diskstats",
-        "   8   0 sda 1000 200 50000 1200 500 100 20000 600 0 800 1800 0 0 0 0 0 0\n");
+        "   8   0 sda 1000 200 4294967313 1200 500 100 8589934593 600 0 800 1800 0 0 0 0 0 0\n");
 
     auto result = analyzer.getSystemDiskIoStats();
     ASSERT_TRUE(result.has_value());
@@ -30,11 +30,11 @@ TEST_F(GetSystemDiskIoStatsTest, ParsesDiskstatsEntry) {
     EXPECT_EQ(dev.deviceName, "sda");
     EXPECT_EQ(dev.readsCompleted, 1000U);
     EXPECT_EQ(dev.readsMerged, 200U);
-    EXPECT_EQ(dev.sectorsRead, 50000U);
+    EXPECT_EQ(dev.sectorsRead, 4'294'967'313ULL);
     EXPECT_EQ(dev.readTimeMs, 1200U);
     EXPECT_EQ(dev.writesCompleted, 500U);
     EXPECT_EQ(dev.writesMerged, 100U);
-    EXPECT_EQ(dev.sectorsWritten, 20000U);
+    EXPECT_EQ(dev.sectorsWritten, 8'589'934'593ULL);
     EXPECT_EQ(dev.writeTimeMs, 600U);
     EXPECT_EQ(dev.ioInProgress, 0U);
     EXPECT_EQ(dev.ioProgressMs, 800U);

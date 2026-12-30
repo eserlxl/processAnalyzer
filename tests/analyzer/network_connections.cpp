@@ -405,16 +405,19 @@ protected:
 };
 
 TEST_F(SocketNamespaceTest, FiltersSharedTablesBySocketAndOwner) {
+    constexpr int earlyPlainPid = 50;
     constexpr int plainPid = 300;
-    mockProc.buildProcess(plainPid).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+    for (const int pid : {earlyPlainPid, plainPid}) {
+        mockProc.buildProcess(pid).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+        mockProc.createSymlinkAt(std::to_string(pid) + "/net", "../100/net");
+    }
     mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
     const std::string peer = littleEndian ? "B80D0120000000000000000002000000" : "20010DB8000000000000000000000002";
     mockProc.createSocketTable(firstPid, "udp6",
         "header\n0: 00000000000000000000000000000000:0050 " + peer + ":0035 01 0 0 0 500 0 1003\n");
     mockProc.createSymlinkAt("200/net/tcp", "../../100/net/tcp");
     mockProc.createSymlinkAt("200/net/udp6", "../../100/net/udp6");
-    mockProc.createSymlinkAt("300/net", "../100/net");
-    for (const int pid : {firstPid, secondPid, plainPid}) {
+    for (const int pid : {earlyPlainPid, firstPid, secondPid, plainPid}) {
         mockProc.createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
     }
 

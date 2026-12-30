@@ -245,13 +245,13 @@ TEST_F(ProcessDetailsTest, GetParentProcessAbsentPidReturnsError) {
 }
 
 TEST_F(ProcessDetailsTest, GetChildProcessesAbsentPidReturnsEmpty) {
-    auto result = analyzer.getChildProcesses(kAbsentPid);
+    auto result = analyzer.getChildProcesses(kInitPpid);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
 }
 
 TEST_F(ProcessDetailsTest, GetAllDescendantProcessesAbsentPidReturnsEmpty) {
-    auto result = analyzer.getAllDescendantProcesses(kAbsentPid);
+    auto result = analyzer.getAllDescendantProcesses(kInitPpid);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
 }
@@ -333,10 +333,13 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsMalformedStatReturnsError) {
 // one on the line and ends before the last.
 TEST_F(ProcessDetailsTest, GetProcessDetailsParsesCommWithParentheses) {
     constexpr int kParenPid = 4402;
-    mockProc->buildProcess(kParenPid).withName("(weird)proc").withParent(kInitPpid).create();
-    auto result = analyzer.getProcessDetails(kParenPid);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().name, "(weird)proc");
+    for (const auto* name : {"(weird)proc", "weird)proc"}) {
+        SCOPED_TRACE(name);
+        mockProc->buildProcess(kParenPid).withName(name).withParent(kInitPpid).create();
+        auto result = analyzer.getProcessDetails(kParenPid);
+        ASSERT_TRUE(result.has_value());
+        EXPECT_EQ(result->name, name);
+    }
 }
 
 TEST_F(ProcessDetailsTest, GetProcessDetailsParsesNonzeroStatFlags) {

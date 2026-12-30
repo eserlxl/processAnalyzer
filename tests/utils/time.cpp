@@ -103,9 +103,11 @@ TEST(TimeUtilsTest, FormatElapsedTime) {
     EXPECT_EQ(resultLarge.value(), "30d 10h 5m 30s");
 
     // Test error path for negative inputs
-    auto resultNegative = utils::formatElapsedTime(negativeTestValue);
-    EXPECT_FALSE(resultNegative.has_value());
-    EXPECT_EQ(resultNegative.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+    for (const auto seconds : {negativeTestValue, -100LL}) {
+        SCOPED_TRACE(seconds);
+        EXPECT_EQ(utils::formatElapsedTime(seconds),
+                  std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument)));
+    }
 }
 
 TEST(TimeUtilsTest, FormatTimestampUnix) {
