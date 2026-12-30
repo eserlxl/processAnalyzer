@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot.
 - `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 - `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
-- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line, also with `--watch`, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
+- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line. With `--watch`, `top` and `system` write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
 
 ### Changed
 
@@ -21,12 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
 - For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. `top --mem --output json` needs less memory for large results.
+- Reading a saved process tree needs less memory when it holds command lines of more than 128 KiB.
 
 ### Fixed
 
 - `system` keeps its tables aligned when a counter of a network interface has more than 14 digits or a file system has 10,000 GiB or more.
 - The hint after an unknown option names only options that the command accepts and that can still be added.
-- For a name or a user that begins with a dash, the message suggests `list --brief --name TEXT`, which prints the same five columns as `name`.
+- For a name or a user that begins with a dash, the message suggests `list --brief` with `--name TEXT` or `--user TEXT`, which prints the same five columns as `name` and `user`.
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
