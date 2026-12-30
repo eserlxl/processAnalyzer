@@ -909,12 +909,6 @@ TEST(QueryExecPathRegexFilter, FilterByExecPathRegexNoMatch) {
     EXPECT_TRUE(result.value().empty());
 }
 
-// ── Item 8: remotePort and remoteAddressContains network filter tests ───────
-//
-// The fixture has two processes:
-//   kListenPid — LISTEN on 0.0.0.0:8080 (state 0A), inode 22001
-//   kEstabPid  — ESTABLISHED from 0.0.0.0:8080 to 10.2.3.4:443 (state 01), inode 22002
-
 class QueryNetworkRemoteFilterTest : public ::testing::Test {
 protected:
     std::unique_ptr<MockProc> mockProc{std::make_unique<MockProc>("mock_proc_query_net_remote")};
@@ -922,6 +916,7 @@ protected:
 
     static constexpr pid_t kListenPid = 840;
     static constexpr pid_t kEstabPid  = 841;
+    static constexpr pid_t kDnsPid    = 842;
     static constexpr uint16_t kRemotePort = 443;
     static constexpr uint16_t kUnusedPort = 80;
     static constexpr int kSocketFdRemote = 10;
@@ -931,6 +926,8 @@ protected:
             .withFd(kSocketFdRemote, "socket:[22001]").create();
         mockProc->buildProcess(kEstabPid).withName("connected").withParent(1)
             .withFd(kSocketFdRemote, "socket:[22002]").create();
+        mockProc->buildProcess(kDnsPid).withName("dns").withParent(1)
+            .withFd(kSocketFdRemote, "socket:[22003]").create();
 
         // net/tcp: LISTEN (inode 22001) + ESTABLISHED to 10.2.3.4:443 (inode 22002).
         const std::string peer = std::endian::native == std::endian::little ? "0403020A:01BB" : "0A020304:01BB";
@@ -938,70 +935,67 @@ protected:
             "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
             "   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 22001 1 0000000000000000 100 0 0 10 0\n"
             "   1: 00000000:1F90 " + peer + " 01 00000000:00000000 00:00000000 00000000  1000        0 22002 1 0000000000000000 100 0 0 10 0\n";
-        mockProc->createSocketTable(kListenPid, "tcp", tcpContent);
-        mockProc->createSocketTable(kEstabPid, "tcp", tcpContent);
+        for (const auto pid : {kListenPid, kEstabPid, kDnsPid}) {
+            mockProc->createSocketTable(pid, "tcp", tcpContent);
+            mockProc->createSocketTable(pid, "udp",
+                "header\n0: 00000000:1F90 08080808:0035 01 0 0 0 1000 0 22003\n");
+        }
+    }
+
+    void expectPids(const ProcessFilter& filter, const std::vector<pid_t>& expected) {
+        for (const bool withLinks : {false, true}) {
+            SCOPED_TRACE(withLinks);
+            if (withLinks) {
+                for (const auto pid : {kListenPid, kEstabPid, kDnsPid}) {
+                    mockProc->createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
+                }
+            }
+            const auto matches = analyzer.queryProcesses(filter);
+            ASSERT_TRUE(matches.has_value());
+            EXPECT_EQ(pids(*matches), expected);
+            const auto streamed = analyzer.streamQueryProcesses(filter) | std::ranges::to<std::vector>();
+            EXPECT_EQ(pids(streamed), expected);
+        }
     }
 };
 
 TEST_F(QueryNetworkRemoteFilterTest, FilterByRemotePortMatches) {
     ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.remotePort = kRemotePort;
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front().pid, kEstabPid);
+    filter.networkConnectionFilter.emplace().remotePort = kRemotePort;
+    expectPids(filter, {kEstabPid});
 }
 
 TEST_F(QueryNetworkRemoteFilterTest, FilterByRemotePortNoMatch) {
     ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.remotePort = kUnusedPort;
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result.value().empty());
+    filter.networkConnectionFilter.emplace().remotePort = kUnusedPort;
+    expectPids(filter, {});
 }
 
-// ── Item 6: remoteAddressRegex network filter test ─────────────────────────
+TEST_F(QueryNetworkRemoteFilterTest, FilterByEstablishedUdp) {
+    ProcessFilter filter;
+    auto& criteria = filter.networkConnectionFilter.emplace();
+    criteria.socketType = SocketType::udp;
+    criteria.addressFamily = AddressFamily::iPv4;
+    criteria.state = "ESTABLISHED";
+    expectPids(filter, {kDnsPid});
+}
 
 TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressRegexMatches) {
     ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.remoteAddressRegex = std::regex("^10\\.2");
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front().pid, kEstabPid);
+    filter.networkConnectionFilter.emplace().remoteAddressRegex = std::regex("^10\\.2");
+    expectPids(filter, {kEstabPid});
 }
 
 TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressRegexNoMatch) {
     ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.remoteAddressRegex = std::regex("^192\\.");
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result.value().empty());
+    filter.networkConnectionFilter.emplace().remoteAddressRegex = std::regex("^192\\.");
+    expectPids(filter, {});
 }
 
 TEST_F(QueryNetworkRemoteFilterTest, FilterByRemoteAddressContainsMatches) {
-    // The ESTABLISHED entry has remoteAddress "10.2.3.4"; substring "10.2" matches it.
     ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.remoteAddressContains = "10.2";
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front().pid, kEstabPid);
+    filter.networkConnectionFilter.emplace().remoteAddressContains = "10.2";
+    expectPids(filter, {kEstabPid});
 }
 
 // The test executable's account lookup leaves both UIDs unresolved so these

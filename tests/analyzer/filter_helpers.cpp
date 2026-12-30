@@ -286,6 +286,30 @@ TEST(FilterHelpersTest, NetworkFilterNoMatch) {
     EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
 }
 
+TEST(FilterHelpersTest, NetworkFilterMatchesSocketsWithoutAPeer) {
+    auto listener = makeConn(kSshPort, "LISTEN", SocketType::tcp, AddressFamily::iPv4, "*");
+    auto unconnected = makeConn(kAltHttpPort, "UNCONN", SocketType::udp, AddressFamily::iPv4, "*");
+    listener.remotePort = 0;
+    unconnected.remotePort = 0;
+    const auto connected = makeConn(kAltHttpPort, "ESTABLISHED", SocketType::tcp, AddressFamily::iPv4, "10.0.0.5");
+
+    ProcessFilter::NetworkFilterCriteria crit;
+    const auto check = [&](const char* field) {
+        SCOPED_TRACE(field);
+        EXPECT_TRUE(Internal::passesNetworkFilter(crit, {&listener, 1}));
+        EXPECT_TRUE(Internal::passesNetworkFilter(crit, {&unconnected, 1}));
+        EXPECT_FALSE(Internal::passesNetworkFilter(crit, {&connected, 1}));
+    };
+    crit.remotePort = 0;
+    check("remote port");
+    crit = {};
+    crit.remoteAddressContains = "*";
+    check("remote address substring");
+    crit = {};
+    crit.remoteAddressRegex.emplace(R"(^\*$)");
+    check("remote address regex");
+}
+
 TEST(FilterHelpersTest, FiltersMatchNoMoreThanTheyName) {
     ProcessFilter filter;
     filter.userFilter = "ali"; // only a part of the name

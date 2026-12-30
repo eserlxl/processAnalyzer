@@ -389,7 +389,47 @@ protected:
             "1: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1002\n");
         filter.networkConnectionFilter.emplace().localPort = httpsPort;
     }
+
+    void expectPids(const char* search, const std::vector<int>& expected) const {
+        SCOPED_TRACE(search);
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches.has_value());
+        std::vector<int> pids;
+        for (const auto& match : *matches) pids.push_back(match.pid);
+        EXPECT_EQ(pids, expected);
+
+        pids.clear();
+        for (const auto& match : analyzer.streamQueryProcesses(filter)) pids.push_back(match.pid);
+        EXPECT_EQ(pids, expected);
+    }
 };
+
+TEST_F(SocketNamespaceTest, FiltersSharedTablesBySocketAndOwner) {
+    constexpr int plainPid = 300;
+    mockProc.buildProcess(plainPid).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+    mockProc.createFdDir(secondPid, {{socketFd, "socket:[1003]"}});
+    const std::string peer = littleEndian ? "B80D0120000000000000000002000000" : "20010DB8000000000000000000000002";
+    mockProc.createSocketTable(firstPid, "udp6",
+        "header\n0: 00000000000000000000000000000000:0050 " + peer + ":0035 01 0 0 0 500 0 1003\n");
+    mockProc.createSymlinkAt("200/net/tcp", "../../100/net/tcp");
+    mockProc.createSymlinkAt("200/net/udp6", "../../100/net/udp6");
+    mockProc.createSymlinkAt("300/net", "../100/net");
+    for (const int pid : {firstPid, secondPid, plainPid}) {
+        mockProc.createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
+    }
+
+    expectPids("local port 443", {firstPid});
+    filter.networkConnectionFilter->localPort = httpPort;
+    expectPids("local port 80", {secondPid});
+    filter.networkConnectionFilter.emplace();
+    expectPids("any connection", {firstPid, secondPid});
+    filter.networkConnectionFilter.emplace().addressFamily = AddressFamily::iPv6;
+    expectPids("IPv6", {secondPid});
+    filter.networkConnectionFilter.emplace().socketType = SocketType::udp;
+    expectPids("UDP", {secondPid});
+    filter.networkConnectionFilter->state = "ESTABLISHED";
+    expectPids("connected UDP", {secondPid});
+}
 
 TEST_F(SocketNamespaceTest, UsesSeparateTablesWithDistinctOrMissingNamespaceLinks) {
     mockProc.createSocketTable(secondPid, "tcp",
@@ -427,7 +467,8 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
         "header\n"
         "0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1004\n"
         "1: 00000000:0051 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1003\n"
-        "2: 00000000:0052 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1005\n");
+        "2: 00000000:0052 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1005\n"
+        "3: 00000000:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 500 0 1006\n");
     mockProc.createSymlinkAt("50/ns/net", "net:[4026531841]");
     mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("self", "100");
@@ -440,11 +481,8 @@ TEST_F(SocketNamespaceTest, FindsSocketsPassedOnFromOurNamespace) {
     // The first process listens on the same port with socket 1001.
     EXPECT_EQ(result->back().inode, 1002U);
 
-    const auto matches = analyzer.queryProcesses(filter);
-    ASSERT_TRUE(matches.has_value());
-    ASSERT_EQ(matches->size(), 2U);
-    EXPECT_EQ(matches->front().pid, passedOnPid);
-    EXPECT_EQ(matches->back().pid, firstPid);
+    // The local listener on 443 belongs to someone else, so the search must continue in our namespace.
+    expectPids("passed socket", {passedOnPid, firstPid});
 
     ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "100/net/udp"));
     const auto missing = analyzer.getNetworkConnections(passedOnPid);
@@ -658,6 +696,11 @@ TEST_F(SocketNamespaceTest, SkipsMissingIpv6TablesButRequiresUdp) {
     const auto missing = analyzer.getNetworkConnections(firstPid);
     ASSERT_FALSE(missing.has_value());
     EXPECT_EQ(missing.error(), utils::make_error_code(utils::UtilsError::fileNotFound));
+
+    auto& criteria = filter.networkConnectionFilter.emplace();
+    expectPids("all protocols", {});
+    criteria.socketType = SocketType::tcp;
+    expectPids("TCP without a namespace link", {firstPid});
 }
 
 TEST_F(SocketNamespaceTest, ProcessThatEndsDuringTheReadHidesNoIpv6Socket) {
