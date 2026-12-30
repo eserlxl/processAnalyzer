@@ -116,6 +116,9 @@ Print one raw column per process without a header or quoting. Cannot be combined
 .SS Inspection options (show, pid)
 These sections require the default vertical report or \fB\-\-output vertical\fR.
 They cannot be combined with \fB\-\-field\fR or \fB\-\-columns\fR.
+.IP "\fB\-\-ancestors\fR"
+Show the parent first, then its parent, up to the process with PPID 0.
+Stop before a missing or hidden parent, a repeated PID, or a parent that started later than its child.
 .IP "\fB\-\-children\fR"
 Show direct child processes.
 .IP "\fB\-\-descendants\fR"

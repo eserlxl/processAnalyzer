@@ -87,6 +87,7 @@ namespace {
         {.name = "--no-truncate-cmdline", .commands = columnCommands, .flag = &ParsedArguments::noTruncateCmdline},
         {.name = "--output", .commands = " list name user show pid top system summary "},
         {.name = "-o", .commands = " list name user show pid top system summary "},
+        {.name = "--ancestors", .commands = inspectionCommands, .flag = &ParsedArguments::showAncestors},
         {.name = "--children", .commands = inspectionCommands, .flag = &ParsedArguments::showChildren},
         {.name = "--descendants", .commands = inspectionCommands, .flag = &ParsedArguments::showDescendants},
         {.name = "--threads", .commands = inspectionCommands, .flag = &ParsedArguments::showThreads},
@@ -593,6 +594,7 @@ void printUsage() {
               << "                           Use without --output or --columns. Text can contain line breaks.\n"
               << "                           Use --output ndjson for one record per process.\n"
               << "\nInspection options for show and pid (default report or --output vertical):\n"
+              << "  --ancestors              Show visible ancestors, starting with the parent\n"
               << "  --children               Show direct child processes\n"
               << "  --descendants            Show the full descendant subtree\n"
               << "  --open-files             Show open files\n"

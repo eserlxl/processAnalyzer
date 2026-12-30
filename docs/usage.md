@@ -79,9 +79,9 @@ have a private PID namespace or share one with other containers or the host.
 ### `show` Command
 
 The `show` command reports details for one process (`show <PID>`,
-`show --pid <PID>` / `-p <PID>`, or `pid <PID>`). Inspection options add children,
-descendants, open files, sockets, threads, environment, maps, limits, cgroups,
-affinity, and live performance; some details require `sudo` (see [Safety](#safety)).
+`show --pid <PID>` / `-p <PID>`, or `pid <PID>`). Inspection options add ancestors,
+children, descendants, open files, sockets, threads, environment, maps, limits,
+cgroups, affinity, and live performance. Some details require `sudo` (see [Safety](#safety)).
 
 The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
 
@@ -94,6 +94,9 @@ If it shows another namespace, take the PID from `list`.
 ```bash
 # Inspect the current shell, including its children and open files
 ./processAnalyzer show --pid "$$" --children --open-files
+
+# Trace the current shell back through its parents
+./processAnalyzer show "$$" --ancestors
 ```
 
 ### `system` Command
@@ -732,6 +735,7 @@ CSV, JSON, NDJSON, or tree output.
 
 | Option | Description |
 | :--- | :--- |
+| `--ancestors` | Show the parent first, then its parent, up to the process with PPID 0. The table stops before a missing or hidden parent, a repeated PID, or a parent that started later than its child. An empty table gives `No ancestors found.` |
 | `--children` | Show direct child processes. |
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |

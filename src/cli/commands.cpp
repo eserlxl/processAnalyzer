@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -1038,13 +1039,33 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return ExitStatus::ok;
 }
 
-void printChildren(const std::vector<ProcessInfo>& children) {
-    if (children.empty()) {
-        std::cout << "\nNo children found.\n";
+utils::Result<std::vector<ProcessInfo>> readAncestors(const ProcessAnalyzer& analyzer, const ProcessInfo& process) {
+    std::vector<ProcessInfo> ancestors;
+    std::set<pid_t> visited{process.pid};
+    for (;;) {
+        const auto& child = ancestors.empty() ? process : ancestors.back();
+        if (child.ppid == 0 || !visited.insert(child.ppid).second) break;
+        auto parent = analyzer.getProcessDetails(child.ppid);
+        if (!parent) {
+            const auto error = parent.error();
+            if (error == std::errc::no_such_process || error == std::errc::no_such_file_or_directory ||
+                error == std::errc::permission_denied) break;
+            return std::unexpected(error);
+        }
+        // A later start means the parent PID has changed hands.
+        if (parent->startTimeTicks > child.startTimeTicks) break;
+        ancestors.push_back(std::move(*parent));
+    }
+    return ancestors;
+}
+
+void printRelatives(const std::vector<ProcessInfo>& processes, bool ancestors) {
+    if (processes.empty()) {
+        std::cout << (ancestors ? "\nNo ancestors found.\n" : "\nNo children found.\n");
         return;
     }
-    std::cout << "\nChildren:\n";
-    printProcessTable(children, getDefaultColumnsForTable(false), /*noTruncateCmdline=*/false);
+    std::cout << (ancestors ? "\nAncestors:\n" : "\nChildren:\n");
+    printProcessTable(processes, getDefaultColumnsForTable(false), /*noTruncateCmdline=*/false);
 }
 
 void printDescendants(const ProcessInfo& root, std::vector<ProcessInfo> descendants, bool noTruncateCmdline) {
@@ -1248,12 +1269,15 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         SectionCheck check{.pid = targetPid};
         const auto section = [&](bool requested, auto read, std::string_view name, auto print) {
             if (!requested) return;
-            auto result = (analyzer.*read)(targetPid);
+            auto result = std::invoke(read, analyzer, targetPid);
             if (const auto error = checkSectionOwner(analyzer, *infoResult)) result = std::unexpected(error);
             if (check(result, name)) print(std::move(*result));
         };
         printVerticalProcessDetails(*infoResult);
-        section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children", printChildren);
+        section(args.showAncestors, [&](const auto& source, int) { return readAncestors(source, *infoResult); },
+                "ancestors", [](const auto& rows) { printRelatives(rows, true); });
+        section(args.showChildren, &ProcessAnalyzer::getChildProcesses, "children",
+                [](const auto& rows) { printRelatives(rows, false); });
         section(args.showDescendants, &ProcessAnalyzer::getAllDescendantProcesses, "descendants",
                 [&](auto descendants) { printDescendants(*infoResult, std::move(descendants), args.noTruncateCmdline); });
         section(args.showOpenFiles, &ProcessAnalyzer::getProcessOpenFileDetails, "open files", printOpenFiles);

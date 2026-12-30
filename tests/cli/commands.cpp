@@ -1234,6 +1234,8 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
 }
 
 TEST_F(CliCommandsTest, EmptySectionsSaySo) {
+    mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .ppid = 0});
+    mockProc.createProcFile(0, "stat", "broken\n");
     mockProc.createDirectoryAt(fs::path(std::to_string(workerPid)) / "fd");
     for (const char* file : {"environ", "maps", "limits", "cgroup"}) {
         mockProc.createProcFile(workerPid, file, "");
@@ -1241,12 +1243,13 @@ TEST_F(CliCommandsTest, EmptySectionsSaySo) {
     args.command = "show";
     args.pid = workerPid;
     args.selectedColumns.clear();
-    args.showChildren = args.showDescendants = args.showOpenFiles = args.showNetworkConnections = true;
+    args.showAncestors = args.showChildren = args.showDescendants = args.showOpenFiles = args.showNetworkConnections = true;
     args.showEnv = args.showMemoryMaps = args.showLimits = args.showCgroupInfo = true;
 
     expectSuccess();
     EXPECT_TRUE(out.str().ends_with(
-        "\n\nNo children found.\n\nNo descendants found.\n\nNo open files found.\n\nNo network connections found.\n"
+        "\n\nNo ancestors found.\n\nNo children found.\n\nNo descendants found.\n"
+        "\nNo open files found.\n\nNo network connections found.\n"
         "\nNo environment variables found.\n\nNo memory maps found.\n"
         "\nNo resource limits found.\n\nNo cgroup entries found.\n")) << out.str();
 }
@@ -1319,8 +1322,9 @@ TEST_F(CliCommandsTest, EmptyProcFolderExitsWithError) {
 }
 
 TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
-    // The mock process has none of the files that these sections read.
+    mockProc.createProcFile(1, "stat", "broken\n");
     const auto sections = std::to_array<std::pair<bool ParsedArguments::*, std::string_view>>({
+        {&ParsedArguments::showAncestors, "Error reading ancestors of process 200: Parsing error"},
         {&ParsedArguments::showOpenFiles, "Error reading open files of process 200: "},
         {&ParsedArguments::showNetworkConnections, "Error reading network connections of process 200: "},
         {&ParsedArguments::showThreads, "Error reading threads of process 200: "},
@@ -1342,6 +1346,7 @@ TEST_F(CliCommandsTest, FailedSectionExitsWithError) {
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(err.str().starts_with(message)) << err.str();
         EXPECT_FALSE(err.str().contains("Analyzer: ")) << err.str();
+        EXPECT_FALSE(out.str().contains("\nAncestors:\n")) << out.str();
         EXPECT_TRUE(out.str().contains("\nNo descendants found.\n")) << out.str();
         args.*section = false;
     }
@@ -1412,18 +1417,22 @@ TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendan
     args.command = "show";
     args.pid = workerPid;
     args.selectedColumns.clear();
+    args.showAncestors = true;
     args.showChildren = true;
     args.showDescendants = true;
 
-    // The initial record ends with the I/O read, before either section is requested.
+    // The initial record ends with the I/O read, before the sections are requested.
     const std::jthread ending([&] {
         const std::ofstream io(dir / "io");
         fs::rename(dir, analyzer.getProcPath() / "old");
     });
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    EXPECT_FALSE(out.str().contains("Ancestors:"));
+    EXPECT_FALSE(out.str().contains("No ancestors found."));
     EXPECT_FALSE(out.str().contains("No children found."));
     EXPECT_FALSE(out.str().contains("No descendants found."));
-    EXPECT_EQ(err.str(), "Error reading children of process 200: Process not found\n"
+    EXPECT_EQ(err.str(), "Error reading ancestors of process 200: Process not found\n"
+                         "Error reading children of process 200: Process not found\n"
                          "Error reading descendants of process 200: Process not found\n");
 }
 
@@ -1452,6 +1461,86 @@ TEST_F(CliCommandsTest, PortsAreShown) {
         "  TCP      127.0.0.1:8080                                 127.0.0.1:80                            ESTABLISHED\n"
         "  TCP6     [::1]:8080                                     *:*                                     LISTEN\n"
         "  TCP6     [ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:8080 [ffff:ffff:ffff:ffff:ffff:ffff::]:65535 ESTABLISHED\n");
+}
+
+TEST_F(CliCommandsTest, AncestorsStartWithTheRecordedParent) {
+    mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .ppid = 300});
+    mockProc.buildProcess(300).withName("service").withParent(1).create();
+    mockProc.buildProcess(1).withName("init").create();
+    printProcessTable({analyzer.getProcessDetails(parentPid).value(), analyzer.getProcessDetails(300).value(),
+                       analyzer.getProcessDetails(1).value()}, getDefaultColumnsForTable(false), false);
+    const auto expected = "\nAncestors:\n" + out.str();
+    out.str("");
+    const auto parsed = parseCommand({"show", "200", "--ancestors"});
+    ASSERT_TRUE(parsed);
+    args = *parsed;
+
+    // Reparent the worker after its stat has been read.
+    const auto dir = analyzer.getProcPath() / "200";
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+    const std::jthread reparent([&] {
+        const std::ofstream io(dir / "io");
+        fs::rename(dir / "io", dir / "old-io");
+        mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .ppid = 1});
+    });
+    expectSuccess();
+    EXPECT_TRUE(out.str().starts_with("PID:")) << out.str();
+    EXPECT_TRUE(out.str().ends_with(expected)) << out.str();
+}
+
+TEST_F(CliCommandsTest, AncestorsStopAtMissingOrNewerParents) {
+    mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .ppid = parentPid, .starttime = 30});
+    mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .ppid = 1, .starttime = 10});
+    const auto parsed = parseCommand({"pid", "200", "--ancestors", "-o", "vertical"});
+    ASSERT_TRUE(parsed);
+    args = *parsed;
+    printProcessTable({analyzer.getProcessDetails(parentPid).value()}, getDefaultColumnsForTable(false), false);
+    const auto parentOnly = "\nAncestors:\n" + out.str();
+    const auto check = [&](std::string_view expected) {
+        out.str("");
+        expectSuccess();
+        EXPECT_TRUE(out.str().ends_with(expected)) << out.str();
+    };
+    check(parentOnly);
+    mockProc.createDirectoryAt("1");
+    check(parentOnly);
+    mockProc.createStat(1, {.pid = 1, .comm = "replacement", .starttime = 11});
+    check(parentOnly);
+    mockProc.createStat(parentPid, {.pid = parentPid, .comm = "replacement", .starttime = 31});
+    check("\nNo ancestors found.\n");
+}
+
+TEST_F(CliCommandsTest, HiddenParentEndsTheAncestorTable) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root can read the locked stat file";
+    const ScopedPermissionsGuard locked(analyzer.getProcPath() / "100/stat", fs::perms::none);
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showAncestors = true;
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("\nNo ancestors found.\n")) << out.str();
+}
+
+TEST_F(CliCommandsTest, AncestorsStopBeforeRepeatingAPid) {
+    args.command = "show";
+    args.pid = workerPid;
+    args.selectedColumns.clear();
+    args.showAncestors = true;
+    constexpr rlimit cpuSeconds{.rlim_cur = 3, .rlim_max = 3};
+    constexpr int grandparentPid = 300;
+    mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .ppid = grandparentPid});
+    for (const int repeated : {workerPid, parentPid, grandparentPid}) {
+        SCOPED_TRACE(repeated);
+        mockProc.createStat(grandparentPid, {.pid = grandparentPid, .comm = "service", .ppid = repeated});
+        printProcessTable({analyzer.getProcessDetails(parentPid).value(), analyzer.getProcessDetails(grandparentPid).value()},
+                          getDefaultColumnsForTable(false), false);
+        const auto expected = "\nAncestors:\n" + out.str();
+        out.str("");
+        EXPECT_EXIT({
+            ::setrlimit(RLIMIT_CPU, &cpuSeconds);
+            ::_exit(runCommand(args, analyzer) == ExitStatus::ok && out.str().ends_with(expected) ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
 }
 
 TEST_F(CliCommandsTest, DescendantsAsTree) {

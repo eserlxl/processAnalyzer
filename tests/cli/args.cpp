@@ -146,6 +146,7 @@ TEST(ArgsTest, ParseShowFlags) {
         bool ParsedArguments::*flag;
     };
     const auto cases = std::to_array<Case>({
+        {.option = "--ancestors", .pid = "123", .flag = &ParsedArguments::showAncestors},
         {.option = "--children", .pid = "123", .flag = &ParsedArguments::showChildren},
         {.option = "--open-files", .pid = "123", .flag = &ParsedArguments::showOpenFiles},
         {.option = "--threads", .pid = "123", .flag = &ParsedArguments::showThreads},
@@ -324,7 +325,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
           {{"--output", "json"}, {"-o", "json"}, {"-o", "ndjson"}});
     check({"list", "name", "user", "show", "pid"}, {{"--field", "pid"}});
     check({"show", "pid"}, {
-        {"--children"}, {"--descendants"}, {"--open-files"}, {"--threads"}, {"--network"}, {"--env"},
+        {"--ancestors"}, {"--children"}, {"--descendants"}, {"--open-files"}, {"--threads"}, {"--network"}, {"--env"},
         {"--environment"}, {"--maps"}, {"--limits"}, {"--cgroup"}, {"--affinity"}, {"--perf"},
     });
     check({"list", "user", "top", "summary"}, {{"--name", "other"}});
@@ -512,7 +513,12 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         expectParse(args, {option, conflict, "'" + args.front() + "' command"});
     }
 
-    expectParse({"pid", "1", "--threads", "--output", "vertical"});
+    for (const auto* format : {"table", "json", "ndjson", "csv", "tree"}) {
+        expectParse({"show", "1", "--ancestors", "-o", format}, {"--ancestors", "--output", format});
+    }
+    expectParse({"pid", "1", "--ancestors", "--field", "pid"}, {"--ancestors", "--field"});
+    expectParse({"show", "1", "--columns", "name", "--ancestors"}, {"--ancestors", "--columns"});
+    expectParse({"pid", "1", "--ancestors", "--threads", "--output", "vertical"});
     expectParse({"list", "--brief", "--columns", "pid"});
     for (const char* format : {"table", "csv", "json", "ndjson", "tree", "vertical"}) {
         expectParse({"list", "--no-truncate-cmdline", "--output", format});
@@ -530,6 +536,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"--version"},
         {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc", "--count", "5"},
         {"show", "--pid", "1", "--children", "--open-files"},
+        {"show", "1234", "--ancestors"},
         {"system", "--watch", "1"},
         {"system", "--sample", "1000", "--watch", "2"},
         {"top"},
@@ -938,7 +945,7 @@ TEST(PrintUsageTest, DistinguishesInspectionOptionsFromConnectionFilters) {
     const auto start = out.find("Inspection options");
     ASSERT_NE(start, std::string::npos);
     const auto inspection = out.substr(start, out.find("\n\n", start) - start);
-    for (const auto* option : {"show", "pid", "--children", "--perf [ms]", "--network"}) {
+    for (const auto* option : {"show", "pid", "--ancestors", "--children", "--perf [ms]", "--network"}) {
         EXPECT_TRUE(inspection.contains(option)) << option;
     }
     EXPECT_FALSE(inspection.contains("--local-port"));
@@ -1752,7 +1759,7 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
         "--min-priority=1", "--max-priority=2", "--local-port=80", "--remote-port=443",
         "--local-addr=a", "--local-addr-regex=a", "--remote-addr=a",
         "--remote-addr-regex=a", "--net-protocol=tcp", "--net-state=listen", "--sort-by=pid", "--sort-order=asc",
-        "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--children",
+        "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--ancestors", "--children",
         "--descendants", "--threads", "--open-files", "--network", "--env", "--environment", "--maps",
         "--limits", "--cgroup", "--affinity", "--perf", "--sample=1", "--watch", "--iterations=1", "--count=1", "--io", "--mem",
     });

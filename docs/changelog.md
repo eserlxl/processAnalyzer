@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--iterations N` ends `--watch` after N reports.
 - `--local-addr` and `--local-addr-regex` filter by the local address of a connection. In the C++ library these are `localAddressContains` and `localAddressRegex`.
 - `--pid` takes several process IDs in `list`, `name`, `user`, `top`, and `summary`, as in `--pid 241,270`.
+- `show PID --ancestors` shows the parent of a process, the parent of that one, and so on.
 
 ### Changed
 
