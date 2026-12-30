@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.
+- With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
 
 ## [1.0.0] - 2026-12-29
 

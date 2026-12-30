@@ -13,6 +13,10 @@
 #include <utility> // For std::move
 #include <vector>
 
+// At -O1 and -O2, GCC 16 inlines the operator new of std::generator, but not its operator delete, and takes the pair
+// for a mismatch.
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+
 namespace process_analyzer {
 
 namespace {

@@ -55,11 +55,13 @@ set(THIS_COMPILER
     "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}")
 
 # Another project exports both libraries but uses only the core.
+# It compiles with -O2, like RelWithDebInfo and many packages: GCC has warnings there that -O3 does not show.
 add_test(NAME Program.EmbedsInAnotherProject
     COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test
         "${CMAKE_CURRENT_SOURCE_DIR}/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
         --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
         --build-target consumer --build-noclean --build-options ${THIS_COMPILER} -DCMAKE_BUILD_TYPE=
+            "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS} -O2 -Werror=mismatched-new-delete"
         --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
 # It compiles the core library again, which takes minutes on a small machine: with Ninja in four jobs, with Make in one.
 set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES TIMEOUT 600)
