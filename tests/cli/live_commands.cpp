@@ -425,44 +425,47 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     ParsedArguments args;
     args.command = "top";
     args.topCount = limit;
-    const auto checkReads = [&](this const auto& self, int attempts = 5) -> void {
-        const auto output = commandOutput(mockRootPath, args);
-        EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
-        const bool details = std::ranges::contains(args.selectedColumns, "cmdline");
-        EXPECT_EQ(output.contains("CMDLINE"), details);
-        EXPECT_EQ(output.contains("START-TICKS"), std::ranges::contains(args.selectedColumns, "start-ticks"));
-        int rootOpens = 0;
-        int systemStatOpens = 0;
-        int statOpens = 0;
-        int hiddenDetailOpens = 0;
-        int shownDetailOpens = 0;
-        std::array<char, 4096> buffer{};
-        while (true) {
-            const auto size = ::read(events.get(), buffer.data(), buffer.size());
-            if (size < 0 && errno == EAGAIN) break;
-            ASSERT_GT(size, 0);
-            for (std::size_t offset = 0; std::cmp_less(offset, size);) {
-                inotify_event event{};
-                std::memcpy(&event, buffer.data() + offset, sizeof(event));
-                offset += sizeof(event) + event.len;
-                // The root watch also reports opens of its children by name.
-                if (event.len != 0 || (event.mask & IN_OPEN) == 0U) continue;
-                if (event.wd == rootWatch) ++rootOpens;
-                else if (event.wd == systemWatch) ++systemStatOpens;
-                else if (event.wd == statWatch) ++statOpens;
-                else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
-                else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
+    const auto checkReads = [&] {
+        for (int attempt = 1;; ++attempt) {
+            const auto output = commandOutput(mockRootPath, args);
+            EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
+            const bool details = std::ranges::contains(args.selectedColumns, "cmdline");
+            EXPECT_EQ(output.contains("CMDLINE"), details);
+            EXPECT_EQ(output.contains("START-TICKS"), std::ranges::contains(args.selectedColumns, "start-ticks"));
+            int rootOpens = 0;
+            int systemStatOpens = 0;
+            int statOpens = 0;
+            int hiddenDetailOpens = 0;
+            int shownDetailOpens = 0;
+            std::array<char, 4096> buffer{};
+            while (true) {
+                const auto size = ::read(events.get(), buffer.data(), buffer.size());
+                if (size < 0 && errno == EAGAIN) break;
+                ASSERT_GT(size, 0);
+                for (std::size_t offset = 0; std::cmp_less(offset, size);) {
+                    inotify_event event{};
+                    std::memcpy(&event, buffer.data() + offset, sizeof(event));
+                    offset += sizeof(event) + event.len;
+                    // The root watch also reports opens of its children by name.
+                    if (event.len != 0 || (event.mask & IN_OPEN) == 0U) continue;
+                    if (event.wd == rootWatch) ++rootOpens;
+                    else if (event.wd == systemWatch) ++systemStatOpens;
+                    else if (event.wd == statWatch) ++statOpens;
+                    else if (std::ranges::contains(hiddenDetailWatches, event.wd)) ++hiddenDetailOpens;
+                    else if (std::ranges::contains(shownDetailWatches, event.wd)) ++shownDetailOpens;
+                }
             }
+            // A program that searches the temporary folder opens this one as well.
+            if (rootOpens > 1 && attempt < 5) continue;
+            EXPECT_EQ(rootOpens, 1);
+            EXPECT_EQ(systemStatOpens, details ? 1 : 0);
+            EXPECT_EQ(statOpens, args.name ? 3 : 2);
+            const int ioReads = args.topByIo ? 2 : 0;
+            const int filterReads = args.name ? 3 : 0; // status, io and cmdline
+            EXPECT_EQ(hiddenDetailOpens, ioReads + filterReads);
+            EXPECT_EQ(shownDetailOpens > ioReads + filterReads, details);
+            return;
         }
-        // A program that searches the temporary folder opens this one as well.
-        if (rootOpens > 1 && attempts > 1) return self(attempts - 1);
-        EXPECT_EQ(rootOpens, 1);
-        EXPECT_EQ(systemStatOpens, details ? 1 : 0);
-        EXPECT_EQ(statOpens, args.name ? 3 : 2);
-        const int ioReads = args.topByIo ? 2 : 0;
-        const int filterReads = args.name ? 3 : 0; // status, io and cmdline
-        EXPECT_EQ(hiddenDetailOpens, ioReads + filterReads);
-        EXPECT_EQ(shownDetailOpens > ioReads + filterReads, details);
     };
 
     checkReads();

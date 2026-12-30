@@ -601,14 +601,16 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
         return opens;
     };
 
-    const auto checkQuery = [&](this const auto& self, size_t count, const std::multiset<int>& expected,
-                                int attempts = 5) -> void {
-        const auto matches = analyzer.queryProcesses(filter);
-        ASSERT_TRUE(matches.has_value());
-        EXPECT_EQ(matches->size(), count);
-        const auto opens = opened();
-        // A search of the temporary folder can also open the tables and descriptor folders.
-        if (opens.size() > expected.size() && attempts > 1) return self(count, expected, attempts - 1);
+    const auto checkQuery = [&](size_t count, const std::multiset<int>& expected) {
+        std::multiset<int> opens;
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            const auto matches = analyzer.queryProcesses(filter);
+            ASSERT_TRUE(matches.has_value());
+            EXPECT_EQ(matches->size(), count);
+            opens = opened();
+            // A search of the temporary folder can also open the tables and descriptor folders.
+            if (opens.size() <= expected.size()) break;
+        }
         EXPECT_EQ(opens, expected);
     };
     checkQuery(4, watches);
