@@ -700,6 +700,7 @@ TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
 }
 
 TEST_F(CliCommandsTest, ListTree) {
+    args.selectedColumns.clear();
     args.outputFormat = "tree";
 
     expectSuccess();
@@ -1900,6 +1901,7 @@ TEST_F(TerminalTextTest, ListTreeHonorsSortByAndEscapesText) {
         .withStatusField("VmRSS", "800 kB")
         .create();
 
+    args.selectedColumns.clear();
     args.outputFormat = "tree";
     args.sortBy = ProcessSortField::rss;
     args.sortOrder = SortOrder::desc;

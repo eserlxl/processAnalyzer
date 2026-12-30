@@ -425,7 +425,7 @@ namespace {
         appendCell(row, escapeForTerminal(text), col.width, cut);
     }
 
-    std::string tableRow(const ProcessInfo& info, const std::vector<const ColumnSpec*>& columns, bool noTruncateCmdline) {
+    std::string tableRow(const ProcessInfo& info, std::span<const ColumnSpec* const> columns, bool noTruncateCmdline) {
         std::string row;
         for (const auto* col : columns) appendValue(row, info, *col, noTruncateCmdline);
         return row;
@@ -557,16 +557,17 @@ namespace {
 
     void printForestNode(const std::map<pid_t, std::vector<const ProcessInfo*>>& childrenByPpid,
                          const ProcessInfo& node, int depth, std::set<pid_t>& visited,
-                         const std::vector<const ColumnSpec*>& columns, bool noTruncateCmdline) {
+                         std::span<const ColumnSpec* const> columns, bool noTruncateCmdline) {
         if (!visited.insert(node.pid).second) {
             return; // already printed — guards against malformed ppid cycles
         }
         const std::string indent(static_cast<std::size_t>(depth) * kForestIndentWidth, ' ');
-        if (columns.empty()) {
-            std::cout << indent << node.pid << ' ';
-        } else {
-            std::cout << tableRow(node, columns, false) << ' ' << indent;
+        // The last heading belongs to the tree, whose names have no width limit.
+        if (columns.size() > 1) {
+            std::cout << tableRow(node, columns.first(columns.size() - 1), false) << ' ';
         }
+        std::cout << indent;
+        if (columns.empty()) std::cout << node.pid << ' ';
         std::cout << escapeForTerminal(node.name);
         if (noTruncateCmdline && !node.cmdline.empty()) {
             std::cout << "  " << escapeForTerminal(node.cmdline);
@@ -580,7 +581,10 @@ namespace {
     }
 } // namespace
 
-void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline, bool asTable) {
+void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline,
+                        std::vector<std::string> columns) {
+    if (processes.empty()) return;
+
     std::set<pid_t> presentPids;
     for (const auto& proc : processes) {
         presentPids.insert(proc.pid);
@@ -598,20 +602,21 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
         }
     }
 
-    std::vector<const ColumnSpec*> columns;
-    if (asTable) {
-        columns = printTableHeader({"pid", "user", "state", "rss", "name"});
-        columns.pop_back(); // the names form the tree
+    std::vector<const ColumnSpec*> selected;
+    if (!columns.empty()) {
+        std::erase(columns, "name");
+        columns.emplace_back("name");
+        selected = printTableHeader(columns);
     }
     std::set<pid_t> visited;
     for (const ProcessInfo* root : roots) {
-        printForestNode(childrenByPpid, *root, 0, visited, columns, noTruncateCmdline);
+        printForestNode(childrenByPpid, *root, 0, visited, selected, noTruncateCmdline);
     }
     // Any node not reached from a root (e.g. caught in a ppid cycle) is still
     // printed so the forest never silently drops a process.
     for (const auto& proc : processes) {
         if (!visited.contains(proc.pid)) {
-            printForestNode(childrenByPpid, proc, 0, visited, columns, noTruncateCmdline);
+            printForestNode(childrenByPpid, proc, 0, visited, selected, noTruncateCmdline);
         }
     }
 }

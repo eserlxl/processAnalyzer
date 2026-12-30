@@ -466,14 +466,21 @@ Only the last format has to work with the command. For example,
 | Option | Description |
 | :--- | :--- |
 | `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a vertical report. `-o tree` groups processes by parent PID after filtering, sorting, and applying `--count`. A process whose parent is absent becomes a root. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
-| `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. Without an explicit format this selects a table, even for `show` and `pid`. |
+| `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. `list`, `name`, and `user` also accept columns with `-o tree`. Vertical reports have fixed fields. Without an explicit format, `--columns` selects a table even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
-| `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column and add it to trees. |
+| `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column. In trees, append it after each name. |
 | `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`) for `list`; `name` and `user` use it already. |
 
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
 `list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short
 set with `--brief`. `name`, `user`, `show`, and `pid` always print the short set.
+
+By default, `-o tree` indents each PID and name together. With `--columns`,
+the selected columns appear in order, with the same headings and widths as
+in a table. The indented name always comes last, even if you omit `name` or
+put it first. Use `--columns name` for the names alone. If you select
+`cmdline`, its column keeps its usual width even when `--no-truncate-cmdline`
+adds the full command line after the name.
 
 To compare snapshots, run `list --columns pid,start-ticks,name,rss -o json`.
 Within one boot and the same PID and time namespaces, `pid` and `start_ticks`
@@ -879,6 +886,7 @@ If `/proc` contains no process directories at all (for example when it is not mo
     **Visualize the process hierarchy as a forest** with `--output tree`:
     ```bash
     ./processAnalyzer list --output tree
+    ./processAnalyzer list --columns pid,user,rss --output tree
     ```
 
 12. **View a process's details in vertical format**:

@@ -987,7 +987,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>& processesToDisplay) {
     // Determine columns for output
     std::vector<std::string> columns = args.selectedColumns;
-    if (columns.empty()) {
+    if (columns.empty() && args.outputFormat != "tree") {
         columns = getDefaultColumnsForTable(args.command == "list" && !args.briefMode);
     }
 
@@ -1012,7 +1012,7 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
             }
         }
     } else if (args.outputFormat == "tree") {
-        printProcessForest(processesToDisplay, args.noTruncateCmdline);
+        printProcessForest(processesToDisplay, args.noTruncateCmdline, std::move(columns));
     } else {
         printProcessTable(processesToDisplay, columns, args.noTruncateCmdline);
     }
@@ -1075,7 +1075,7 @@ void printDescendants(const ProcessInfo& root, std::vector<ProcessInfo> descenda
     }
     std::cout << "\nDescendants:\n";
     descendants.insert(descendants.begin(), root);
-    printProcessForest(descendants, noTruncateCmdline, /*asTable=*/true);
+    printProcessForest(descendants, noTruncateCmdline, {"pid", "user", "state", "rss"});
 }
 
 void printOpenFiles(const std::vector<OpenFileDescriptorInfo>& fds) {

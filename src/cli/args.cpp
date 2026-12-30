@@ -448,9 +448,11 @@ namespace {
                       << " for the '" << args.command << "' command.\n";
             return false;
         }
-        if (!args.selectedColumns.empty() && (args.outputFormat == "vertical" || args.outputFormat == "tree")) {
+        if (!args.selectedColumns.empty() &&
+            (args.outputFormat == "vertical" ||
+             (args.outputFormat == "tree" && !listingCommands.contains(" " + args.command + " ")))) {
             std::cerr << "Error: --columns cannot be combined with --output " << *args.outputFormat
-                      << " for the '" << args.command << "' command.\n";
+                      << " for the '" << args.command << "' command. Use --output table to select columns.\n";
             return false;
         }
         if (!inspectionOption.empty()) {
@@ -580,10 +582,12 @@ void printUsage() {
               << "\nColumn options for list, name, user, show, pid and top:\n"
               << "  --columns <col1,col2,...> Select specific columns to display\n"
               << "                           Use distinct columns with table, csv, json, or ndjson.\n"
+              << "                           For list, name and user, tree also accepts columns.\n"
+              << "                           The indented name always comes last. Vertical uses fixed fields.\n"
               << "                           In top, they take the place of the name.\n";
     printNames("                           Valid: ", columnNames(), "\n");
     std::cout << "  --no-truncate-cmdline    Show the entire recorded command line (up to 128 KiB) in the\n"
-              << "                           cmdline table column and add it to trees.\n"
+              << "                           cmdline table column. In trees, append it after the name.\n"
               << "                           Searches and sorts use the same text.\n"
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"

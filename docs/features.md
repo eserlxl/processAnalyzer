@@ -34,7 +34,8 @@ Use `--pid 241,270` to select several processes in one report. Separate positive
 
 ## Output
 
-- [Process reports](usage.md#output-control) support table, vertical, tree, CSV, JSON, and NDJSON output. Inspection options require the vertical report. Choose columns with `--columns` or a single raw value with `--field`. Text values can contain line breaks. Use `--output ndjson` for one record per process.
+- [Process reports](usage.md#output-control) support table, vertical, tree, CSV, JSON, and NDJSON output. Inspection options require the vertical report, which has fixed fields. Use `--columns` with table, CSV, JSON, or NDJSON output. Use `--field` for a single raw value. Text values can contain line breaks. Use `--output ndjson` for one record per process.
+- With `list`, `name`, and `user`, `-o tree --columns pid,user,rss` shows the chosen columns before the indented name. The name always appears once, at the end.
 - Use `--columns pid,start-ticks` to identify processes across snapshots from one boot and the same PID and time namespaces.
 - `top`, `system`, and `summary` support `--output json` and `--output ndjson`. NDJSON writes one object per process for `top` and one per report for `system` and `summary`, each with the UTC `report_time`. The JSON reports of `system` and `summary` also include it.
 - Use `--watch [SECONDS]` with `top`, `system`, or `summary` for repeated text or NDJSON reports. The default interval is two seconds. Add `--iterations N` to stop after `N` reports, including empty ones.

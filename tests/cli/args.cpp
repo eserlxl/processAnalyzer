@@ -494,7 +494,10 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         {.args = {"show", "1", "--field", "pid", "--columns", "pid", "-o", "tree"},
          .option = "--field", .conflict = "--output"},
         {.args = {"list", "--columns", "pid", "--output", "vertical"}, .option = "--columns", .conflict = "--output vertical"},
-        {.args = {"list", "--output", "tree", "--columns", "rss"}, .option = "--columns", .conflict = "--output tree"},
+        {.args = {"show", "1", "--output", "tree", "--columns", "rss"}, .option = "--columns", .conflict = "--output tree"},
+        {.args = {"pid", "1", "--columns", "pid", "-o", "tree"}, .option = "--columns", .conflict = "--output tree"},
+        {.args = {"name", "worker", "-o", "tree", "--columns", "rss", "-o", "vertical"},
+         .option = "--columns", .conflict = "--output vertical"},
         {.args = {"show", "--pid", "1", "--threads", "--output", "json"}, .option = "--threads", .conflict = "--output json"},
         {.args = {"show", "1", "--threads", "--environment", "-o", "json"},
          .option = "--environment", .conflict = "--output json"},
@@ -520,6 +523,9 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
     expectParse({"show", "1", "--columns", "name", "--ancestors"}, {"--ancestors", "--columns"});
     expectParse({"pid", "1", "--ancestors", "--threads", "--output", "vertical"});
     expectParse({"list", "--brief", "--columns", "pid"});
+    expectParse({"list", "--output", "tree", "--columns", "rss"});
+    expectParse({"name", "worker", "--columns", "name", "-o", "tree"});
+    expectParse({"user", "alice", "-o", "vertical", "--columns=pid,name,rss", "--output=tree", "--no-truncate-cmdline"});
     for (const char* format : {"table", "csv", "json", "ndjson", "tree", "vertical"}) {
         expectParse({"list", "--no-truncate-cmdline", "--output", format});
     }
@@ -608,6 +614,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "myuser", "--output", "json"},
         {"list", "--columns", "pid,name,state,rss", "--output", "csv"},
         {"list", "--output", "tree"},
+        {"list", "--columns", "pid,user,rss", "--output", "tree"},
         {"show", "--pid", "1", "--output", "vertical"},
         {"list", "--name", "nginx", "--sort-by", "rss", "--sort-order", "desc"},
         {"show", "--pid", "1", "--open-files", "--network"},
@@ -981,6 +988,9 @@ TEST(PrintUsageTest, DocumentsBriefAndNoTruncateCmdline) {
     EXPECT_TRUE(briefLine.contains("list")) << briefLine;
     EXPECT_TRUE(briefLine.contains("name")) << briefLine;
     EXPECT_TRUE(briefLine.contains("user")) << briefLine;
+
+    EXPECT_TRUE(out.contains("For list, name and user, tree also accepts columns."));
+    EXPECT_TRUE(out.contains("The indented name always comes last."));
 
     const auto cmdPos = out.find("--no-truncate-cmdline");
     ASSERT_NE(cmdPos, std::string::npos);

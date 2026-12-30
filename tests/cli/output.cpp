@@ -681,6 +681,33 @@ TEST(OutputTest, ForestNestsChildrenUnderParents) {
     EXPECT_EQ(out, "100 init-child\n  200 child\n    300 grandchild\n");
 }
 
+TEST(OutputTest, ForestShowsSelectedColumnsBeforeTheName) {
+    MockProc mockProc{"tree_columns"};
+    mockProc.buildProcess(parentPid).withName("parent").withStatusField("Uid", "100 100 100 100")
+        .withStatusField("VmRSS", "120 kB").create();
+    mockProc.buildProcess(workerPid).withName("worker").withParent(parentPid).withStatusField("Uid", "100 100 100 100")
+        .withStatusField("VmRSS", "300 kB").create();
+    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        words.insert(words.end(), {"-o", "tree", "--sort-by", "rss", "--sort-order", "desc"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
+    };
+    constexpr std::string_view table =
+        "RSS(KB)    PID      NAME                     \n"
+        "---------- -------- -------------------------\n"
+        "120        100      parent\n"
+        "300        200        worker\n";
+    check({"list", "--columns", "rss,pid"}, table);
+    check({"name", "e", "--columns", "rss,name,pid"}, table);
+    check({"user", "alice", "--columns", "name,rss,pid"}, table);
+    check({"list", "--columns", "name"}, "NAME                     \n-------------------------\nparent\n  worker\n");
+    check({"list", "--columns", "pid", "--no-truncate-cmdline"},
+          "PID      NAME                     \n-------- -------------------------\n"
+          "100      parent  parent\n200        worker  worker\n");
+}
+
 // A process whose ppid is not in the displayed set roots its own subtree, and a
 // ppid cycle is still printed (never silently dropped) and terminates.
 TEST(OutputTest, ForestPrintsCycleNodesAndMultipleRoots) {
@@ -710,12 +737,24 @@ TEST(OutputTest, ForestShowsCmdlineWhenNoTruncate) {
 
     EXPECT_NE(out.find("100 bash"), std::string::npos);
     EXPECT_NE(out.find("bash -c 'sleep 1000'"), std::string::npos);
+
+    const std::string arguments(60, 'x');
+    proc.cmdline = arguments + "\tend";
+    proc.name = "sh\nell";
+    const auto row = "\n" + std::string(39, 'x') + "~ sh\\nell";
+    for (const auto& [full, ending] : {std::pair{false, row + "\n"}, std::pair{true, std::format("{}  {}\\tend\n", row, arguments)}}) {
+        testing::internal::CaptureStdout();
+        printProcessForest({proc}, full, {"cmdline"});
+        const auto table = testing::internal::GetCapturedStdout();
+        EXPECT_TRUE(table.ends_with(ending)) << table;
+    }
 }
 
 // An empty process set renders nothing rather than crashing.
 TEST(OutputTest, ForestEmptyInputProducesNoOutput) {
     testing::internal::CaptureStdout();
     printProcessForest({}, /*noTruncateCmdline=*/false);
+    printProcessForest({}, /*noTruncateCmdline=*/false, {"pid"});
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_TRUE(out.empty());

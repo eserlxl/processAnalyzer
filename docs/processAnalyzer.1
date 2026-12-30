@@ -101,9 +101,14 @@ Trees use only the selected rows. A process whose parent is absent becomes a roo
 Use the short set of default columns for \fBlist\fR. \fBname\fR and \fBuser\fR use it anyway.
 .SS Column options (list, name, user, show, pid, top)
 .IP "\fB\-\-columns\fR \fIc1,c2,...\fR"
-Select distinct columns for table, CSV, JSON, or NDJSON output. In \fBtop\fR, they take the place of the name behind the PID and the ranking values. Valid: \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+Select distinct columns for table, CSV, JSON, or NDJSON output. Vertical reports have fixed fields.
+With \fBlist\fR, \fBname\fR, and \fBuser\fR, \fB\-\-output tree\fR also accepts columns.
+They appear in the given order before the indented name, which always appears once at the end.
+In \fBtop\fR, they take the place of the name behind the PID and the ranking values.
+Valid columns are \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
-Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR, and add it to trees.
+Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR.
+In trees, append it after the name and keep the selected columns at their usual widths.
 Searches and sorts use the same recorded text.
 .SS Output options (list, name, user, show, pid)
 .IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
@@ -245,6 +250,7 @@ A process ID can be reused between a check and an action; \fBsignal\fR uses \fBp
 processAnalyzer
 processAnalyzer list \-\-user root \-\-sort\-by rss \-\-sort\-order desc
 processAnalyzer list \-\-local\-port 443
+processAnalyzer list \-\-columns pid,user,rss \-\-output tree
 processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
 processAnalyzer top \-\-count 10
 processAnalyzer top \-\-pid 241,270
