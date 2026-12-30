@@ -312,4 +312,8 @@ TEST(SystemReportTest, LeavesOutWhatTheSystemDoesNotHave) {
         R"(  "disk_io_stats": [],)" "\n"
         R"(  "disk_io_rates": [])" "\n"
         "}\n");
+
+    // Swap that is full is still there.
+    report.memory->swapTotalKB = 2097152;
+    EXPECT_TRUE(print(report, /*asJson=*/false).out.contains("Swap Total:         2048\nSwap Free:          0\n"));
 }

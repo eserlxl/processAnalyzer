@@ -988,6 +988,11 @@ TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
     invalid.cmdline = "caf\xE9 --verbose";
     EXPECT_EQ(topTableFields({"cmdline"}, width + 2, &invalid), "  caf\\xe9 ~");
 
+    // Without room for it, a command line keeps the width of its heading.
+    auto squeezed = makeProcess();
+    squeezed.cmdline = "runner --verbose";
+    EXPECT_TRUE(topTableFields({"cmdline", "pid"}, 0, &squeezed).starts_with("  runner~ 1234"));
+
     // Each é takes one column.
     constexpr int nameColWidth = 25;
     constexpr int truncatedChars = nameColWidth - 1;

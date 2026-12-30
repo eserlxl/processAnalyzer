@@ -385,6 +385,7 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
         EXPECT_EQ(std::ranges::count(output, '\n'), limit + 2);
         const bool details = std::ranges::contains(args.selectedColumns, "cmdline");
         EXPECT_EQ(output.contains("CMDLINE"), details);
+        EXPECT_EQ(output.contains("START-TICKS"), std::ranges::contains(args.selectedColumns, "start-ticks"));
         int rootOpens = 0;
         int systemStatOpens = 0;
         int statOpens = 0;
@@ -1481,6 +1482,29 @@ TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
     }
 }
 
+TEST_F(CliCommandsTest, WatchTakesTheWholeSample) {
+    class Frames : public std::stringbuf {
+        int flushes = 0;
+        int sync() override { return ++flushes < 2 ? 0 : -1; }
+    } frames;
+    // One tick in the first sample is less than one percent of a CPU, but more than nothing.
+    mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .utime = 1});
+    const auto firstRead = serveFirstReads(analyzer.getProcPath() / "200/stat",
+                                           MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString());
+    args.command = "top";
+    args.outputFormat = "ndjson";
+    args.topCount = 1;
+    args.watchIntervalSeconds = 1;
+    args.sampleDurationMs = 1200;
+    const auto start = std::chrono::steady_clock::now();
+    {
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(2400));
+    EXPECT_TRUE(std::regex_match(frames.str(), std::regex(R"(.*"pid": 200,.*\n.*"pid": 100,.*\n)"))) << frames.str();
+}
+
 TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     using Clock = std::chrono::steady_clock;
     class FrameBuffer : public StopOnSecondMarkerBuf {
@@ -1503,7 +1527,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     };
     args.command = "top";
     args.topByMem = true;
-    args.watchIntervalSeconds = 1;
+    args.watchIntervalSeconds = 2;
     FrameBuffer buffer("=== Top processes by resident memory ===\n");
     Clock::time_point start;
     int result = 0;
@@ -1518,7 +1542,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
 
     ASSERT_TRUE(buffer.flushed);
     ASSERT_TRUE(buffer.nextFrame);
-    const auto pauseEnd = start + std::chrono::seconds(1);
+    const auto pauseEnd = start + std::chrono::seconds(2);
     EXPECT_GE(*buffer.nextFrame, pauseEnd);
     // On a busy machine the first frame can take the whole interval.
     EXPECT_TRUE(*buffer.flushed < pauseEnd || buffer.written >= pauseEnd);

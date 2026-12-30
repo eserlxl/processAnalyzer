@@ -147,6 +147,21 @@ TEST_F(CliCommandsTest, CountLimitsSortedMatches) {
     check({"list", "--max-rss", "400", "-o", "vertical"}, out.str());
 }
 
+TEST_F(CliCommandsTest, ListingsShowEveryMatchInPidOrder) {
+    // More than the 15 rows of a ranking.
+    std::string pids;
+    for (int pid = 16; pid > 0; --pid) {
+        mockProc.buildProcess(pid).withName("many").withStatusField("Uid", "33 33 33 33").create();
+        pids += std::format("{}\n", pid);
+    }
+    for (auto words : std::to_array<std::vector<std::string>>({{"list", "--uid", "33"}, {"name", "many"}, {"user", "33"}})) {
+        words.insert(words.end(), {"--sort-order", "desc", "--field", "pid"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed) << err.str();
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), pids);
+    }
+}
+
 TEST_F(CliCommandsTest, ListReportsOutputFlushFailure) {
     class FullOutputBuffer : public std::stringbuf {
         int sync() override {
@@ -429,6 +444,52 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
     check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
     check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
                        "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
+}
+
+TEST_F(CliCommandsTest, ReportsCombineConnectionFilters) {
+    // The process with the higher PID also uses more memory, so an order by memory would differ from the one by PID.
+    for (const auto& [pid, inode, peer] : {
+             std::tuple{parentPid, 10001, "00000000:0000 0A"}, {workerPid, 10002, "0100007F:01BB 01"},
+         }) {
+        mockProc.createIo(pid, {});
+        mockProc.createFdDir(pid, {{3, std::format("socket:[{}]", inode)}});
+        mockProc.createSocketTable(pid, "tcp", std::format(
+            "header\n0: 0100007F:1F90 {} 00000000:00000000 00:00000000 00000000 1000 0 {}\n", peer, inode));
+    }
+    for (auto words : std::to_array<std::vector<std::string>>({
+             {"summary"}, {"top", "--mem"}, {"top", "--sample", "1"}, {"top", "--io", "--sample", "1"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        const auto report = [&](std::initializer_list<std::string> filter) {
+            words.insert(words.end(), filter);
+            return commandOutput(mockProc.getPath(), parseCommand(words).value());
+        };
+        const auto both = report({"-o", "ndjson", "--local-port", "8080"});
+        const auto one = report({"--remote-port", "443"});
+        if (words.front() == "summary") {
+            EXPECT_TRUE(both.contains(R"("process_count": 2,)")) << both;
+            EXPECT_TRUE(one.contains(R"("process_count": 1,)")) << one;
+        } else {
+            EXPECT_EQ(std::ranges::count(both, '\n'), 2) << both;
+            EXPECT_EQ(std::ranges::count(one, '\n'), 1) << one;
+            EXPECT_TRUE(one.contains(R"("pid": 200,)")) << one;
+        }
+    }
+}
+
+TEST_F(CliCommandsTest, SystemNdjsonHoldsTheJsonObject) {
+    populateSystemTree();
+    args.command = "system";
+    args.sampleDurationMs = 1;
+    const auto report = [&](const char* format) {
+        args.outputFormat = format;
+        auto text = commandOutput(mockProc.getPath(), args);
+        std::erase_if(text, [](char ch) { return ch == ' ' || ch == '\n'; });
+        return text.substr(text.find(',')); // After the report time.
+    };
+    const auto json = report("json");
+    EXPECT_TRUE(json.contains(R"("cpu_ticks":{"user":100,)")) << json;
+    EXPECT_EQ(report("ndjson"), json);
 }
 
 TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
