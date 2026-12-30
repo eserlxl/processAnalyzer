@@ -557,7 +557,8 @@ adds the full command line after the name.
 To compare snapshots, run `list --columns pid,start-ticks,name,rss -o json`.
 Within one boot and the same PID and time namespaces, `pid` and `start_ticks`
 together identify a process unless the kernel reuses the PID in the same clock
-tick.
+tick. After a reboot the pair can repeat, above all for processes that start
+with the system. Add `start-time` to tell the two boots apart.
 
 `list --field pid` prints one PID per line. Text values can contain line breaks.
 Use `--output ndjson` for one record per process, with one JSON object per
