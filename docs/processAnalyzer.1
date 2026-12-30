@@ -181,9 +181,9 @@ Filter processes with thread count <= \fIN\fR (0 or more).
 Filter processes with kernel priority >= \fIN\fR (signed; not the nice value).
 .IP "\fB\-\-max\-priority\fR \fIN\fR"
 Filter processes with kernel priority <= \fIN\fR (signed; not the nice value).
-.IP "\fB\-\-cmdline\fR \fIpattern\fR"
+.IP "\fB\-\-cmdline\fR \fItext\fR"
 Filter by command-line substring.
-.IP "\fB\-\-exec\-path\fR \fIpattern\fR"
+.IP "\fB\-\-exec\-path\fR \fItext\fR"
 Filter by executable path substring.
 .IP "\fB\-\-cwd\fR \fItext\fR"
 Match a case-sensitive substring of the working directory. An unreadable directory never matches.
@@ -211,7 +211,7 @@ Filter by remote socket port (1\-65535).
 Filter by local address substring.
 .IP "\fB\-\-local\-addr\-regex\fR \fIpattern\fR"
 Filter by local address using a case-sensitive ECMAScript regular expression.
-.IP "\fB\-\-remote\-addr\fR \fIpattern\fR"
+.IP "\fB\-\-remote\-addr\fR \fItext\fR"
 Filter by remote address substring.
 .IP "\fB\-\-remote\-addr\-regex\fR \fIpattern\fR"
 Filter by remote address using a case-sensitive ECMAScript regular expression.

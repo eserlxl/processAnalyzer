@@ -370,8 +370,8 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
 | `--state <char,...>`, `-s <char,...>` | Match any listed state. Separate letters with commas and no spaces. Each state counts once. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state R,D` |
-| `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
-| `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
+| `--cmdline <text>` | Filter by command-line substring. | `--cmdline worker` |
+| `--exec-path <text>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--cwd <text>` | Match a case-sensitive substring of the working directory. | `--cwd /mnt/backup` |
 | `--open-file <text>` | Match a case-sensitive substring of an open descriptor target. | `--open-file '(deleted)'` |
 | `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
@@ -391,7 +391,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
 | `--local-addr <text>` | Match a substring of a socket's local address. | `--local-addr 127.0.` |
 | `--local-addr-regex <pattern>` | Match the local address with a regular expression. | `--local-addr-regex '^::$'` |
-| `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
+| `--remote-addr <text>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
 | `--net-protocol <proto,...>` | Match TCP or UDP over IPv4, or TCP6 or UDP6 over IPv6. Separate names with commas and no spaces. Case, order, and repetitions do not matter. | `--net-protocol tcp,tcp6` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. A UDP socket that waits for data is UNCONN, not LISTEN. | `--net-state listen` |
