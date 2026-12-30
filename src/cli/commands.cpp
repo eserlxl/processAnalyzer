@@ -142,7 +142,7 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.pidFilter = args.pid;
     std::string self;
     if (args.name || args.nameRegexPattern || args.cmdlineFilter || args.cmdlineRegexPattern ||
-        args.executablePathFilter || args.executablePathRegexPattern) {
+        args.executablePathFilter || args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern) {
         // Like pgrep, text searches leave this program itself out.
         std::error_code noLink;
         self = std::filesystem::read_symlink(analyzer.getProcPath() / "self", noLink);
@@ -162,6 +162,8 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     if (args.nameRegexPattern) filter.nameRegex = compileFilterRegex(*args.nameRegexPattern);
     if (args.executablePathFilter) filter.executablePathContains = *args.executablePathFilter;
     if (args.executablePathRegexPattern) filter.executablePathRegex = compileFilterRegex(*args.executablePathRegexPattern);
+    filter.currentWorkingDirectoryContains = args.cwdFilter;
+    if (args.cwdRegexPattern) filter.currentWorkingDirectoryRegex = compileFilterRegex(*args.cwdRegexPattern);
     if (args.ppidFilter) filter.ppidFilter = args.ppidFilter;
     filter.stateFilter = args.stateFilter;
     filter.minResidentMemoryKB = args.minRssKb;
@@ -224,9 +226,11 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
              {"--user", &args.user},
              {"--cmdline", &args.cmdlineFilter},
              {"--exec-path", &args.executablePathFilter},
+             {"--cwd", &args.cwdFilter},
              {"--name-regex", &args.nameRegexPattern},
              {"--cmdline-regex", &args.cmdlineRegexPattern},
              {"--exec-path-regex", &args.executablePathRegexPattern},
+             {"--cwd-regex", &args.cwdRegexPattern},
              {"--local-addr", &args.networkLocalAddrFilter},
              {"--local-addr-regex", &args.networkLocalAddrRegexPattern},
              {"--remote-addr", &args.networkRemoteAddrFilter},
@@ -253,19 +257,27 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
                          "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
-    if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;
+    const bool executable = filter.executablePathContains || filter.executablePathRegex;
+    const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;
+    if (!filter.networkConnectionFilter && !executable && !cwd) return;
     ProcessFilter remaining = filter;
     remaining.networkConnectionFilter.reset();
     remaining.executablePathContains.reset();
     remaining.executablePathRegex.reset();
+    remaining.currentWorkingDirectoryContains.reset();
+    remaining.currentWorkingDirectoryRegex.reset();
     for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
-        char firstLetter = 0;
-        const bool linkLocked = ::readlink((folder / "exe").c_str(), &firstLetter, 1) < 0 && errno == EACCES;
+        const auto locked = [&](const char* link) {
+            char firstLetter = 0;
+            return ::readlink((folder / link).c_str(), &firstLetter, 1) < 0 && errno == EACCES;
+        };
+        const bool linkLocked = ((executable || filter.networkConnectionFilter) && locked("exe")) ||
+                                (cwd && locked("cwd"));
         // Without CAP_DAC_READ_SEARCH or CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
         const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
         if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
-            notes << "Note: some processes were skipped. Reading their executable paths and connections "
+            notes << "Note: some processes were skipped. Reading their paths and connections "
                          "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_READ_SEARCH).\n";
             return;
         }

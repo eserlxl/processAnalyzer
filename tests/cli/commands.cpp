@@ -552,7 +552,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         .withExe("/opt/bin/manager").withStatusField("Uid", "3999999999\t3999999999\t3999999999\t3999999999")
         .withStatusField("VmRSS", "120 kB").withStatusField("VmSize", "3000 kB").create();
     mockProc->buildProcess(workerPid).withName("worker").withParent(parentPid)
-        .withStat({.comm = "worker", .priority = 4})
+        .withStat({.comm = "worker", .priority = 4}).withCwd("/srv/work")
         .withCmdline({"worker", "--batch"}).withStatusField("Uid", "42\t42\t42\t42")
         .withStatusField("VmRSS", "300 kB").withStatusField("VmSize", "1200 kB")
         .withStatusField("Threads", "4").create();
@@ -582,6 +582,8 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--name-regex", .value = "^worker$", .pid = workerPid},
         {.option = "--cmdline-regex", .value = "batch$", .pid = workerPid},
         {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
+        {.option = "--cwd", .value = "srv", .pid = workerPid},
+        {.option = "--cwd-regex", .value = "work$", .pid = workerPid},
     });
     for (const auto& [option, value, pid] : cases) {
         SCOPED_TRACE(option);
@@ -609,10 +611,10 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
 TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     constexpr int otherPid = 300;
     mockProc->buildProcess(parentPid).withName("worker").withCmdline({"worker", "--batch", "/data"})
-        .withExe("/usr/bin/worker-analyzer").create();
+        .withExe("/usr/bin/worker-analyzer").withCwd("/mnt/backup").create();
     mockProc->buildProcess(workerPid).withName("processAnalyzer")
         .withCmdline({"processAnalyzer", "list", "--cmdline", "batch"})
-        .withExe("/usr/bin/processAnalyzer").create();
+        .withExe("/usr/bin/processAnalyzer").withCwd("/mnt/backup").create();
     mockProc->buildProcess(otherPid).withName("backup").withCmdline({"backup", "/data"})
         .withExe("/usr/bin/backup").create();
     mockProc->createSymlinkAt("self", std::to_string(workerPid));
@@ -623,6 +625,8 @@ TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     expectPid("--name-regex", "er$", parentPid);
     expectPid("--exec-path", "nalyzer", parentPid);
     expectPid("--exec-path-regex", "nalyzer$", parentPid);
+    expectPid("--cwd", "/mnt", parentPid);
+    expectPid("--cwd-regex", "backup$", parentPid);
 
     const auto byName = parseCommand({"name", "er", "--field", "pid"});
     ASSERT_TRUE(byName);
@@ -831,6 +835,8 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
              {"--name-regex", &ParsedArguments::nameRegexPattern, "--user=root"},
              {"--cmdline-regex", &ParsedArguments::cmdlineRegexPattern, "--help"},
              {"--exec-path-regex", &ParsedArguments::executablePathRegexPattern, "-s"},
+             {"--cwd", &ParsedArguments::cwdFilter, "--brief"},
+             {"--cwd-regex", &ParsedArguments::cwdRegexPattern, "--help"},
              {"--local-addr", &ParsedArguments::networkLocalAddrFilter, "--brief"},
              {"--local-addr-regex", &ParsedArguments::networkLocalAddrRegexPattern, "--watch"},
              {"--remote-addr", &ParsedArguments::networkRemoteAddrFilter, "--brief"},
@@ -841,6 +847,19 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         EXPECT_TRUE(note().contains(std::format("Note: '{}' was taken as the text of {}.\n", value, option))) << err.str();
         (args.*member).reset();
     }
+
+    args.cwdRegexPattern = ".*";
+    EXPECT_EQ(note(), "");
+    mockProc.createSymlinkAt("200/cwd", "/mnt/backup");
+    args.cwdFilter = "/mnt";
+    args.name = "worker";
+    EXPECT_EQ(note(ExitStatus::ok), "");
+    EXPECT_EQ(out.str(), "200\n");
+    args.name = "parent";
+    EXPECT_EQ(note(), "");
+    args.name.reset();
+    args.cwdFilter.reset();
+    args.cwdRegexPattern.reset();
 
     args.networkLocalPort = 1;
     mockProc.createSymlinkAt("200/exe", "/bin/worker");
@@ -1046,14 +1065,17 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     }
 }
 
-TEST_F(RegexFilterTest, AddressRegexesUsePolynomialMatcher) {
+TEST_F(RegexFilterTest, PathAndAddressRegexesUsePolynomialMatcher) {
+    constexpr std::size_t pathLength = 40;
+    const std::string path = '/' + std::string(pathLength, 'f');
+    for (const auto* link : {"200/exe", "200/cwd"}) mockProc.createSymlinkAt(link, path);
     mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
     mockProc.createSocketTable(workerPid, "tcp6",
         "header\n"
         "0: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1F90 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0050 01 "
         "00000000:00000000 00:00000000 00000000 1000 0 10001\n");
     constexpr itimerval cpuLimit{.it_interval = {}, .it_value = {.tv_sec = 0, .tv_usec = 300'000}};
-    for (const auto* option : {"--local-addr-regex", "--remote-addr-regex"}) {
+    for (const auto* option : {"--exec-path-regex", "--cwd-regex", "--local-addr-regex", "--remote-addr-regex"}) {
         SCOPED_TRACE(option);
         const auto parsed = parseCommand({"list", option, "([0-9a-f:]+)+!", "--field", "pid"});
         ASSERT_TRUE(parsed);

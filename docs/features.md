@@ -23,8 +23,8 @@ Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protoco
 | Match | Options |
 | :--- | :--- |
 | Process, parent, owner, or state | `--pid`, `--ppid`, `--user`, `--uid`, `--state` |
-| Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path` |
-| Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex` |
+| Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path`, `--cwd` |
+| Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
 | Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |

@@ -325,8 +325,8 @@ between the check and the operation, the new process can be affected.
 ## ⚙️ Options Reference
 
 A long option can also take its value as `--option=VALUE`.
-Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--local-addr`,
-`--remote-addr`, `--name-regex`, `--cmdline-regex`, `--exec-path-regex`,
+Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--cwd`, `--local-addr`,
+`--remote-addr`, `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex`,
 `--local-addr-regex`, and `--remote-addr-regex`)
 take the next word as their value, even if it starts with `-`. The `name` and
 `user` commands reject an argument that starts with `-`. Use
@@ -348,10 +348,11 @@ backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
 `\b`, while `\<` and `\|` stand for the characters `<` and `|`.
 
 Text searches (`name`, `--name`, `--name-regex`, `--cmdline`, `--cmdline-regex`,
-`--exec-path`, and `--exec-path-regex`) leave out the running `processAnalyzer`,
-like `pgrep`, but not a `sudo` or shell that started it. A search by user alone
-can include it. Command line searches and sorting use the same recorded text,
-at most the first 128 KiB.
+`--exec-path`, `--exec-path-regex`, `--cwd`, and `--cwd-regex`) leave out the
+running `processAnalyzer`, like `pgrep`. A `sudo` or shell that started it
+can still match. A search by user alone can include `processAnalyzer`.
+Command line searches and sorting use the same recorded text, at most the
+first 128 KiB.
 To look for two strings in any order, use
 `--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
 `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
@@ -371,9 +372,11 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--state <char,...>`, `-s <char,...>` | Match any listed state. Separate letters with commas and no spaces. Each state counts once. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state R,D` |
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
+| `--cwd <text>` | Match a case-sensitive substring of the working directory. | `--cwd /mnt/backup` |
 | `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
+| `--cwd-regex <pattern>` | Match the working directory with a regular expression. | `--cwd-regex '^/mnt/backup(/\|$)'` |
 | `--min-rss <KB>` | Minimum resident set size in KB. | `--min-rss 51200` |
 | `--max-rss <KB>` | Maximum resident set size in KB. | `--max-rss 102400` |
 | `--min-vm <KB>` | Minimum virtual memory size in KB. | `--min-vm 1024` |
@@ -395,13 +398,16 @@ Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
 for stopped and traced processes.
 
-Filters for executable paths and connections skip processes that may not be
-inspected, which without root are those of all other users and some of your own,
+If a mount is busy, a shell may have its working directory there. Use
+`list --cwd-regex '^/mnt/backup(/|$)'` to include its subdirectories and
+exclude paths such as `/mnt/backup2`.
+
+Filters for executable paths, working directories, and connections skip processes
+you cannot inspect. These include other users' processes and some of your own,
 such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
 them, and for connections also `CAP_DAC_READ_SEARCH` or `CAP_DAC_OVERRIDE`.
-Containers usually have the latter. Kernel threads have no path, so no path filter
-matches them. The path of a program file that was replaced or removed ends in
-` (deleted)`.
+An unknown executable path or working directory never matches a filter on it,
+even with `.*`. The path of a replaced or removed program ends in ` (deleted)`.
 
 Connection filters look for a socket that matches all the criteria. They search
 the network namespace of the process and that of `processAnalyzer` itself, from
@@ -517,11 +523,12 @@ Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status
 when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
-search for `tcp` or `udp`, or if a filter for executable paths or connections
-had to skip processes that only root can inspect. The IPv6 note suggests
+search for `tcp` or `udp`, or if a filter for executable paths, working
+directories, or connections had to skip processes that only root can inspect.
+The IPv6 note suggests
 `--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6` for both families.
-With `top --watch` or
-`summary --watch`, notes still go to standard error. Each note appears once
+With `top --watch` or `summary --watch`, notes still go to standard error.
+Each note appears once
 when text is redirected or you use NDJSON. On a text terminal, it appears
 below every frame where it applies.
 The same rule applies to the note about unreadable I/O counters in `top --io`.

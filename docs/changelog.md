@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list`, `name`, and `user` accept `--columns` with `--output tree` and show the columns before the indented names.
 - `--state` accepts several states, as in `--state R,D` or `-s T,t`.
 - `--net-protocol` accepts pairs by socket type or address family, as in `--net-protocol tcp,tcp6`, or all four protocols.
+- `--cwd` and `--cwd-regex` filter by working directory. In the C++ library these are `currentWorkingDirectoryContains` and `currentWorkingDirectoryRegex`.
 
 ### Changed
 

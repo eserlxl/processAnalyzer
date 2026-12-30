@@ -346,6 +346,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
         {"--state", "R"}, {"-s", "R"}, {"--ppid", "1"}, {"--uid", "0"},
         {"--min-rss", "1"}, {"--max-rss", "2"}, {"--min-vm", "1"}, {"--max-vm", "2"},
         {"--min-threads", "1"}, {"--max-threads", "2"}, {"--min-priority", "1"}, {"--max-priority", "2"},
+        {"--cwd", "a"}, {"--cwd-regex", "a"},
         {"--cmdline", "a"}, {"--exec-path", "a"}, {"--name-regex", "a"}, {"--cmdline-regex", "a"}, {"--exec-path-regex", "a"},
     });
 
@@ -393,6 +394,8 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         {.first = "--name-regex", .second = "--name-regex", .value = "a", .canonical = "--name-regex"},
         {.first = "--cmdline-regex", .second = "--cmdline-regex", .value = "a", .canonical = "--cmdline-regex"},
         {.first = "--exec-path-regex", .second = "--exec-path-regex", .value = "a", .canonical = "--exec-path-regex"},
+        {.first = "--cwd", .second = "--cwd", .value = "a", .canonical = "--cwd"},
+        {.first = "--cwd-regex", .second = "--cwd-regex", .value = "a", .canonical = "--cwd-regex"},
         {.first = "--min-vm", .second = "--min-vm", .value = "10", .canonical = "--min-vm"},
         {.first = "--max-vm", .second = "--max-vm", .value = "20", .canonical = "--max-vm"},
         {.first = "--min-priority", .second = "--min-priority", .value = "0", .canonical = "--min-priority"},
@@ -601,6 +604,8 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--exec-path-regex", R"(/bin/python3(\.\d+)?$)"},
         {"list", "--min-rss", "51200"},
         {"list", "--max-rss", "102400"},
+        {"list", "--cwd", "/mnt/backup"},
+        {"list", "--cwd-regex", "^/mnt/backup(/|$)"},
         {"list", "--min-vm", "1024"},
         {"list", "--max-vm", "524288"},
         {"list", "--min-threads", "4"},
@@ -835,6 +840,8 @@ TEST(ArgsTest, ParseTextFilters) {
         {.option = "--cmdline-regex", .value = "^/usr/bin/", .member = &ParsedArguments::cmdlineRegexPattern},
         {.option = "--exec-path", .value = "/usr/bin", .member = &ParsedArguments::executablePathFilter},
         {.option = "--exec-path-regex", .value = "^/usr/bin/.*", .member = &ParsedArguments::executablePathRegexPattern},
+        {.option = "--cwd", .value = "/mnt/backup", .member = &ParsedArguments::cwdFilter},
+        {.option = "--cwd-regex", .value = "^/mnt/", .member = &ParsedArguments::cwdRegexPattern},
         {.option = "--local-addr", .value = "127.0.", .member = &ParsedArguments::networkLocalAddrFilter},
         {.option = "--local-addr-regex", .value = "^::$", .member = &ParsedArguments::networkLocalAddrRegexPattern},
         {.option = "--remote-addr", .value = "10.0.0", .member = &ParsedArguments::networkRemoteAddrFilter},
@@ -1339,12 +1346,13 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
              {.option = "--state", .invalidValue = "RS"},
              {.option = "--name-regex", .invalidValue = "["}, {.option = "--cmdline-regex", .invalidValue = "["},
              {.option = "--exec-path-regex", .invalidValue = "("}, {.option = "--remote-addr-regex", .invalidValue = "("},
+             {.option = "--cwd-regex", .invalidValue = "("},
              {.option = "--local-addr-regex", .invalidValue = "("},
          })) {
         expectRejection({"list", option}, {option + " requires a"});
         expectRejection({"list", option, invalid}, {"'" + invalid + "'"});
     }
-    for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--local-addr", "--remote-addr", "--remote-port"}) {
+    for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--cwd", "--local-addr", "--remote-addr", "--remote-port"}) {
         expectRejection({"list", option}, {option + " requires a"});
     }
     for (const std::string columns : {"", "pid,", "pid,,name"}) { // from an empty variable in a script
@@ -1469,6 +1477,8 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
         "--name-regex", "-o",
         "--cmdline-regex", "--brief",
         "--exec-path-regex", "--output",
+        "--cwd", "--brief",
+        "--cwd-regex", "--help",
         "--local-addr", "--user",
         "--local-addr-regex", "--help",
         "--remote-addr", "-b",
@@ -1482,6 +1492,8 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
     EXPECT_EQ(parsed->nameRegexPattern, "-o");
     EXPECT_EQ(parsed->cmdlineRegexPattern, "--brief");
     EXPECT_EQ(parsed->executablePathRegexPattern, "--output");
+    EXPECT_EQ(parsed->cwdFilter, "--brief");
+    EXPECT_EQ(parsed->cwdRegexPattern, "--help");
     EXPECT_EQ(parsed->networkLocalAddrFilter, "--user");
     EXPECT_EQ(parsed->networkLocalAddrRegexPattern, "--help");
     EXPECT_EQ(parsed->networkRemoteAddrFilter, "-b");
@@ -1489,12 +1501,13 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
 
     const auto attached = parseCommand({
         "list", "--name=--user", "--cmdline=--config=a", "--exec-path=--output json",
-        "--local-addr=", "--remote-addr=", "--name-regex=--brief",
+        "--cwd=", "--local-addr=", "--remote-addr=", "--name-regex=--brief",
     });
     ASSERT_TRUE(attached);
     EXPECT_EQ(attached->name, "--user");
     EXPECT_EQ(attached->cmdlineFilter, "--config=a");
     EXPECT_EQ(attached->executablePathFilter, "--output json");
+    EXPECT_EQ(attached->cwdFilter, "");
     EXPECT_EQ(attached->networkLocalAddrFilter, "");
     EXPECT_EQ(attached->networkRemoteAddrFilter, "");
     EXPECT_EQ(attached->nameRegexPattern, "--brief");
@@ -1805,6 +1818,7 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
     const auto options = std::to_array<std::string>({
         "--help", "--version", "--pid=1", "--name=a", "--user=root", "--state=R", "--ppid=1", "--uid=0",
         "--min-rss=1", "--max-rss=2", "--min-threads=1", "--max-threads=2", "--cmdline=a", "--exec-path=a",
+        "--cwd=a", "--cwd-regex=a",
         "--name-regex=a", "--cmdline-regex=a", "--exec-path-regex=a", "--min-vm=1", "--max-vm=2",
         "--min-priority=1", "--max-priority=2", "--local-port=80", "--remote-port=443",
         "--local-addr=a", "--local-addr-regex=a", "--remote-addr=a",

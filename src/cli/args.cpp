@@ -56,12 +56,16 @@ namespace {
          .text = &ParsedArguments::cmdlineFilter},
         {.name = "--exec-path", .commands = filterCommands, .filter = "--exec-path",
          .text = &ParsedArguments::executablePathFilter},
+        {.name = "--cwd", .commands = filterCommands, .filter = "--cwd",
+         .text = &ParsedArguments::cwdFilter},
         {.name = "--name-regex", .commands = filterCommands, .filter = "--name-regex",
          .text = &ParsedArguments::nameRegexPattern},
         {.name = "--cmdline-regex", .commands = filterCommands, .filter = "--cmdline-regex",
          .text = &ParsedArguments::cmdlineRegexPattern},
         {.name = "--exec-path-regex", .commands = filterCommands, .filter = "--exec-path-regex",
          .text = &ParsedArguments::executablePathRegexPattern},
+        {.name = "--cwd-regex", .commands = filterCommands, .filter = "--cwd-regex",
+         .text = &ParsedArguments::cwdRegexPattern},
         {.name = "--min-vm", .commands = filterCommands, .filter = "--min-vm"},
         {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
         {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
@@ -622,9 +626,11 @@ void printUsage() {
               << "  --max-threads <N>        Filter processes with thread count <= N\n"
               << "  --cmdline <pattern>      Filter processes by command-line substring\n"
               << "  --exec-path <pattern>    Filter processes by executable path (contains)\n"
+              << "  --cwd <text>             Filter by working directory (substring)\n"
               << "  --name-regex <pattern>   Filter processes by name (regular expression)\n"
               << "  --cmdline-regex <pattern> Filter processes by command line (regular expression)\n"
               << "  --exec-path-regex <pattern> Filter processes by executable path (regular expression)\n"
+              << "  --cwd-regex <pattern>    Filter by working directory (regular expression)\n"
               << "  --min-vm <KB>            Filter processes with virtual memory >= KB\n"
               << "  --max-vm <KB>            Filter processes with virtual memory <= KB\n"
               << "  --min-priority <N>       Filter processes with kernel priority >= N\n"
@@ -964,7 +970,8 @@ bool hasStaticProcessFilter(const ParsedArguments& args) {
     // Keep in sync with makeProcessFilter so top applies every static criterion.
     return args.pid || !args.pids.empty() || args.name || args.nameRegexPattern || args.cmdlineFilter ||
            args.cmdlineRegexPattern || args.executablePathFilter ||
-           args.executablePathRegexPattern || args.user || args.stateFilter || !args.states.empty() ||
+           args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern ||
+           args.user || args.stateFilter || !args.states.empty() ||
            args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||
            args.minVmKb || args.maxVmKb || args.minThreads || args.maxThreads ||
            args.minPriority || args.maxPriority;

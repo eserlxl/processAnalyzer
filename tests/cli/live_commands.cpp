@@ -1514,11 +1514,15 @@ TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
     args.command = "top";
     args.topByMem = true;
     args.name = "worker";
-    for (const auto& [path, firstNote] : {
-             std::pair{"/bin/worker", ""}, {"--brief", "Note: '--brief' was taken as the text of --exec-path.\n"},
+    mockProc.createSymlinkAt("200/cwd", "/mnt/backup");
+    for (const auto& [member, path, firstNote] : {
+             std::tuple{&ParsedArguments::executablePathFilter, "/bin/worker", ""},
+             {&ParsedArguments::executablePathFilter, "--brief", "Note: '--brief' was taken as the text of --exec-path.\n"},
+             {&ParsedArguments::cwdFilter, "/mnt", ""},
+             {&ParsedArguments::cwdRegexPattern, "backup$", ""},
          }) {
         SCOPED_TRACE(path);
-        args.executablePathFilter = path;
+        args.*member = path;
         EXPECT_EXIT({
             FrameBuffer frames;
             const ScopedCoutBuf redirect(&frames);
@@ -1529,6 +1533,7 @@ TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
             ::_exit(result == ExitStatus::error && notes.starts_with(std::string(firstNote) + "Note: some processes were skipped.")
                     && std::ranges::count(notes, '\n') == (*firstNote ? 2 : 1) ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
+        (args.*member).reset();
     }
 }
 

@@ -113,12 +113,12 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 | Condition | Fields |
 | --- | --- |
 | Process, parent, owner or state | `pidFilter`, `ppidFilter`, `uidFilter`, `userFilter`, `stateFilter` |
-| Case-sensitive substring or regular expression | `nameContains`, `nameRegex`, `cmdlineContains`, `cmdlineRegex`, `executablePathContains`, `executablePathRegex` |
+| Case-sensitive substring or regular expression | `nameContains`, `nameRegex`, `cmdlineContains`, `cmdlineRegex`, `executablePathContains`, `executablePathRegex`, `currentWorkingDirectoryContains`, `currentWorkingDirectoryRegex` |
 | Inclusive bounds | `minThreads`, `maxThreads`, `minPriority`, `maxPriority`, `minResidentMemoryKB`, `maxResidentMemoryKB`, `minVirtualMemoryKB`, `maxVirtualMemoryKB` |
 | One socket must match all supplied criteria | `networkConnectionFilter` with `localPort`, `remotePort`, `localAddressContains`, `localAddressRegex`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily` or `state` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
-A process whose executable path is unknown, such as a kernel thread, matches no condition on the path, whatever the pattern.
+An unknown executable path or working directory matches no condition on that field, even an empty substring or a pattern such as `.*`.
 
 The CLI uses `std::regex::ECMAScript | std::regex_constants::__polynomial` to avoid excessive backtracking and usually adds an anchored prefix to search all starting positions together. Back-references require the plain matcher, which can exhaust the stack on older `libstdc++`. `ProcessFilter` uses `std::regex_search` directly, so even with those flags it can retry a long search at each position. Use `^` when the match must start at the beginning.
 

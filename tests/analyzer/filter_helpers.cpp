@@ -40,6 +40,7 @@ ProcessInfo makeProcess() {
     p.state = "S";
     p.cmdline = "/usr/bin/firefox --no-remote";
     p.executablePath = "/usr/bin/firefox";
+    p.currentWorkingDirectory = "/home/alice";
     p.threadCount = kProcThreads;
     p.residentMemoryKB = kProcRssKb;
     p.virtualMemoryKB = kProcVmKb;
@@ -122,6 +123,19 @@ TEST(FilterHelpersTest, UnknownExecutablePathNeverMatches) {
     EXPECT_TRUE(Internal::passesStaticFilters(filter, process));
 }
 
+TEST(FilterHelpersTest, UnknownWorkingDirectoryNeverMatches) {
+    auto process = makeProcess();
+    process.currentWorkingDirectory.clear();
+    ProcessFilter filter;
+    filter.currentWorkingDirectoryContains = "";
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, process));
+    filter.currentWorkingDirectoryContains.reset();
+    filter.currentWorkingDirectoryRegex.emplace(".*");
+    EXPECT_FALSE(Internal::passesStaticFilters(filter, process));
+    process.currentWorkingDirectory = "/";
+    EXPECT_TRUE(Internal::passesStaticFilters(filter, process));
+}
+
 TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
     const auto process = makeProcess();
     const std::vector<NetworkConnection> connections{
@@ -149,6 +163,11 @@ TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
         {
             .field = "executable path", .text = filter.executablePathContains, .pattern = filter.executablePathRegex,
             .matchingText = "/usr/bin", .otherText = "/USR/bin", .matchingPattern = "fox$",
+        },
+        {
+            .field = "working directory", .text = filter.currentWorkingDirectoryContains,
+            .pattern = filter.currentWorkingDirectoryRegex,
+            .matchingText = "home", .otherText = "Home", .matchingPattern = "alice$",
         },
         {
             .field = "local address", .text = networkFilter.localAddressContains,
