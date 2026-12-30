@@ -23,6 +23,9 @@ int main() {
     // Every member that is not named here needs a default value, or this gives a warning.
     [[maybe_unused]] const process_analyzer::OpenFileDescriptorInfo file{.path = "/tmp/file"};
     using process_analyzer::ProcessFilter;
-    [[maybe_unused]] const ProcessFilter filter{.networkConnectionFilter = ProcessFilter::NetworkFilterCriteria{.localPort = 22}};
+    [[maybe_unused]] const ProcessFilter byName{.nameContains = "sh"};
+    struct ProcessFilter::NetworkFilterCriteria criteria; // fails to compile if the struct moves out of ProcessFilter
+    criteria.localPort = 22;
+    [[maybe_unused]] const ProcessFilter byPort{.networkConnectionFilter = criteria};
     return analyzer.getProcPath() == "proc" && monitor.analyzer.getProcPath() == "/proc" ? 0 : 1;
 }

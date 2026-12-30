@@ -118,24 +118,8 @@ struct OpenFileDescriptorInfo {
 // Predicate for filtering processes
 using ProcessPredicate = std::function<bool(const ProcessInfo&)>;
 
-// One connection of the process must match all of these. Clang 19 cannot construct a struct inside ProcessFilter through
-// std::optional when its members have default values, so this one stands outside.
-struct NetworkFilterCriteria {
-    std::optional<uint16_t> localPort = std::nullopt;
-    std::optional<uint16_t> remotePort = std::nullopt;
-    std::optional<std::string> localAddressContains = std::nullopt;
-    std::optional<std::regex> localAddressRegex = std::nullopt;
-    std::optional<std::string> remoteAddressContains = std::nullopt; // Substring match
-    std::optional<std::regex> remoteAddressRegex = std::nullopt;    // Regex match
-    std::optional<SocketType> socketType = std::nullopt;
-    std::optional<AddressFamily> addressFamily = std::nullopt;
-    std::optional<std::string> state = std::nullopt;    // Exact name in capital letters, such as "LISTEN" or "ESTABLISHED"
-};
-
 // Every member has a default value, so a program with -Wextra can name single filters: ProcessFilter{.nameContains = "bash"}.
 struct ProcessFilter {
-    using NetworkFilterCriteria = process_analyzer::NetworkFilterCriteria;
-
     std::optional<std::string> nameContains = std::nullopt;
     std::optional<std::regex> nameRegex = std::nullopt;
     std::optional<std::string> userFilter = std::nullopt;
@@ -162,6 +146,19 @@ struct ProcessFilter {
     std::optional<int> maxPriority = std::nullopt;
     std::optional<pid_t> ppidFilter = std::nullopt;
 
+    // One connection of the process must match all of these. They have no default values, because Clang 19 could not
+    // construct this struct through std::optional then.
+    struct NetworkFilterCriteria {
+        std::optional<uint16_t> localPort;
+        std::optional<uint16_t> remotePort;
+        std::optional<std::string> localAddressContains;
+        std::optional<std::regex> localAddressRegex;
+        std::optional<std::string> remoteAddressContains; // Substring match
+        std::optional<std::regex> remoteAddressRegex;    // Regex match
+        std::optional<SocketType> socketType;
+        std::optional<AddressFamily> addressFamily;
+        std::optional<std::string> state;    // Exact name in capital letters, such as "LISTEN" or "ESTABLISHED"
+    };
     std::optional<NetworkFilterCriteria> networkConnectionFilter = std::nullopt;
 
     std::optional<ProcessPredicate> customPredicate = std::nullopt;
