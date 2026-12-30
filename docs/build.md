@@ -100,6 +100,7 @@ add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE processAnalyzerLib)
 ```
 
+If the repository lies outside your project, `add_subdirectory` needs a build folder as its second argument, as in `add_subdirectory(../processAnalyzer processAnalyzer)`.
 With `add_subdirectory`, the parent project gets only the library targets and no install rules. Add `EXCLUDE_FROM_ALL` to the call to build only the libraries that you link.
 If the parent project installs an export of the library, it installs the headers as well. A folder of their own keeps them apart from other headers with the same names:
 
