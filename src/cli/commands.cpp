@@ -424,6 +424,18 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
     auto quote = [](std::string_view s) { return "\"" + jsonEscape(s) + "\""; };
     SectionCheck check;
 
+    const auto addList = [&](const auto& rows, std::string_view section, std::string_view key, const auto& printRow) {
+        if (!check(rows, section)) return;
+        std::ostringstream s;
+        s << '"' << key << "\": [";
+        for (std::string_view separator; const auto& row : *rows) {
+            s << std::exchange(separator, ", ");
+            printRow(s, row);
+        }
+        s << ']';
+        members.push_back(s.str());
+    };
+
     if (!reportTime.empty()) members.push_back("\"report_time\": " + quote(reportTime));
     if (const auto& r = report.info; check(r, "system information")) {
         std::ostringstream s;
@@ -473,81 +485,41 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
           << ", \"swap_free\": " << r->swapFreeKB << "}";
         members.push_back(s.str());
     }
-    if (const auto& r = report.disks; check(r, "disk usage")) {
-        std::ostringstream s;
-        s << "\"disk_usage\": [";
-        for (std::size_t i = 0; i < r->size(); ++i) {
-            const auto& m = (*r)[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"mount_source\": " << quote(m.mountSource) << ", \"mount_point\": " << quote(m.mountPoint)
-              << ", \"filesystem_type\": " << quote(m.filesystemType)
-              << ", \"total_bytes\": " << m.totalSpaceBytes
-              << ", \"free_bytes\": " << m.freeSpaceBytes
-              << ", \"available_bytes\": " << m.availableSpaceBytes << "}";
-        }
-        s << "]";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.network; check(r, "network interfaces")) {
-        std::ostringstream s;
-        s << "\"network_interfaces\": [";
-        for (std::size_t i = 0; i < r->size(); ++i) {
-            const auto& n = (*r)[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"interface\": " << quote(n.interfaceName) << ", \"rx_bytes\": " << n.rxBytes
-              << ", \"tx_bytes\": " << n.txBytes << ", \"rx_packets\": " << n.rxPackets
-              << ", \"tx_packets\": " << n.txPackets << ", \"rx_errors\": " << n.rxErrors
-              << ", \"tx_errors\": " << n.txErrors << ", \"rx_dropped\": " << n.rxDropped
-              << ", \"tx_dropped\": " << n.txDropped << "}";
-        }
-        s << "]";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.networkRates; check(r, "network interface rates")) {
-        std::ostringstream s;
-        s << "\"network_interface_rates\": [";
-        for (std::size_t i = 0; i < r->size(); ++i) {
-            const auto& n = (*r)[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"interface\": " << quote(n.interfaceName)
-              << ", \"rx_bytes_per_sec\": " << n.rxBytesPerSec
-              << ", \"tx_bytes_per_sec\": " << n.txBytesPerSec
-              << ", \"rx_packets_per_sec\": " << n.rxPacketsPerSec
-              << ", \"tx_packets_per_sec\": " << n.txPacketsPerSec << "}";
-        }
-        s << "]";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.diskIo; check(r, "disk I/O stats")) {
-        std::ostringstream s;
-        s << "\"disk_io_stats\": [";
-        for (std::size_t i = 0; i < r->size(); ++i) {
-            const auto& d = (*r)[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"device\": " << quote(d.deviceName) << ", \"reads_completed\": " << d.readsCompleted
-              << ", \"writes_completed\": " << d.writesCompleted << ", \"sectors_read\": " << d.sectorsRead
-              << ", \"sectors_written\": " << d.sectorsWritten << ", \"reads_merged\": " << d.readsMerged
-              << ", \"writes_merged\": " << d.writesMerged << ", \"read_time_ms\": " << d.readTimeMs
-              << ", \"write_time_ms\": " << d.writeTimeMs << ", \"ios_in_progress\": " << d.ioInProgress
-              << ", \"io_time_ms\": " << d.ioProgressMs << ", \"weighted_io_time_ms\": " << d.ioWeightedTimeMs << "}";
-        }
-        s << "]";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.diskIoRates; check(r, "disk I/O rates")) {
-        std::ostringstream s;
-        s << "\"disk_io_rates\": [";
-        for (std::size_t i = 0; i < r->size(); ++i) {
-            const auto& d = (*r)[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"device\": " << quote(d.deviceName) << ", \"reads_per_sec\": " << d.readsPerSec
-              << ", \"writes_per_sec\": " << d.writesPerSec
-              << ", \"sectors_read_per_sec\": " << d.sectorsReadPerSec
-              << ", \"sectors_written_per_sec\": " << d.sectorsWrittenPerSec << "}";
-        }
-        s << "]";
-        members.push_back(s.str());
-    }
+    addList(report.disks, "disk usage", "disk_usage", [&](std::ostream& s, const auto& m) {
+        s << "{\"mount_source\": " << quote(m.mountSource) << ", \"mount_point\": " << quote(m.mountPoint)
+          << ", \"filesystem_type\": " << quote(m.filesystemType)
+          << ", \"total_bytes\": " << m.totalSpaceBytes
+          << ", \"free_bytes\": " << m.freeSpaceBytes
+          << ", \"available_bytes\": " << m.availableSpaceBytes << "}";
+    });
+    addList(report.network, "network interfaces", "network_interfaces", [&](std::ostream& s, const auto& n) {
+        s << "{\"interface\": " << quote(n.interfaceName) << ", \"rx_bytes\": " << n.rxBytes
+          << ", \"tx_bytes\": " << n.txBytes << ", \"rx_packets\": " << n.rxPackets
+          << ", \"tx_packets\": " << n.txPackets << ", \"rx_errors\": " << n.rxErrors
+          << ", \"tx_errors\": " << n.txErrors << ", \"rx_dropped\": " << n.rxDropped
+          << ", \"tx_dropped\": " << n.txDropped << "}";
+    });
+    addList(report.networkRates, "network interface rates", "network_interface_rates", [&](std::ostream& s, const auto& n) {
+        s << "{\"interface\": " << quote(n.interfaceName)
+          << ", \"rx_bytes_per_sec\": " << n.rxBytesPerSec
+          << ", \"tx_bytes_per_sec\": " << n.txBytesPerSec
+          << ", \"rx_packets_per_sec\": " << n.rxPacketsPerSec
+          << ", \"tx_packets_per_sec\": " << n.txPacketsPerSec << "}";
+    });
+    addList(report.diskIo, "disk I/O stats", "disk_io_stats", [&](std::ostream& s, const auto& d) {
+        s << "{\"device\": " << quote(d.deviceName) << ", \"reads_completed\": " << d.readsCompleted
+          << ", \"writes_completed\": " << d.writesCompleted << ", \"sectors_read\": " << d.sectorsRead
+          << ", \"sectors_written\": " << d.sectorsWritten << ", \"reads_merged\": " << d.readsMerged
+          << ", \"writes_merged\": " << d.writesMerged << ", \"read_time_ms\": " << d.readTimeMs
+          << ", \"write_time_ms\": " << d.writeTimeMs << ", \"ios_in_progress\": " << d.ioInProgress
+          << ", \"io_time_ms\": " << d.ioProgressMs << ", \"weighted_io_time_ms\": " << d.ioWeightedTimeMs << "}";
+    });
+    addList(report.diskIoRates, "disk I/O rates", "disk_io_rates", [&](std::ostream& s, const auto& d) {
+        s << "{\"device\": " << quote(d.deviceName) << ", \"reads_per_sec\": " << d.readsPerSec
+          << ", \"writes_per_sec\": " << d.writesPerSec
+          << ", \"sectors_read_per_sec\": " << d.sectorsReadPerSec
+          << ", \"sectors_written_per_sec\": " << d.sectorsWrittenPerSec << "}";
+    });
     if (const auto& r = report.activity; check(r, "system activity")) {
         std::ostringstream s;
         s << R"("system_activity": {"context_switches": )" << r->contextSwitches
