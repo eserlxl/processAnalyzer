@@ -17,12 +17,13 @@
 `list`, `name`, `user`, `top`, and `summary` accept these [process filters](usage.md#filtering-options).
 `name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
 Use `--pid 241,270` to select several processes in one report. Separate positive PIDs with commas and no spaces.
+Use `--subtree 241` for a process and all its descendants. A watch finds new children on each report.
 Use `--state R,D` for the states that contribute to the load average or `-s T,t` for both kinds of stop.
 Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protocol tcp,udp` for both IPv4 protocols.
 
 | Match | Options |
 | :--- | :--- |
-| Process, parent, owner, or state | `--pid`, `--ppid`, `--user`, `--uid`, `--state` |
+| Process, parent, owner, or state | `--pid`, `--subtree`, `--ppid`, `--user`, `--uid`, `--state` |
 | Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path`, `--cwd`, `--open-file` |
 | Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex`, `--open-file-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |

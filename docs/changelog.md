@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--net-protocol` accepts pairs by socket type or address family, as in `--net-protocol tcp,tcp6`, or all four protocols.
 - `--cwd` and `--cwd-regex` filter by working directory. In the C++ library these are `currentWorkingDirectoryContains` and `currentWorkingDirectoryRegex`.
 - `--open-file` and `--open-file-regex` filter by the target of an open file descriptor. In the C++ library these are `openFileContains` and `openFileRegex`.
+- `--subtree PID` selects a process and all its descendants in `list`, `name`, `user`, `top`, and `summary`.
 
 ### Changed
 

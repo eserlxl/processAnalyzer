@@ -38,6 +38,7 @@ struct ParsedArguments {
     bool showThreads = false;
     bool showHelp = false;
     bool showVersion = false;
+    std::optional<int> subtreePid;
     std::optional<int> ppidFilter;            // Stores the PPID value for the --ppid filter.
     bool showNetworkConnections = false;      // Flag to indicate if --network option was used.
     std::optional<uint16_t> networkLocalPort; // Local port (--local-port).

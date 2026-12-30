@@ -680,10 +680,11 @@ TEST_F(CliCommandsTest, ReportTimeIsTakenBeforeReading) {
     const auto now = [] { return floor<seconds>(system_clock::now()); };
     args.outputFormat = "json";
     mockProc.createFileAt("loadavg", "");
-    for (const std::string report : {"system", "summary", "top --mem", "top"}) {
+    for (const std::string report : {"system", "summary", "top --mem", "top", "summary --subtree"}) {
         SCOPED_TRACE(report);
         args.command = report.substr(0, report.find(' '));
         args.topByMem = report == "top --mem";
+        if (report == "summary --subtree") args.subtreePid = parentPid;
         if (args.command == "top") args.outputFormat = "ndjson";
         out.str("");
         const bool system = report == "system";
@@ -1649,7 +1650,8 @@ TEST_F(CliCommandsTest, WatchIterationsCountReportsAndRememberMatches) {
 
         int sync() override {
             if (++flushes > 4) return -1; // Stop a watch that missed its limit.
-            proc.createStat(workerPid, {.pid = workerPid, .comm = flushes == 1 ? "brief" : "worker"});
+            proc.createStat(workerPid, {.pid = workerPid, .comm = flushes == 1 ? "brief" : "worker",
+                                        .ppid = flushes == 1 ? parentPid : 1});
             return 0;
         }
 
@@ -1682,6 +1684,8 @@ TEST_F(CliCommandsTest, WatchIterationsCountReportsAndRememberMatches) {
     check({"top", "--mem", "--name", "absent"}, ExitStatus::noMatch, 0);
     check({"summary", "--name", "brief"}, ExitStatus::ok, 3);
     check({"summary", "--name", "absent"}, ExitStatus::noMatch, 3);
+    check({"top", "--mem", "--subtree", "100"}, ExitStatus::ok, 4);
+    check({"summary", "--name", "brief", "--subtree", "100"}, ExitStatus::ok, 3);
 }
 
 TEST_F(CliCommandsTest, WatchIterationsWaitOnlyBetweenReports) {

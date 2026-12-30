@@ -343,6 +343,79 @@ TEST_F(CliCommandsTest, PidListsCombineWithOtherFilters) {
     EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
+TEST_F(CliCommandsTest, SubtreeIncludesRootAndMatchingDescendants) {
+    for (const auto& [pid, parent] : {std::pair{300, workerPid}, {400, 1}}) {
+        mockProc.buildProcess(pid).withName("helper").withParent(parent)
+            .withStatusField("Uid", "100 100 100 100").withStatusField("VmRSS", "500 kB").create();
+    }
+    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        words.insert(words.end(), {"--field", "pid"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
+    };
+    check({"list", "--subtree", "100"}, "100\n200\n300\n");
+    check({"--subtree=300"}, "300\n");
+    check({"name", "HELP", "--subtree", "100", "--pid", "200,300,400"}, "300\n");
+    check({"user", "alice", "--subtree", "100"}, "300\n");
+    check({"list", "--subtree", "100", "-p", "300"}, "300\n");
+    check({"list", "--subtree", "100", "-p", "100,300,400"}, "100\n300\n");
+
+    const auto summary = parseCommand({"summary", "--subtree", "200", "-o", "json"});
+    ASSERT_TRUE(summary);
+    const auto report = commandOutput(mockProc.getPath(), *summary);
+    EXPECT_TRUE(report.contains(R"("process_count": 2,)")) << report;
+    EXPECT_TRUE(report.contains(R"("total_rss_kb": 800,)")) << report;
+    EXPECT_TRUE(err.str().empty()) << err.str();
+}
+
+TEST_F(CliCommandsTest, SubtreeRejectsReusedPids) {
+    const auto io = analyzer.getProcPath() / "200/io";
+    ASSERT_EQ(::mkfifo(io.c_str(), 0600), 0);
+    args.subtreePid = parentPid;
+    args.singleField = "pid";
+
+    // The scan of the tree has read both start times by the time it opens this file.
+    const std::jthread replace([&] {
+        const std::ofstream writer(io);
+        fs::remove(io);
+        mockProc.createStat(parentPid, {.pid = parentPid, .comm = "new parent", .starttime = 11});
+        mockProc.createStat(workerPid, {.pid = workerPid, .comm = "new worker", .ppid = parentPid, .starttime = 12});
+    });
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(out.str().empty()) << out.str();
+    EXPECT_TRUE(err.str().empty()) << err.str();
+}
+
+TEST_F(CliCommandsTest, SubtreeReportsDescendantLookupFailure) {
+    const auto dir = analyzer.getProcPath() / "100";
+    ASSERT_EQ(::mkfifo((dir / "io").c_str(), 0600), 0);
+    args.subtreePid = parentPid;
+    const std::jthread replace([&] {
+        const std::ofstream writer(dir / "io");
+        fs::rename(dir, analyzer.getProcPath() / "old");
+        mockProc.createFileAt("100", "");
+    });
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    EXPECT_EQ(err.str(), "Error listing processes: Not a directory\n");
+    EXPECT_TRUE(out.str().empty()) << out.str();
+
+    for (const auto& [command, option] : {
+             std::pair{"summary", "--watch"}, {"top", "--mem"}, {"top", "--watch"}, {"top", "--io"},
+         }) {
+        SCOPED_TRACE(std::format("{} {}", command, option));
+        std::vector<std::string> words{command, option, "--subtree", "100"};
+        if (std::string_view(option) == "--watch") words.insert(words.end(), {"--iterations", "1"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        err.str("");
+        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::error);
+        EXPECT_EQ(err.str(), "Error reading process snapshot: Not a directory\n");
+        EXPECT_TRUE(out.str().empty()) << out.str();
+    }
+}
+
 TEST_F(CliCommandsTest, NoTruncateCmdlineKeepsOnlyTheCommandLineWhole) {
     constexpr std::size_t length = 60;
     const std::string arguments(length, 'x');
@@ -737,21 +810,25 @@ TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
     EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
 
-    for (auto words : std::to_array<std::vector<std::string>>({
+    mockProc.buildProcess(300).withName("worker").withParent(999).withStatusField("Uid", "100 100 100 100").create();
+    for (const auto& command : std::to_array<std::vector<std::string>>({
              {"list"}, {"name", "work"}, {"user", "alice"}, {"summary"},
              {"top", "--mem"}, {"top", "--sample", "1"}, {"top", "--io", "--sample", "1"},
          })) {
-        SCOPED_TRACE(testing::PrintToString(words));
-        words.insert(words.end(), {"--pid=998,999", "-o", "json"});
-        const auto parsed = parseCommand(words);
-        ASSERT_TRUE(parsed);
-        out.str("");
-        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
-        EXPECT_TRUE(err.str().empty()) << err.str();
-        if (words.front() == "summary") {
-            EXPECT_TRUE(out.str().contains(R"("process_count": 0,)")) << out.str();
-        } else {
-            EXPECT_EQ(out.str(), "[]\n");
+        for (const auto* option : {"--pid=998,999", "--subtree=999"}) {
+            auto words = command;
+            words.insert(words.end(), {option, "-o", "json"});
+            SCOPED_TRACE(testing::PrintToString(words));
+            const auto parsed = parseCommand(words);
+            ASSERT_TRUE(parsed);
+            out.str("");
+            EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
+            EXPECT_TRUE(err.str().empty()) << err.str();
+            if (words.front() == "summary") {
+                EXPECT_TRUE(out.str().contains(R"("process_count": 0,)")) << out.str();
+            } else {
+                EXPECT_EQ(out.str(), "[]\n");
+            }
         }
     }
 }
@@ -1155,6 +1232,13 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
     EXPECT_TRUE(err.str().empty()) << err.str();
 
     args.states.clear();
+    mockProc.buildProcess(300).create();
+    args.subtreePid = 300;
+    err.str("");
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
+
+    args.subtreePid.reset();
     args.pids = {parentPid, absentPid};
     err.str("");
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);

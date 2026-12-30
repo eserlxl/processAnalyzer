@@ -156,6 +156,10 @@ Filter by account name or numeric user ID. Not for \fBuser\fR.
 Match any listed state (\fBR\fR, \fBS\fR, \fBD\fR, \fBT\fR, \fBt\fR, \fBZ\fR, \fBX\fR, \fBx\fR, \fBK\fR, \fBW\fR, \fBP\fR, or \fBI\fR).
 Separate letters with commas and no spaces, as in \fBR,D\fR. Repeated states count once.
 Lowercase letters become uppercase except for \fBt\fR (tracing stop). Use \fBT,t\fR for both kinds of stop.
+.IP "\fB\-\-subtree\fR \fIpid\fR"
+Select one positive PID and all its descendants.
+Other filters apply to each process separately. A child can match even if its parent does not.
+A missing PID gives no matches. Each watch report looks up the tree again.
 .IP "\fB\-\-ppid\fR \fIppid\fR"
 Filter by parent process ID.
 .TP
@@ -273,6 +277,9 @@ processAnalyzer list \-\-columns pid,user,rss \-\-output tree
 processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
 processAnalyzer top \-\-count 10
 processAnalyzer top \-\-pid 241,270
+processAnalyzer summary \-\-subtree 241
+processAnalyzer top \-\-subtree 241 \-\-watch
+processAnalyzer list \-\-subtree 241 \-o tree \-\-columns pid,user,rss
 processAnalyzer summary \-\-output json
 processAnalyzer summary \-\-watch 5 \-\-iterations 10 \-o ndjson > run.ndjson
 .fi

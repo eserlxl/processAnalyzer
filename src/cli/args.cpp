@@ -46,6 +46,7 @@ namespace {
         {.name = "-u", .commands = filterCommands, .filter = "--user", .text = &ParsedArguments::user},
         {.name = "--state", .commands = filterCommands, .filter = "--state"},
         {.name = "-s", .commands = filterCommands, .filter = "--state"},
+        {.name = "--subtree", .commands = filterCommands, .filter = "--subtree"},
         {.name = "--ppid", .commands = filterCommands, .filter = "--ppid"},
         {.name = "--uid", .commands = filterCommands, .filter = "--uid"},
         {.name = "--min-rss", .commands = filterCommands, .filter = "--min-rss"},
@@ -622,6 +623,7 @@ void printUsage() {
               << "  --name <name>            Match part of a process name, ignoring ASCII case (not for name)\n"
               << "  -u, --user <username>    Filter processes by username or user ID (not for user)\n"
               << "  -s, --state <char,...>   Match any state, e.g. R,D or T,t (commas without spaces)\n"
+              << "  --subtree <pid>          Select a process and all its descendants. Other filters still apply.\n"
               << "  --ppid <ppid>            Filter processes by Parent Process ID\n"
               << "  --uid <N>                Filter processes by numeric User ID\n"
               << "  --min-rss <KB>           Filter processes with RSS >= KB\n"
@@ -857,12 +859,14 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return rejectOutput();
             }
             args.outputFormat = std::move(format);
-        } else if (arg == "--ppid") {
-            const auto value = readValue("--ppid");
+        } else if (arg == "--ppid" || arg == "--subtree") {
+            const auto value = readValue(arg);
             if (!value) return std::nullopt;
-            args.ppidFilter = parseIntWithinRange(*value);
-            if (!args.ppidFilter || *args.ppidFilter < 0) {
-                std::cerr << "Error: Invalid PPID '" << *value << "'.\n";
+            const bool subtree = arg == "--subtree";
+            auto& pid = subtree ? args.subtreePid : args.ppidFilter;
+            pid = parseIntWithinRange(*value);
+            if (!pid || *pid < (subtree ? 1 : 0)) {
+                std::cerr << "Error: Invalid " << (subtree ? "PID" : "PPID") << " '" << *value << "'.\n";
                 return std::nullopt;
             }
         } else if (arg == "--local-port" || arg == "--remote-port") {
@@ -977,8 +981,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
 bool hasStaticProcessFilter(const ParsedArguments& args) {
     // Keep in sync with makeProcessFilter so top applies every static criterion.
-    return args.pid || !args.pids.empty() || args.name || args.nameRegexPattern || args.cmdlineFilter ||
-           args.cmdlineRegexPattern || args.executablePathFilter ||
+    return args.pid || !args.pids.empty() || args.subtreePid || args.name || args.nameRegexPattern ||
+           args.cmdlineFilter || args.cmdlineRegexPattern || args.executablePathFilter ||
            args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern ||
            args.user || args.stateFilter || !args.states.empty() ||
            args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||

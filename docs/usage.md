@@ -364,6 +364,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | Option | Description | Example |
 | :--- | :--- | :--- |
 | `--pid <pid,...>`, `-p <pid,...>` | Match any of the listed positive PIDs. Separate them with commas and no spaces. | `--pid 241,270` |
+| `--subtree <pid>` | Match one positive PID and all its descendants. | `--subtree 241` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
 | `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
@@ -394,6 +395,23 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
 | `--net-protocol <proto,...>` | Match TCP or UDP over IPv4, or TCP6 or UDP6 over IPv6. Separate names with commas and no spaces. Case, order, and repetitions do not matter. | `--net-protocol tcp,tcp6` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. A UDP socket that waits for data is UNCONN, not LISTEN. | `--net-state listen` |
+
+Use `summary --subtree PID` to see the memory of a service and all its
+workers. Shared pages can count more than once in the RSS sum. For a service
+with PID 241, these commands show its totals, watch its busiest processes,
+and display the tree with memory use.
+
+```bash
+./processAnalyzer summary --subtree 241
+./processAnalyzer top --subtree 241 --watch
+./processAnalyzer list --subtree 241 -o tree --columns pid,user,rss
+```
+
+Other filters apply to each process in the tree. A child can match even if its
+parent does not. A missing root gives no matches and a single report exits
+with status 1. A watch finds the tree again for each report, so new children
+can appear. If the PID is reused between reports, the watch follows the new
+process.
 
 Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
@@ -502,7 +520,7 @@ Only the last format has to work with the command. For example,
 
 | Option | Description |
 | :--- | :--- |
-| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a vertical report. `-o tree` groups processes by parent PID after filtering, sorting, and applying `--count`. A process whose parent is absent becomes a root. Use `list -o tree` for the whole tree or `show <PID> --descendants` for part of it. |
+| `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a vertical report. `-o tree` groups processes by parent PID after filtering, sorting, and applying `--count`. A process whose parent is absent becomes a root. Use `list -o tree` for the whole tree or `list --subtree PID -o tree` for part of it. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. `list`, `name`, and `user` also accept columns with `-o tree`. Vertical reports have fixed fields. Without an explicit format, `--columns` selects a table even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
 | `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column. In trees, append it after each name. |

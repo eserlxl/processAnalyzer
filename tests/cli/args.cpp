@@ -238,6 +238,19 @@ TEST(ArgsTest, NetworkPortFilterRejectedForShowCommand) {
     EXPECT_FALSE(parseCommand({"show", "--pid", "1", "--network", "8080"}));
 }
 
+TEST(ArgsTest, ParseSubtreeWithOtherPids) {
+    const auto parsed = parseCommand({"top", "--subtree", " +0100 "});
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->subtreePid, 100);
+    EXPECT_TRUE(hasStaticProcessFilter(*parsed));
+
+    const auto list = parseCommand({"list", "--pid", "1,2", "--subtree=2147483647", "--ppid", "0"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(list->subtreePid, 2147483647);
+    EXPECT_EQ(list->pids, (std::set<int>{1, 2}));
+    EXPECT_EQ(list->ppidFilter, 0);
+}
+
 TEST(ArgsTest, ParseCommandLineWithPpidFilter) {
     const auto parsed = parseCommand({"list", "--ppid", "5678"});
     ASSERT_TRUE(parsed);
@@ -343,7 +356,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     check({"list", "user", "top", "summary"}, {{"--name", "other"}});
     check({"list", "name", "top", "summary"}, {{"--user", "other"}, {"-u", "other"}});
     check({"list", "name", "user", "top", "summary"}, {
-        {"--state", "R"}, {"-s", "R"}, {"--ppid", "1"}, {"--uid", "0"},
+        {"--state", "R"}, {"-s", "R"}, {"--subtree", "1"}, {"--ppid", "1"}, {"--uid", "0"},
         {"--min-rss", "1"}, {"--max-rss", "2"}, {"--min-vm", "1"}, {"--max-vm", "2"},
         {"--min-threads", "1"}, {"--max-threads", "2"}, {"--min-priority", "1"}, {"--max-priority", "2"},
         {"--cwd", "a"}, {"--cwd-regex", "a"},
@@ -384,6 +397,7 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         {.first = "-s", .second = "-s", .value = "R", .canonical = "--state"},
         {.first = "--state", .second = "-s", .value = "R", .canonical = "--state"},
         {.first = "-s", .second = "--state", .value = "R", .canonical = "--state"},
+        {.first = "--subtree", .second = "--subtree", .value = "1", .canonical = "--subtree"},
         {.first = "--ppid", .second = "--ppid", .value = "1", .canonical = "--ppid"},
         {.first = "--uid", .second = "--uid", .value = "0", .canonical = "--uid"},
         {.first = "--min-rss", .second = "--min-rss", .value = "10", .canonical = "--min-rss"},
@@ -597,6 +611,9 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--brief", "--no-truncate-cmdline"},
         {"list", "--pid", "1"},
         {"list", "--ppid", "1"},
+        {"summary", "--subtree", "241"},
+        {"top", "--subtree", "241", "--watch"},
+        {"list", "--subtree", "241", "-o", "tree", "--columns", "pid,user,rss"},
         {"list", "--name", "nginx"},
         {"list", "--user", "root"},
         {"list", "--uid", "1000"},
@@ -958,6 +975,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));
     EXPECT_TRUE(out.contains("-p, --pid <pid,...>"));
+    EXPECT_TRUE(out.contains("--subtree <pid>"));
     EXPECT_TRUE(out.contains("-s, --state <char,...>"));
     EXPECT_TRUE(out.contains("--net-protocol <proto,...>"));
     EXPECT_TRUE(out.contains("commas without spaces. For show, give one PID."));
@@ -1348,7 +1366,7 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
         std::string invalidValue = "abc";
     };
     for (const auto& [option, invalid] : std::to_array<Case>({
-             {.option = "--pid"}, {.option = "--ppid"}, {.option = "--uid"}, {.option = "--local-port"},
+             {.option = "--pid"}, {.option = "--subtree"}, {.option = "--ppid"}, {.option = "--uid"}, {.option = "--local-port"},
              {.option = "--min-rss"}, {.option = "--max-rss"}, {.option = "--min-vm"}, {.option = "--max-vm"},
              {.option = "--min-threads"}, {.option = "--max-threads"}, {.option = "--min-priority"}, {.option = "--max-priority"},
              {.option = "--sort-by"}, {.option = "--sort-order"}, {.option = "--columns"}, {.option = "--field"},
@@ -1375,6 +1393,13 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
     expectRejection({"top", "--io", "--mem", "--count", "0"}, {"Invalid value for --count '0'"});
     expectRejection({"show"}, {"'show' command requires a PID"});
     expectRejection({"show", "--threads", "--field", "pid"}, {"'show' command requires a PID"});
+}
+
+TEST_F(OptionValueTest, RejectsInvalidSubtreeRoots) {
+    for (const std::string value : {"", "0", "-1", "1,2", "1,1", "1,", "abc", "++2", "2147483648"}) {
+        expectRejection({"list", "--subtree", value}, {"Invalid PID '" + value + "'"});
+    }
+    expectRejection({"summary", "--subtree", "--pid"}, {"--subtree needs a value"});
 }
 
 TEST_F(OptionValueTest, RejectsInvalidPidLists) {
@@ -1833,7 +1858,7 @@ TEST_F(OptionValueTest, SuggestsLongOptionsMatchingPrefix) {
 
 TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
     const auto options = std::to_array<std::string>({
-        "--help", "--version", "--pid=1", "--name=a", "--user=root", "--state=R", "--ppid=1", "--uid=0",
+        "--help", "--version", "--pid=1", "--name=a", "--user=root", "--state=R", "--subtree=1", "--ppid=1", "--uid=0",
         "--min-rss=1", "--max-rss=2", "--min-threads=1", "--max-threads=2", "--cmdline=a", "--exec-path=a",
         "--cwd=a", "--cwd-regex=a",
         "--open-file=a", "--open-file-regex=a",

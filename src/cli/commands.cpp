@@ -136,9 +136,25 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return ExitStatus::ok;
 }
 
-ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
+utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     ProcessFilter filter;
     filter.pidFilter = args.pid;
+    std::optional<std::set<std::pair<pid_t, long long>>> subtree;
+    if (args.subtreePid) {
+        subtree.emplace();
+        const auto root = analyzer.getProcessDetails(*args.subtreePid);
+        if (root) {
+            const auto descendants = analyzer.getAllDescendantProcesses(root->pid);
+            if (descendants) {
+                subtree->emplace(root->pid, root->startTimeTicks);
+                for (const auto& child : *descendants) subtree->emplace(child.pid, child.startTimeTicks);
+            } else if (descendants.error() != std::errc::no_such_process) {
+                return std::unexpected(descendants.error());
+            }
+        } else if (root.error() != std::errc::no_such_process) {
+            return std::unexpected(root.error());
+        }
+    }
     std::string self;
     if (args.name || args.nameRegexPattern || args.cmdlineFilter || args.cmdlineRegexPattern ||
         args.executablePathFilter || args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern ||
@@ -149,10 +165,11 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     }
     std::optional<std::regex> cmdline;
     if (args.cmdlineRegexPattern) cmdline = compileFilterRegex(*args.cmdlineRegexPattern);
-    if (!args.pids.empty() || !args.states.empty() || args.name || !self.empty() || cmdline) {
-        filter.customPredicate = [pids = args.pids, states = args.states, name = args.name.value_or(""),
-                                  self, cmdline](const ProcessInfo& process) {
+    if (!args.pids.empty() || subtree || !args.states.empty() || args.name || !self.empty() || cmdline) {
+        filter.customPredicate = [pids = args.pids, subtree = std::move(subtree), states = args.states,
+                                  name = args.name.value_or(""), self, cmdline](const ProcessInfo& process) {
             if (!pids.empty() && !pids.contains(process.pid)) return false;
+            if (subtree && !subtree->contains({process.pid, process.startTimeTicks})) return false;
             if (!states.empty() && (process.state.empty() || !states.contains(process.state.front()))) return false;
             // Search long command lines last, before reading descriptors.
             return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self &&
@@ -766,18 +783,24 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     });
 }
 
-int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& analyzer,
-                        const ProcessFilter& filter, const auto& writeReport) {
+int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& analyzer, const auto& writeReport) {
+    utils::Result<ProcessFilter> filter;
     const bool watchText = !args.outputFormat && args.watchIntervalSeconds;
     const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     std::set<std::string> notesShown;
     return repeatFrames(args, [&](bool firstFrame) {
+        const auto reportTime = currentReportTime();
+        if (firstFrame || args.subtreePid) filter = makeProcessFilter(args, analyzer);
+        if (!filter) {
+            std::cerr << "Error reading process snapshot: " << errorMessage(filter.error()) << "\n";
+            return ExitStatus::error;
+        }
         std::ostringstream out;
         out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
         std::stringstream notes;
-        const int rc = writeReport(out, notes);
+        const int rc = writeReport(*filter, reportTime, out, notes);
         if (rc == ExitStatus::error) return rc;
-        if (rc == ExitStatus::noMatch) explainNoMatch(args, filter, analyzer, notes);
+        if (rc == ExitStatus::noMatch) explainNoMatch(args, *filter, analyzer, notes);
 
         // Clearing the screen also clears the notes below the previous report.
         std::string messages;
@@ -808,10 +831,9 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
-    const ProcessFilter filter = makeProcessFilter(args, analyzer);
     const bool asJson = args.outputFormat.has_value();
-    return repeatProcessFrames(args, analyzer, filter, [&](std::ostream& out, std::ostream&) {
-        const auto reportTime = asJson ? currentReportTime() : "";
+    return repeatProcessFrames(args, analyzer, [&](const ProcessFilter& filter, std::string_view reportTime,
+                                                    std::ostream& out, std::ostream&) {
         const auto processes = analyzer.queryProcesses(filter);
         if (!processes) {
             std::cerr << "Error reading process snapshot: " << errorMessage(processes.error()) << "\n";
@@ -826,7 +848,6 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 }
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    const ProcessFilter filter = makeProcessFilter(args, analyzer);
     constexpr int kDefaultTopSampleMs = 500;
     constexpr int kDefaultTopCount = 15;
     constexpr int pidWidth = 8;
@@ -839,8 +860,6 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool asArray = args.outputFormat == "json";
     const bool ndjson = args.outputFormat == "ndjson";
     const bool asJson = asArray || ndjson;
-    const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter ||
-                              filter.openFileContains || filter.openFileRegex;
     auto columns = args.selectedColumns;
     if (columns.empty()) columns.emplace_back("name");
     std::erase(columns, "pid");
@@ -859,12 +878,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                       : topTableFields(columns, fieldWidth, &info, args.noTruncateCmdline);
     };
 
-    const auto runTopOnce = [&](std::ostream& out, std::ostream& notes) {
-        const auto reportTime = ndjson ? currentReportTime() : "";
+    const auto runTopOnce = [&](const ProcessFilter& filter, std::string_view reportTime,
+                                std::ostream& out, std::ostream& notes) {
         const auto beginObject = [&](std::size_t index, int pid) {
             if (asArray && index != 0) out << ", ";
             out << '{';
-            if (!reportTime.empty()) out << R"("report_time": ")" << reportTime << R"(", )";
+            if (ndjson) out << R"("report_time": ")" << reportTime << R"(", )";
             out << "\"pid\": " << pid;
         };
         const auto objectEnd = ndjson ? "}\n" : "}";
@@ -908,6 +927,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::vector<std::pair<int, long long>> matches;
         std::vector<int> pids;
         Internal::ProcessRecordContext context{};
+        const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter ||
+                                  filter.openFileContains || filter.openFileRegex;
         if (topFiltering) {
             const auto query = Internal::queryProcesses(analyzer, filter, context,
                                                         ProcessSortField::pid, SortOrder::asc);
@@ -1014,10 +1035,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
 
-    return repeatProcessFrames(args, analyzer, filter, [&](std::ostream& out, std::ostream& notes) {
+    return repeatProcessFrames(args, analyzer, [&](const ProcessFilter& filter, std::string_view reportTime,
+                                                    std::ostream& out, std::ostream& notes) {
         if (asArray) out << '[';
         // A single report by memory needs no sample, and it can list every process with its whole command line.
-        const int rc = runTopOnce(args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out, notes);
+        auto& target = args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out;
+        const int rc = runTopOnce(filter, reportTime, target, notes);
         if (asArray) out << "]\n";
         return rc;
     });
@@ -1058,8 +1081,10 @@ void printProcesses(const ParsedArguments& args, const std::vector<ProcessInfo>&
 }
 
 int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
-    const ProcessFilter filter = makeProcessFilter(args, analyzer);
-    auto processesResult = analyzer.queryProcesses(filter, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
+    const auto filter = makeProcessFilter(args, analyzer);
+    auto processesResult = filter.and_then([&](const ProcessFilter& criteria) {
+        return analyzer.queryProcesses(criteria, args.sortBy.value_or(ProcessSortField::pid), args.sortOrder);
+    });
     if (!processesResult) {
         std::cerr << "Error listing processes: " << errorMessage(processesResult.error()) << "\n";
         return ExitStatus::error;
@@ -1072,7 +1097,7 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     }
     printProcesses(args, *processesResult);
     if (processesResult->empty()) {
-        explainNoMatch(args, filter, analyzer);
+        explainNoMatch(args, *filter, analyzer);
         return ExitStatus::noMatch;
     }
     return ExitStatus::ok;
