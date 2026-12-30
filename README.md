@@ -49,6 +49,7 @@ processAnalyzer list --user www-data --sort-by rss --sort-order desc --count 5
 processAnalyzer list --local-port 443                   # processes with a socket on local port 443
 processAnalyzer show --pid 1234 --open-files --threads  # one process in detail
 processAnalyzer top --watch                             # live ranking by CPU use, also --io or --mem
+processAnalyzer top --io --sample 100                   # measure disk I/O over 100 ms
 processAnalyzer system                                  # load, CPU, memory, disks, and network
 processAnalyzer summary                                 # counts by state, threads, and memory sums
 ```

@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <new>
 #include <optional>
@@ -621,27 +622,61 @@ TEST_F(SystemWithoutThreadsTest, PrintsReport) {
         SCOPED_TRACE(std::strerror(error));
         EXPECT_EXIT({
             if (!refuseSystemCalls({SYS_clone3, SYS_clone}, error)) ::_exit(2);
-            if (json) args.outputFormat = "json";
+            constexpr std::chrono::milliseconds sample{400};
+            if (json) {
+                args.outputFormat = "json";
+                args.sampleDurationMs = sample.count();
+            }
             err.str(""); // GoogleTest warns here when a thread of an earlier test is still ending.
-            // A measurement that fails leaves its message behind.
-            ::_exit(runCommand(args, analyzer) == 0 && out.str().contains(section) && err.str().empty() ? 0 : 1);
+            const auto start = std::chrono::steady_clock::now();
+            const int status = runCommand(args, analyzer);
+            // Without threads all five measurements wait in turn.
+            if (json && std::chrono::steady_clock::now() - start < 5 * sample) ::_exit(3);
+            ::_exit(status == 0 && out.str().contains(section) && err.str().empty() ? 0 : 1);
         }, testing::ExitedWithCode(0), "");
     }
+}
+
+TEST_F(CliCommandsTest, SampleSetsTheWaitAndHeadings) {
+    populateSystemTree();
+    mockProc.createIo(parentPid, {});
+    mockProc.createIo(workerPid, {});
+    constexpr std::chrono::milliseconds sample{750};
+    args.sampleDurationMs = sample.count();
+    const auto check = [&](std::initializer_list<std::string_view> headings) {
+        out.str("");
+        const auto start = std::chrono::steady_clock::now();
+        expectSuccess();
+        EXPECT_GE(std::chrono::steady_clock::now() - start, sample);
+        for (const auto heading : headings) {
+            EXPECT_TRUE(out.view().contains(std::format("=== {} ({} ms sample) ===", heading, sample.count()))) << out.str();
+        }
+    };
+    args.command = "system";
+    check({"CPU Usage", "Network Interface Rates", "Disk I/O Rates", "System Activity Rates"});
+    args.command = "top";
+    check({"Top processes by CPU"});
+    args.topByIo = true;
+    args.pid = workerPid; // A single process is sampled without a query before it.
+    check({"Top processes by disk I/O"});
 }
 
 TEST_F(CliCommandsTest, SystemSamplesOverlap) {
     populateSystemTree();
     args.command = "system";
-    constexpr std::chrono::milliseconds sampleTime(200);
-    const auto overlap = [&] {
+    const auto overlap = [&](std::chrono::milliseconds sampleTime) {
         const auto start = std::chrono::steady_clock::now();
         expectSuccess();
         const auto elapsed = std::chrono::steady_clock::now() - start;
         EXPECT_GE(elapsed, sampleTime);
-        return elapsed < 2 * sampleTime;
+        return elapsed < sampleTime + std::chrono::milliseconds(180);
     };
     // A busy machine gets more than one try.
-    EXPECT_TRUE(overlap() || overlap() || overlap());
+    constexpr std::chrono::milliseconds usual(200);
+    EXPECT_TRUE(overlap(usual) || overlap(usual) || overlap(usual));
+    constexpr std::chrono::milliseconds brief(20);
+    args.sampleDurationMs = brief.count();
+    EXPECT_TRUE(overlap(brief) || overlap(brief) || overlap(brief));
 }
 
 TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
@@ -991,6 +1026,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
     mockProc.createFileAt("mounts", "/dev/test / ext4 rw 0 0\n");
     mockProc.createNetDev(makeInterfaces(interfaceCount));
     args.command = "system";
+    args.sampleDurationMs = 25;
     setWindow(smallRows, smallCols);
 
     class Frames : public std::stringbuf {
@@ -1021,7 +1057,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
             EXPECT_FALSE(line.find_first_not_of('-') == std::string::npos) << line;
         }
         for (const auto* heading : {
-                 "=== System Information ===", "=== Load Average ===", "=== CPU Usage",
+                 "=== System Information ===", "=== Load Average ===", "=== CPU Usage (25 ms sample) ===",
                  "=== Memory (MiB) ===", "=== Disk Usage ===", "=== Network Interfaces ===",
                  "=== Network Interface Rates", "=== Disk I/O Stats ===", "=== Disk I/O Rates",
                  "=== System Activity ===", "=== System Activity Rates",

@@ -49,7 +49,7 @@ Limit the ranking to the top \fIN\fR processes (at least 1; default 15).
 .IP "\fB\-\-io\fR"
 Rank by combined disk read and write byte rates instead of CPU. Excludes \fB\-\-mem\fR.
 .IP "\fB\-\-mem\fR"
-Rank by resident memory with no sampling delay. Excludes \fB\-\-io\fR.
+Rank by resident memory with no sampling delay. Excludes \fB\-\-io\fR and \fB\-\-sample\fR.
 .IP "\fB\-\-output json\fR"
 Emit the ranking as a JSON array instead of a table.
 .SS General options
@@ -57,8 +57,13 @@ Emit the ranking as a JSON array instead of a table.
 Show the help text and exit with status 0.
 .IP "\fB\-V\fR, \fB\-\-version\fR"
 Print the program name and version and exit with status 0, even without \fI/proc\fR.
+.IP "\fB\-\-sample\fR \fIMS\fR"
+Set the sample length in whole milliseconds (1\-2147483647).
+The default is 500 for \fBtop\fR and \fBtop \-\-io\fR, and 200 for CPU usage and all rates in \fBsystem\fR.
+CPU time counts in clock ticks (usually 10 ms each), so very short samples give coarse percentages.
 .IP "\fB\-\-watch\fR [\fISECONDS\fR]"
 Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
+If a sample takes longer, the next report starts immediately after the last one.
 Both commands fit each frame to the terminal window when its size is known.
 \fBtop\fR keeps the highest-ranked processes in view.
 Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.

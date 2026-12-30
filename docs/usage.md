@@ -99,19 +99,21 @@ If it shows another namespace, take the PID from `list`.
 ### `system` Command
 
 The `system` command prints a snapshot of system-wide resource usage (`./processAnalyzer system`).
+Use `--sample MS` to set the sample length for CPU usage and all rates.
+The default is 200 ms.
 
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage (200 ms sample), the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — overall CPU utilization percentage, the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
 - **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — total, free, and available space (in GiB, or MiB below 0.05 GiB), mount point, and device of each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
-- **Network Interface Rates** — per-interface RX/TX bytes per second (200 ms sample), for the current network namespace. JSON adds the packets per second.
+- **Network Interface Rates** — per-interface RX/TX bytes per second in the current network namespace. JSON adds the packets per second.
 - **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`). The same disk can appear in several rows (disk, partition, mapped device), so do not add rows together.
-- **Disk I/O Rates** — per-device reads and writes per second (200 ms sample). JSON adds the sectors read and written per second. As in Disk I/O Stats, do not add rows together.
+- **Disk I/O Rates** — per-device reads and writes per second. JSON adds the sectors read and written per second. As in Disk I/O Stats, do not add rows together.
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
-- **System Activity Rates** — context switches, interrupts, and processes and threads created per second (200 ms sample).
+- **System Activity Rates** — context switches, interrupts, and processes and threads created per second.
 
 The figures of `system` are those of the machine, not the limits of a container.
 If a section cannot be read, `system` reports the failure on standard error and
@@ -125,6 +127,7 @@ For **live monitoring**, pass `--watch [SECONDS]`, as described under [`top`](#t
 
 ```bash
 ./processAnalyzer system --watch 1
+./processAnalyzer system --sample 1000 --watch 2
 ```
 
 ---
@@ -136,8 +139,8 @@ By default, `top` ranks processes by their share of one CPU, as in `ps` and
 busy threads shows 400%. There is no upper limit. By contrast, `system` reports
 the whole machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU
 machine, 400% in `top` matches 100% total in `system`.
-For CPU and I/O rankings, `top` applies filters first, waits 500 ms between
-scans and measures the time between reads for each process. Within a sample,
+For CPU and I/O rankings, `top` applies filters first, waits between scans
+(500 ms by default) and measures the time between reads for each process. Within a sample,
 it skips a PID if its directory in `/proc` disappears or its start time changes.
 A zombie can still appear until its parent collects it. In all three rankings,
 ties stay in ascending PID order.
@@ -153,11 +156,12 @@ quickly spotting the heaviest consumers during performance diagnosis.
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
 - `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The counters of an ended child move to its parent when the parent collects its exit status, not when the child ends; the parent's rate can jump at that moment, so a shell can rank high without writing anything itself. Processes with unreadable counters come last, with `N/A` in the table and `null` in JSON, and a note on standard error says that there are some. Without root, those are the processes of all other users and some of your own, such as set-user-ID programs.
-- `--mem` — rank by resident memory (no sampling delay). Mutually exclusive with `--io`.
+- `--mem` — rank by resident memory (no sampling delay). Cannot be combined with `--io` or `--sample`.
+- `--sample MS` — set the sample length for CPU or disk I/O. Use whole milliseconds from 1 to 2147483647, as for `system`. Longer samples smooth out brief spikes. CPU time counts in clock ticks (usually 10 ms each), so a single tick in a sample of 20 ms already shows as 50%. Reading the processes before and after the sample takes a few milliseconds more, and rates use the time measured for each process.
 - `--columns <col1,col2,...>` — keep the PID and ranking values, then show the chosen [list columns](#column-reference) in place of the name. Include `name` to keep it. The PID and, with `--mem`, RSS appear only once, even if selected.
 - `--no-truncate-cmdline` — show the entire recorded command line (up to 128 KiB) in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
-- `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if a frame takes longer, without catching up on missed ones. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
+- `--watch [SECONDS]` — refresh until interrupted with Ctrl-C, for `top` and `system`. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if sampling or other work takes longer. Missed frames are skipped. On a terminal, the previous frame stays visible during sampling, and the screen clears just before the new one appears. Redirected output separates frames with an empty line and contains no terminal escape codes. Choose either `--watch` or `--output json`.
 - The filters in [Filtering Options](#filtering-options) narrow the ranking across all three modes, with the exception of the connection filters.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
@@ -168,6 +172,7 @@ in a loop and [compare `pid` and `start_ticks`](#output-control).
 ```bash
 ./processAnalyzer top --columns user,cmdline
 ./processAnalyzer top --io --count 10
+./processAnalyzer top --io --sample 100
 ./processAnalyzer top --output json
 ./processAnalyzer top --watch 2
 ./processAnalyzer top --user www-data --count 10
@@ -531,15 +536,16 @@ matches). Each object contains `pid`, `name`, and the metric key or keys for
 the selected mode. With `--columns`, the chosen columns replace `name` using
 the machine keys and values in [Column Reference](#column-reference); `pid`
 and, with `--mem`, `rss_kb` appear only once.
+CPU and disk I/O use the sample length set by `--sample MS` (default 500 ms).
 
 | Key | Type and unit | Meaning |
 | :--- | :--- | :--- |
 | `[].pid` | integer | Process ID. |
 | `[].name` | string | Process name. |
-| `[].cpu_percent` | number (%) | Share of one CPU over the 500 ms sample (default mode). It can exceed 100. |
+| `[].cpu_percent` | number (%) | Share of one CPU over the sample (default mode). It can exceed 100. |
 | `[].rss_kb` | integer (KB) | Resident set size in KB (`--mem` mode). |
-| `[].read_bytes_per_sec` | integer (bytes/s) or `null` | Storage read rate over the 500 ms sample (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
-| `[].write_bytes_per_sec` | integer (bytes/s) or `null` | Storage write rate over the 500 ms sample, including cancelled writes (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
+| `[].read_bytes_per_sec` | integer (bytes/s) or `null` | Storage read rate over the sample (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
+| `[].write_bytes_per_sec` | integer (bytes/s) or `null` | Storage write rate over the sample, including cancelled writes (`--io` mode). `null` when `/proc/<pid>/io` cannot be read. |
 
 #### `summary` JSON
 
@@ -559,6 +565,7 @@ and, with `--mem`, `rss_kb` appear only once.
 `system --output json` emits a single JSON object with no `null` values. An
 unreadable section is omitted (the three CPU usage keys together), and a
 readable empty list is `[]`.
+CPU percentages and all rates use the sample length set by `--sample MS` (default 200 ms).
 
 Specifically, `system_info` is omitted if `/proc/uptime` or `/proc/version`
 fails; `load_average` if `/proc/loadavg` fails; `cpu_usage_percent` /
@@ -578,11 +585,11 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 | `load_average.one` | number | 1-minute load average. |
 | `load_average.five` | number | 5-minute load average. |
 | `load_average.fifteen` | number | 15-minute load average. |
-| `cpu_usage_percent` | number (%) | Total CPU utilization over the 200 ms sample (includes steal). |
-| `cpu_iowait_percent` | number (%) | Share of CPU time in I/O wait over the 200 ms sample. |
-| `cpu_steal_percent` | number (%) | Share of CPU time stolen by the host over the 200 ms sample. |
+| `cpu_usage_percent` | number (%) | Total CPU utilization over the sample (includes steal). |
+| `cpu_iowait_percent` | number (%) | Share of CPU time in I/O wait over the sample. |
+| `cpu_steal_percent` | number (%) | Share of CPU time stolen by the host over the sample. |
 | `per_cpu[].cpu_id` | integer | Logical CPU index (`0`, `1`, …). |
-| `per_cpu[].usage_percent` | number (%) | Utilization of that logical CPU over the 200 ms sample. |
+| `per_cpu[].usage_percent` | number (%) | Utilization of that logical CPU over the sample. |
 | `cpu_ticks.user` | integer (ticks) | User-mode CPU ticks since boot (includes `guest`). |
 | `cpu_ticks.nice` | integer (ticks) | Niced user-mode CPU ticks since boot (includes `guest_nice`). |
 | `cpu_ticks.system` | integer (ticks) | Kernel-mode CPU ticks since boot. |
@@ -616,10 +623,10 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 | `network_interfaces[].rx_dropped` | integer | Received packets dropped. |
 | `network_interfaces[].tx_dropped` | integer | Transmitted packets dropped. |
 | `network_interface_rates[].interface` | string | Network interface name. |
-| `network_interface_rates[].rx_bytes_per_sec` | number (bytes/s) | Receive byte rate over the 200 ms sample. |
-| `network_interface_rates[].tx_bytes_per_sec` | number (bytes/s) | Transmit byte rate over the 200 ms sample. |
-| `network_interface_rates[].rx_packets_per_sec` | number (packets/s) | Receive packet rate over the 200 ms sample. |
-| `network_interface_rates[].tx_packets_per_sec` | number (packets/s) | Transmit packet rate over the 200 ms sample. |
+| `network_interface_rates[].rx_bytes_per_sec` | number (bytes/s) | Receive byte rate over the sample. |
+| `network_interface_rates[].tx_bytes_per_sec` | number (bytes/s) | Transmit byte rate over the sample. |
+| `network_interface_rates[].rx_packets_per_sec` | number (packets/s) | Receive packet rate over the sample. |
+| `network_interface_rates[].tx_packets_per_sec` | number (packets/s) | Transmit packet rate over the sample. |
 | `disk_io_stats[].device` | string | Block device name from `/proc/diskstats`. |
 | `disk_io_stats[].reads_completed` | integer | Read operations completed. |
 | `disk_io_stats[].writes_completed` | integer | Write operations completed. |
@@ -633,16 +640,16 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 | `disk_io_stats[].io_time_ms` | integer (ms) | Time spent with at least one I/O in progress. |
 | `disk_io_stats[].weighted_io_time_ms` | integer (ms) | I/O time weighted by concurrent I/O count. |
 | `disk_io_rates[].device` | string | Block device name from `/proc/diskstats`. |
-| `disk_io_rates[].reads_per_sec` | number (reads/s) | Completed reads per second over the 200 ms sample. |
-| `disk_io_rates[].writes_per_sec` | number (writes/s) | Completed writes per second over the 200 ms sample. |
-| `disk_io_rates[].sectors_read_per_sec` | number (sectors/s) | 512-byte sectors read per second over the 200 ms sample. |
-| `disk_io_rates[].sectors_written_per_sec` | number (sectors/s) | 512-byte sectors written per second over the 200 ms sample. |
+| `disk_io_rates[].reads_per_sec` | number (reads/s) | Completed reads per second over the sample. |
+| `disk_io_rates[].writes_per_sec` | number (writes/s) | Completed writes per second over the sample. |
+| `disk_io_rates[].sectors_read_per_sec` | number (sectors/s) | 512-byte sectors read per second over the sample. |
+| `disk_io_rates[].sectors_written_per_sec` | number (sectors/s) | 512-byte sectors written per second over the sample. |
 | `system_activity.context_switches` | integer | Context switches since boot. |
 | `system_activity.interrupts` | integer | Interrupts since boot. |
 | `system_activity.forks` | integer | Processes and threads created since boot. |
-| `system_activity_rates.context_switches_per_sec` | number (1/s) | Context switches per second over the 200 ms sample. |
-| `system_activity_rates.interrupts_per_sec` | number (1/s) | Interrupts per second over the 200 ms sample. |
-| `system_activity_rates.forks_per_sec` | number (1/s) | Processes and threads created per second over the 200 ms sample. |
+| `system_activity_rates.context_switches_per_sec` | number (1/s) | Context switches per second over the sample. |
+| `system_activity_rates.interrupts_per_sec` | number (1/s) | Interrupts per second over the sample. |
+| `system_activity_rates.forks_per_sec` | number (1/s) | Processes and threads created per second over the sample. |
 
 ### Inspection Options
 

@@ -252,7 +252,7 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
 }
 
 constexpr int labelWidth = 20;
-constexpr int kCpuSampleMs = 200;
+constexpr int kDefaultSystemSampleMs = 200;
 
 class StreamFormatGuard {
 public:
@@ -344,8 +344,8 @@ auto startSample(const auto& takeSample) {
     }
 }
 
-SystemReport readSystemReport(const ProcessAnalyzer& analyzer) {
-    const auto sample = std::chrono::milliseconds(kCpuSampleMs);
+SystemReport readSystemReport(const ProcessAnalyzer& analyzer, int sampleMs) {
+    const auto sample = std::chrono::milliseconds(sampleMs);
     auto cpuUsage = startSample([&] { return analyzer.getSystemCpuUsage(sample); });
     auto perCpuUsage = startSample([&] { return analyzer.getPerCpuUsage(sample); });
     auto networkRates = startSample([&] { return analyzer.getNetworkInterfaceRates(sample); });
@@ -518,7 +518,8 @@ int printSystemJson(const SystemReport& report) {
     return ExitStatus::ok;
 }
 
-int printSystemText(const SystemReport& report, std::ostream& out, std::ostream& errors) {
+int printSystemText(const SystemReport& report, std::ostream& out, std::ostream& errors,
+                    int sampleMs = kDefaultSystemSampleMs) {
     const StreamFormatGuard formatGuard(out);
     SectionCheck check{.errors = errors};
     // System info
@@ -544,7 +545,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
     const bool hasCpuUsage = check(report.cpuUsage, "CPU usage");
     const bool hasPerCpu = check(report.perCpuUsage, "per-CPU usage");
     if (hasCpuUsage || (hasPerCpu && !report.perCpuUsage->cpuUsages.empty())) {
-        out << "\n=== CPU Usage (" << kCpuSampleMs << " ms sample) ===\n";
+        out << "\n=== CPU Usage (" << sampleMs << " ms sample) ===\n";
         if (hasCpuUsage) {
             const auto& usage = *report.cpuUsage;
             for (const auto& [label, percentage] : {
@@ -616,7 +617,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
     if (check(report.networkRates, "network interface rates") && !report.networkRates->empty()) {
         constexpr int ifNameWidth = 15;
         constexpr int numWidth = 16;
-        out << "\n=== Network Interface Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << "\n=== Network Interface Rates (" << sampleMs << " ms sample) ===\n";
         out << std::left << std::setw(ifNameWidth) << "Interface"
             << ' ' << std::right << std::setw(numWidth) << "RX bytes/s"
             << ' ' << std::setw(numWidth) << "TX bytes/s"
@@ -655,7 +656,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
     if (check(report.diskIoRates, "disk I/O rates") && !report.diskIoRates->empty()) {
         constexpr int devWidth = 14;
         constexpr int numWidth = 14;
-        out << "\n=== Disk I/O Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << "\n=== Disk I/O Rates (" << sampleMs << " ms sample) ===\n";
         out << std::left << std::setw(devWidth) << "Device"
             << ' ' << std::right << std::setw(numWidth) << "Reads/s"
             << ' ' << std::setw(numWidth) << "Writes/s"
@@ -677,10 +678,10 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
         out << std::left << std::setw(labelWidth) << "Interrupts:" << act.interruptsTotal << "\n";
         out << std::left << std::setw(labelWidth) << "Forks:" << act.processesForked << "\n";
     }
-    // System activity rates (live, sampled over kCpuSampleMs)
+    // System activity rates
     if (check(report.activityRates, "system activity rates")) {
         const auto& rates = *report.activityRates;
-        out << "\n=== System Activity Rates (" << kCpuSampleMs << " ms sample) ===\n";
+        out << "\n=== System Activity Rates (" << sampleMs << " ms sample) ===\n";
         out << std::left << std::setw(labelWidth) << "Context Switches/s:"
             << std::fixed << std::setprecision(1) << rates.contextSwitchesPerSec << "\n";
         out << std::left << std::setw(labelWidth) << "Interrupts/s:"
@@ -692,22 +693,23 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
 }
 
 int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
+    const int sampleMs = args.sampleDurationMs.value_or(kDefaultSystemSampleMs);
     // Machine-readable JSON output for automation/diagnostics tooling.
     if (args.outputFormat == "json") {
-        return printSystemReport(readSystemReport(analyzer), /*asJson=*/true);
+        return printSystemReport(readSystemReport(analyzer, sampleMs), /*asJson=*/true);
     }
 
     return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
-        const auto report = readSystemReport(analyzer);
+        const auto report = readSystemReport(analyzer, sampleMs);
         if (const auto size = args.watchIntervalSeconds ? beginWatchFrame(firstFrame) : std::nullopt) {
             std::ostringstream text;
             std::ostringstream errors;
-            const int status = printSystemText(report, text, errors);
+            const int status = printSystemText(report, text, errors, sampleMs);
             std::cerr << errors.view();
             std::cout << fitReport(text.view(), availableRows(*size, errors.view()), size->ws_col);
             return status;
         }
-        return printSystemReport(report, /*asJson=*/false);
+        return printSystemText(report, std::cout, std::cerr, sampleMs);
     });
 }
 
@@ -734,14 +736,14 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
-    constexpr int kTopSampleMs = 500;   // longer window than --perf for steadier rates
+    constexpr int kDefaultTopSampleMs = 500;
     constexpr int kDefaultTopCount = 15;
     constexpr int pidWidth = 8;
     constexpr int cpuWidth = 7;
     constexpr int ioWidth = 13;
     constexpr int screenWidth = 80;
     constexpr int separatorWidth = 3; // space after PID and two spaces before the extra columns
-    const auto sample = std::chrono::milliseconds(kTopSampleMs);
+    const auto sample = std::chrono::milliseconds(args.sampleDurationMs.value_or(kDefaultTopSampleMs));
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
     const bool asJson = (args.outputFormat == "json");
     const bool topFiltering = hasStaticProcessFilter(args);
@@ -875,7 +877,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             out << "[";
         } else {
             out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
-                << " (" << kTopSampleMs << " ms sample) ===\n"
+                << " (" << sample.count() << " ms sample) ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
             if (args.topByIo) {
                 out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s";

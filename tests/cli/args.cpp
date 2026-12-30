@@ -299,7 +299,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
           {{"--help"}, {"-h"}, {"--version"}, {"-V"}});
     check({"list", "name", "user", "top"}, {{"--count", "1"}});
     check({"top"}, {{"--io"}, {"--mem"}});
-    check({"system", "top"}, {{"--watch"}});
+    check({"system", "top"}, {{"--watch"}, {"--sample", "1"}});
     check({"show", "list", "name", "user", "top", "summary"}, {{"--pid", "2"}, {"-p", "2"}});
     check({"list", "name", "user"}, {{"--sort-by", "pid"}, {"--sort-order", "desc"}, {"--brief"}, {"-b"}});
     for (const auto& [option, value] : connectionFilters) {
@@ -417,10 +417,11 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     EXPECT_EQ(field->singleField, "name");
 
     const auto top = parseCommand(
-        {"top", "--count", "5", "--count", "10", "--watch", "1", "--watch", "3"});
+        {"top", "--count", "5", "--count", "10", "--watch", "1", "--watch", "3", "--sample", "1", "--sample=4000"});
     ASSERT_TRUE(top);
     EXPECT_EQ(top->topCount, 10);
     EXPECT_EQ(top->watchIntervalSeconds, 3);
+    EXPECT_EQ(top->sampleDurationMs, 4000);
 
     const auto watchReset = parseCommand({"top", "--watch", "45", "--watch"});
     ASSERT_TRUE(watchReset);
@@ -459,6 +460,7 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         {.args = {"top", "-o", "table", "--watch", "-o", "json"},
          .option = "--watch cannot be combined with", .conflict = "--output json"},
         {.args = {"top", "--io", "--mem"}, .option = "--io", .conflict = "--mem"},
+        {.args = {"top", "--mem", "--sample", "20"}, .option = "--sample and --mem", .conflict = "cannot be combined"},
         {.args = {"top", "--io", "--mem", "--watch", "-o", "json"}, .option = "--io", .conflict = "--mem"},
         {.args = {"list", "--output", "json", "--field", "pid"}, .option = "--field", .conflict = "--output"},
         {.args = {"list", "--field", "pid", "--output", "table"}, .option = "--field", .conflict = "--output"},
@@ -504,10 +506,12 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--user", "www-data", "--sort-by", "rss", "--sort-order", "desc", "--count", "5"},
         {"show", "--pid", "1", "--children", "--open-files"},
         {"system", "--watch", "1"},
+        {"system", "--sample", "1000", "--watch", "2"},
         {"top"},
         {"top", "--columns", "user,cmdline"},
         {"top", "--columns", "user,cmdline", "--no-truncate-cmdline"},
         {"top", "--io", "--count", "10"},
+        {"top", "--io", "--sample", "100"},
         {"top", "--output", "json"},
         {"top", "--watch", "2"},
         {"top", "--user", "www-data", "--count", "10"},
@@ -857,6 +861,8 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_NE(out.find("--count"), std::string::npos);
     EXPECT_NE(out.find("--io"), std::string::npos);
     EXPECT_NE(out.find("--mem"), std::string::npos);
+    EXPECT_TRUE(out.contains("--sample <MS>"));
+    EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));
     // The --watch line must name the top command, not only system.
     const std::string::size_type watchPos = out.find("--watch");
@@ -1557,7 +1563,13 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
         const auto quotedValue = "'" + std::string(value) + "'";
         expectRejection({"system", "--watch", value}, {"--watch", quotedValue, watchHint});
         expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, perfHint});
+        expectRejection({"top", "--sample", value}, {"--sample", quotedValue, perfHint});
     }
+    expectRejection({"system", "--sample"}, {"--sample requires a positive integer argument."});
+    expectRejection({"top", "--sample", "--io"}, {"--sample needs a value, but '--io' follows."});
+    expectRejection({"system", "--sample="}, {"Invalid value for --sample ''", perfHint});
+    expectRejection({"system", "--sample=-1"}, {"Invalid value for --sample '-1'", perfHint});
+    expectRejection({"top", "--sample", "500ms"}, {"Invalid value for --sample '500ms'", perfHint});
     expectRejection({"top", "--watch", "2s"}, {"--watch", "'2s'", watchHint});
     expectRejection({"pid", "42", "--perf", "500ms"}, {"--perf", "'500ms'", perfHint});
     expectRejection({"pid", "42", "--perf", "-1"}, {"--perf", "'-1'", perfHint});
@@ -1569,6 +1581,9 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     const auto perf = parseCommand({"pid", "42", "--perf", "2147483647"});
     ASSERT_TRUE(perf);
     EXPECT_EQ(perf->perfDurationMs, 2147483647);
+    const auto sample = parseCommand({"system", "--sample", "2147483647"});
+    ASSERT_TRUE(sample);
+    EXPECT_EQ(sample->sampleDurationMs, 2147483647);
 }
 
 TEST_F(NetworkOptionTest, LeavesOptionsAndWordsAfterOptionalNumbers) {
@@ -1643,7 +1658,7 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
         "--remote-addr-regex=a", "--net-protocol=tcp", "--net-state=listen", "--sort-by=pid", "--sort-order=asc",
         "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--children",
         "--descendants", "--threads", "--open-files", "--network", "--env", "--environment", "--maps",
-        "--limits", "--cgroup", "--affinity", "--perf", "--watch", "--count=1", "--io", "--mem",
+        "--limits", "--cgroup", "--affinity", "--perf", "--sample=1", "--watch", "--count=1", "--io", "--mem",
     });
     for (const auto& command : std::to_array<std::vector<std::string>>({
              {}, {"list"}, {"name", "worker"}, {"user", "root"}, {"show", "1"}, {"pid", "1"},

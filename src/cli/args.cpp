@@ -94,6 +94,7 @@ namespace {
         {.name = "--cgroup", .commands = inspectionCommands, .flag = &ParsedArguments::showCgroupInfo},
         {.name = "--affinity", .commands = inspectionCommands, .flag = &ParsedArguments::showAffinity},
         {.name = "--perf", .commands = inspectionCommands},
+        {.name = "--sample", .commands = " system top "},
         {.name = "--watch", .commands = " system top "},
         {.name = "--count", .commands = " list name user top "},
         {.name = "--io", .commands = " top ", .flag = &ParsedArguments::topByIo},
@@ -408,8 +409,9 @@ namespace {
             std::cerr << "Error: 'show' command requires a PID (use 'show <pid>' or 'show --pid <pid>').\n";
             return false;
         }
-        if (args.topByIo && args.topByMem) {
-            std::cerr << "Error: --io and --mem cannot be combined for the 'top' command.\n";
+        if (args.topByMem && (args.topByIo || args.sampleDurationMs)) {
+            std::cerr << "Error: " << (args.topByIo ? "--io" : "--sample")
+                      << " and --mem cannot be combined for the 'top' command.\n";
             return false;
         }
         if (args.watchIntervalSeconds && args.outputFormat == "json") {
@@ -537,6 +539,8 @@ void printUsage() {
               << "\nGeneral options:\n"
               << "  -h, --help               Show this help message\n"
               << "  -V, --version            Show the program version\n"
+              << "  --sample <MS>            Sample for MS milliseconds (default 500 for top, 200 for system)\n"
+              << "                           Use whole milliseconds from 1 to 2147483647. Excludes --mem.\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
               << "                           Cannot be combined with --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
@@ -814,11 +818,12 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
             (arg == "--local-port" ? args.networkLocalPort : args.networkRemotePort) = port;
-        } else if (arg == "--perf" || arg == "--watch") {
-            const auto value = readValue(arg, {});
+        } else if (arg == "--perf" || arg == "--watch" || arg == "--sample") {
+            const auto value = readValue(arg, arg == "--sample" ? "a positive integer argument" : "");
+            if (arg == "--sample" && !value) return std::nullopt;
             const auto interval = value ? parseIntWithinRange(*value) : std::nullopt;
             if (value && (!interval || *interval <= 0)) {
-                const std::string_view unit = arg == "--perf" ? "milliseconds" : "seconds";
+                const std::string_view unit = arg == "--watch" ? "seconds" : "milliseconds";
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value
                           << "'. Use whole " << unit << " from 1 to 2147483647.\n";
                 return std::nullopt;
@@ -826,6 +831,8 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             if (arg == "--perf") {
                 args.showPerf = true;
                 args.perfDurationMs = interval.value_or(ParsedArguments::kDefaultPerfDurationMs);
+            } else if (arg == "--sample") {
+                args.sampleDurationMs = interval;
             } else {
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--count N` for `list`, `name`, and `user` keeps the first N matches after sorting, in every output format and with `--field`.
 - The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot.
+- `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 
 ### Changed
 

@@ -302,7 +302,7 @@ TEST(OutputTest, StartTicksDoNotNeedBootTime) {
     check({"list", "--columns", "start-time,start-ticks", "-o", "csv"},
           "start_time,start_ticks\nN/A,0\nN/A,4320000045\n");
     check({"list", "--field", "start-ticks"}, "0\n4320000045\n");
-    check({"top", "--pid", "200", "--columns", "start-ticks", "-o", "json"},
+    check({"top", "--pid", "200", "--sample", "1", "--columns", "start-ticks", "-o", "json"},
           "[{\"pid\": 200, \"cpu_percent\": 0, \"start_ticks\": 4320000045}]\n");
 }
 

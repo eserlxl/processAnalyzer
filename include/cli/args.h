@@ -64,6 +64,7 @@ struct ParsedArguments {
     bool showPerf = false;                    // Show performance metrics (--perf).
     static constexpr int kDefaultPerfDurationMs = 200;
     int perfDurationMs = kDefaultPerfDurationMs; // Sample duration in ms for --perf.
+    std::optional<int> sampleDurationMs;      // --sample MS: top and system have different defaults.
     static constexpr int kDefaultWatchIntervalSeconds = 2;
     std::optional<int> watchIntervalSeconds;  // --watch [SECONDS]: continuous refresh of the system and top commands.
     std::optional<int> topCount;              // --count N: row limit for top, list, name and user.

@@ -10,7 +10,7 @@ This page states what stays the same across all `1.x` releases of `processAnalyz
 - Options and their meaning.
 - Column names (for `--columns` and `--field`) and sort keys (for `--sort-by`).
 - Exit status values (`0` success, `1` no match or missing PID, `2` invalid command line, `3` runtime failure).
-- Default values (such as default columns, sort order, `--count` for `top` and listings, `--perf`, and `--watch`).
+- Default values (such as default columns, sort order, `--count`, `--perf`, `--sample`, and `--watch`).
 - Machine output formats (`--output json`, `--output ndjson`, `--output csv`, and `--field`): keys, value types, units, and the meaning of `null` (and `N/A` in CSV and `--field`). See [Usage Guide](usage.md) for the exact tables.
 
 **May change in a 1.x release:**
