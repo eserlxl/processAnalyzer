@@ -1015,7 +1015,9 @@ TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
     info.cmdline = "cmd --flag=" + std::string(longArgLen, 'x');
     const std::string prefix(39, 'a');
     ProcessInfo padded = makeProcess();
-    padded.cmdline = prefix + "\u0301";
+    padded.cmdline = prefix;
+    constexpr int manyMarks = 1000;
+    for (int i = 0; i < manyMarks; ++i) padded.cmdline += "\u0301";
     ProcessInfo wide = makeProcess();
     wide.cmdline = prefix + "网";
 
@@ -1096,6 +1098,32 @@ TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
     EXPECT_NE(out.find(expectedTruncated + " S"), std::string::npos) << out;
     EXPECT_NE(out.find(expectedWide + "~  T"), std::string::npos) << out;
     EXPECT_TRUE(out.contains(p4.name + std::string(nameColWidth - accented, ' ') + " S")) << out;
+}
+
+TEST(OutputTest, CutsMarksWithoutEndButKeepsFlags) {
+    constexpr int manyMarks = 60000;
+    std::string marks = "a";
+    for (int i = 0; i < manyMarks; ++i) marks += "\u0301";
+    constexpr std::size_t width = 40;
+    constexpr std::size_t enough = 1000;
+    auto info = makeProcess();
+    info.cmdline = marks;
+    const auto cell = topTableFields({"cmdline"}, width, &info);
+    EXPECT_LT(cell.size(), enough);
+    EXPECT_TRUE(cell.ends_with("\u0301~" + std::string(width - 2, ' '))) << cell;
+
+    const auto frame = fitReport("System\nOS: " + marks + "\n", 2, width);
+    EXPECT_LT(frame.size(), enough);
+    EXPECT_TRUE(frame.ends_with("\u0301~\n")) << frame;
+
+    // The flag of England takes two columns and 28 bytes.
+    std::string flags;
+    for (std::size_t column = 0; column < width; column += 2) {
+        flags += "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F";
+    }
+    info.cmdline = flags;
+    EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + flags);
+    EXPECT_EQ(fitReport("System\n" + flags + "\n", 2, width), "System\n" + flags + "\n");
 }
 
 TEST(OutputTest, DisplayWidthRestoresThreadLocale) {

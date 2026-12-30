@@ -208,7 +208,9 @@ namespace {
         std::size_t columns = 0;
     };
 
-    TextSize fittingPrefix(std::string_view text, std::size_t width) {
+    TextSize fittingPrefix(std::string_view text, std::size_t width, bool cut = true) {
+        // Any number of combining marks fits in a column, so a cut text has a limit of bytes too. A flag can need 14 for each column.
+        constexpr std::size_t maxBytesPerColumn = 16;
         // A combining mark just past the limit still fits.
         const auto limit = std::min(text.size(), width);
         if (isAscii(text.substr(0, limit + 1))) return {.bytes = limit, .columns = limit};
@@ -227,7 +229,7 @@ namespace {
                     if (measured >= 0) columns = static_cast<std::size_t>(measured);
                 }
             }
-            if (size.columns + columns > width) break;
+            if (size.columns + columns > width || (cut && size.bytes + length > maxBytesPerColumn * width)) break;
             size.bytes += length;
             size.columns += columns;
             text.remove_prefix(length);
@@ -237,7 +239,7 @@ namespace {
     }
 
     std::size_t appendText(std::string& out, std::string_view text, std::size_t width, bool cut) {
-        const auto size = fittingPrefix(text, width);
+        const auto size = fittingPrefix(text, width, cut);
         const bool fits = size.bytes == text.size();
         if (!cut || fits) {
             out += text;
@@ -258,7 +260,7 @@ namespace {
 }
 
 std::size_t displayWidth(std::string_view text) {
-    return fittingPrefix(text, text.size()).columns;
+    return fittingPrefix(text, text.size(), false).columns;
 }
 
 std::string paddedName(std::string_view name, std::size_t width) {
