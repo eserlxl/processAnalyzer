@@ -176,10 +176,15 @@ Filter by command line using a case-sensitive ECMAScript regular expression.
 .IP "\fB\-\-exec\-path\-regex\fR \fIpattern\fR"
 Filter by executable path using a case-sensitive ECMAScript regular expression.
 .SS Connection filters (list, name, user, top, summary)
+One socket must match all the connection filters.
 .IP "\fB\-\-local\-port\fR \fIport\fR"
 Filter by local socket port (1\-65535), including listening sockets.
 .IP "\fB\-\-remote\-port\fR \fIport\fR"
 Filter by remote socket port (1\-65535).
+.IP "\fB\-\-local\-addr\fR \fItext\fR"
+Filter by local address substring.
+.IP "\fB\-\-local\-addr\-regex\fR \fIpattern\fR"
+Filter by local address using a case-sensitive ECMAScript regular expression.
 .IP "\fB\-\-remote\-addr\fR \fIpattern\fR"
 Filter by remote address substring.
 .IP "\fB\-\-remote\-addr\-regex\fR \fIpattern\fR"

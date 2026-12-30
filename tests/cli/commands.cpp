@@ -362,16 +362,24 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
         "00000000:00000000 00:00000000 00000000 1000 0 10003\n");
     mockProc->createSocketTable(udp6Pid, "udp6",
         "header\n"
-        "0: 00000000000000000000000000000000:1F92 00000000000000000000000000000000:0000 07 "
+        "0: 00000000000000000000000001000001:1F92 00000000000000000000000000000000:0000 07 "
         "00000000:00000000 00:00000000 00000000 1000 0 10004\n");
 
     // The summary has no PIDs, so give each process its PID in KB of resident memory.
     for (const int pid : {parentPid, workerPid, tcp6Pid, udp6Pid}) {
-        mockProc->createStatus(pid, {{"VmRSS", std::to_string(pid) + " kB"}});
+        mockProc->createStatus(pid, {{"VmRSS", std::to_string(pid) + " kB"}, {"Uid", "100 100 100 100"}});
         mockProc->createIo(pid, {});
     }
     const auto check = [&](const char* option, const char* value, int pid) {
         expectPid(option, value, pid);
+        for (const auto& words : std::to_array<std::vector<std::string>>({
+                 {"name", "e", option, value, "--field", "pid"}, {"user", "alice", option, value, "--field", "pid"},
+             })) {
+            SCOPED_TRACE(testing::PrintToString(words));
+            const auto args = parseCommand(words);
+            ASSERT_TRUE(args);
+            EXPECT_EQ(commandOutput(mockRootPath, *args), std::to_string(pid) + "\n");
+        }
         for (auto words : std::to_array<std::vector<std::string>>({
                  {"summary"}, {"top", "--mem"}, {"top", "--sample", "1"}, {"top", "--io", "--sample", "1"},
              })) {
@@ -391,6 +399,8 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     };
     check("--local-port", "8080", parentPid);
     check("--remote-port", "53", workerPid);
+    check("--local-addr", "0.0.0", parentPid);
+    check("--local-addr-regex", "^::$", tcp6Pid);
     check("--remote-addr", "10.0.0", workerPid);
     check("--remote-addr-regex", R"(^10\.)", workerPid);
     check("--net-protocol", "tcp", parentPid);
@@ -742,6 +752,8 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
              {"--name-regex", &ParsedArguments::nameRegexPattern, "--user=root"},
              {"--cmdline-regex", &ParsedArguments::cmdlineRegexPattern, "--help"},
              {"--exec-path-regex", &ParsedArguments::executablePathRegexPattern, "-s"},
+             {"--local-addr", &ParsedArguments::networkLocalAddrFilter, "--brief"},
+             {"--local-addr-regex", &ParsedArguments::networkLocalAddrRegexPattern, "--watch"},
              {"--remote-addr", &ParsedArguments::networkRemoteAddrFilter, "--brief"},
              {"--remote-addr-regex", &ParsedArguments::networkRemoteAddrRegexPattern, "--watch"},
          })) {

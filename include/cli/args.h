@@ -38,6 +38,8 @@ struct ParsedArguments {
     bool showNetworkConnections = false;      // Flag to indicate if --network option was used.
     std::optional<uint16_t> networkLocalPort; // Local port (--local-port).
     std::optional<uint16_t> networkRemotePort;             // Remote port (--remote-port).
+    std::optional<std::string> networkLocalAddrFilter;        // Local address substring (--local-addr).
+    std::optional<std::string> networkLocalAddrRegexPattern;  // Local address regex (--local-addr-regex).
     std::optional<std::string> networkRemoteAddrFilter;       // Remote address substring (--remote-addr).
     std::optional<std::string> networkRemoteAddrRegexPattern; // Remote address regex (--remote-addr-regex).
     std::optional<std::string> networkProtocol;            // Connection protocol, e.g. TCP/UDP (--net-protocol).

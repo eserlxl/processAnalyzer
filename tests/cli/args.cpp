@@ -245,7 +245,8 @@ TEST(PidOptionTest, RejectsNonPositivePids) {
 class OptionScopeTest : public testing::Test {
 protected:
     static constexpr auto connectionFilters = std::to_array<std::pair<const char*, const char*>>({
-        {"--local-port", "8080"}, {"--remote-port", "443"}, {"--remote-addr", "10.0.0.1"},
+        {"--local-port", "8080"}, {"--remote-port", "443"},
+        {"--local-addr", "127.0"}, {"--local-addr-regex", "^::$"}, {"--remote-addr", "10.0.0.1"},
         {"--remote-addr-regex", R"(^10\.)"}, {"--net-protocol", "tcp"}, {"--net-state", "listen"},
     });
 
@@ -568,6 +569,8 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--max-priority", "19"},
         {"list", "--local-port", "8080"},
         {"list", "--remote-port", "443"},
+        {"list", "--local-addr", "127.0."},
+        {"list", "--net-state", "listen", "--local-addr-regex", R"(^(0\.0\.0\.0|::)$)"},
         {"list", "--remote-addr", "10.0.0"},
         {"list", "--remote-addr-regex", R"(^(::ffff:)?192\.168\.)"},
         {"list", "--net-protocol", "tcp"},
@@ -790,6 +793,8 @@ TEST(ArgsTest, ParseTextFilters) {
         {.option = "--cmdline-regex", .value = "^/usr/bin/", .member = &ParsedArguments::cmdlineRegexPattern},
         {.option = "--exec-path", .value = "/usr/bin", .member = &ParsedArguments::executablePathFilter},
         {.option = "--exec-path-regex", .value = "^/usr/bin/.*", .member = &ParsedArguments::executablePathRegexPattern},
+        {.option = "--local-addr", .value = "127.0.", .member = &ParsedArguments::networkLocalAddrFilter},
+        {.option = "--local-addr-regex", .value = "^::$", .member = &ParsedArguments::networkLocalAddrRegexPattern},
         {.option = "--remote-addr", .value = "10.0.0", .member = &ParsedArguments::networkRemoteAddrFilter},
         {.option = "--remote-addr-regex", .value = R"(^192\.168\.)", .member = &ParsedArguments::networkRemoteAddrRegexPattern},
     });
@@ -1275,11 +1280,12 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
              {.option = "--state", .invalidValue = "RS"},
              {.option = "--name-regex", .invalidValue = "["}, {.option = "--cmdline-regex", .invalidValue = "["},
              {.option = "--exec-path-regex", .invalidValue = "("}, {.option = "--remote-addr-regex", .invalidValue = "("},
+             {.option = "--local-addr-regex", .invalidValue = "("},
          })) {
         expectRejection({"list", option}, {option + " requires a"});
         expectRejection({"list", option, invalid}, {"'" + invalid + "'"});
     }
-    for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--remote-addr", "--remote-port"}) {
+    for (const std::string option : {"--name", "--user", "--cmdline", "--exec-path", "--local-addr", "--remote-addr", "--remote-port"}) {
         expectRejection({"list", option}, {option + " requires a"});
     }
     for (const std::string columns : {"", "pid,", "pid,,name"}) { // from an empty variable in a script
@@ -1380,6 +1386,8 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
         "--name-regex", "-o",
         "--cmdline-regex", "--brief",
         "--exec-path-regex", "--output",
+        "--local-addr", "--user",
+        "--local-addr-regex", "--help",
         "--remote-addr", "-b",
         "--remote-addr-regex", "--pid",
     });
@@ -1391,17 +1399,20 @@ TEST_F(OptionValueTest, TextOptionsTakeAnyNextWordAndNameUserRejectDashes) {
     EXPECT_EQ(parsed->nameRegexPattern, "-o");
     EXPECT_EQ(parsed->cmdlineRegexPattern, "--brief");
     EXPECT_EQ(parsed->executablePathRegexPattern, "--output");
+    EXPECT_EQ(parsed->networkLocalAddrFilter, "--user");
+    EXPECT_EQ(parsed->networkLocalAddrRegexPattern, "--help");
     EXPECT_EQ(parsed->networkRemoteAddrFilter, "-b");
     EXPECT_EQ(parsed->networkRemoteAddrRegexPattern, "--pid");
 
     const auto attached = parseCommand({
         "list", "--name=--user", "--cmdline=--config=a", "--exec-path=--output json",
-        "--remote-addr=", "--name-regex=--brief",
+        "--local-addr=", "--remote-addr=", "--name-regex=--brief",
     });
     ASSERT_TRUE(attached);
     EXPECT_EQ(attached->name, "--user");
     EXPECT_EQ(attached->cmdlineFilter, "--config=a");
     EXPECT_EQ(attached->executablePathFilter, "--output json");
+    EXPECT_EQ(attached->networkLocalAddrFilter, "");
     EXPECT_EQ(attached->networkRemoteAddrFilter, "");
     EXPECT_EQ(attached->nameRegexPattern, "--brief");
 
@@ -1706,7 +1717,8 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
         "--help", "--version", "--pid=1", "--name=a", "--user=root", "--state=R", "--ppid=1", "--uid=0",
         "--min-rss=1", "--max-rss=2", "--min-threads=1", "--max-threads=2", "--cmdline=a", "--exec-path=a",
         "--name-regex=a", "--cmdline-regex=a", "--exec-path-regex=a", "--min-vm=1", "--max-vm=2",
-        "--min-priority=1", "--max-priority=2", "--local-port=80", "--remote-port=443", "--remote-addr=a",
+        "--min-priority=1", "--max-priority=2", "--local-port=80", "--remote-port=443",
+        "--local-addr=a", "--local-addr-regex=a", "--remote-addr=a",
         "--remote-addr-regex=a", "--net-protocol=tcp", "--net-state=listen", "--sort-by=pid", "--sort-order=asc",
         "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--children",
         "--descendants", "--threads", "--open-files", "--network", "--env", "--environment", "--maps",

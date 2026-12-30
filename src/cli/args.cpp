@@ -68,6 +68,10 @@ namespace {
         {.name = "--max-priority", .commands = filterCommands, .filter = "--max-priority"},
         {.name = "--local-port", .commands = filterCommands, .filter = "--local-port"},
         {.name = "--remote-port", .commands = filterCommands, .filter = "--remote-port"},
+        {.name = "--local-addr", .commands = filterCommands, .filter = "--local-addr",
+         .text = &ParsedArguments::networkLocalAddrFilter},
+        {.name = "--local-addr-regex", .commands = filterCommands, .filter = "--local-addr-regex",
+         .text = &ParsedArguments::networkLocalAddrRegexPattern},
         {.name = "--remote-addr", .commands = filterCommands, .filter = "--remote-addr",
          .text = &ParsedArguments::networkRemoteAddrFilter},
         {.name = "--remote-addr-regex", .commands = filterCommands, .filter = "--remote-addr-regex",
@@ -608,6 +612,8 @@ void printUsage() {
               << "\nConnection filters for list, name, user, top and summary:\n"
               << "  --local-port <port>      Filter by local port (1-65535)\n"
               << "  --remote-port <port>     Filter by remote port (1-65535)\n"
+              << "  --local-addr <text>      Filter by local address (substring)\n"
+              << "  --local-addr-regex <pattern> Filter by local address (regular expression)\n"
               << "  --remote-addr <pattern>  Filter by remote address (substring)\n"
               << "  --remote-addr-regex <pattern> Filter by remote address (regular expression)\n"
               << "  --net-protocol <proto>   Filter by protocol (IPv4: TCP, UDP; IPv6: TCP6, UDP6)\n"

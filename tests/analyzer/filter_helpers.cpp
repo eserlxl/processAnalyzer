@@ -151,6 +151,11 @@ TEST(FilterHelpersTest, TextAndPatternMustBothMatch) {
             .matchingText = "/usr/bin", .otherText = "/USR/bin", .matchingPattern = "fox$",
         },
         {
+            .field = "local address", .text = networkFilter.localAddressContains,
+            .pattern = networkFilter.localAddressRegex,
+            .matchingText = "27.0", .otherText = "10.", .matchingPattern = "[.]1$",
+        },
+        {
             .field = "remote address", .text = networkFilter.remoteAddressContains,
             .pattern = networkFilter.remoteAddressRegex,
             .matchingText = "10.", .otherText = "11.", .matchingPattern = "[.]5$",
@@ -378,4 +383,14 @@ TEST(FilterHelpersTest, NetworkFilterRequiresAllCriteriaOnOneConnection) {
     crit.localPort = kAltHttpPort;
     crit.state = "ESTABLISHED";
     EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
+
+    conns[0].localAddress = "0.0.0.0";
+    crit.localPort.reset();
+    crit.localAddressContains = "0.0.0";
+    EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
+    crit.localAddressContains.reset();
+    crit.localAddressRegex.emplace("^0[.]");
+    EXPECT_FALSE(Internal::passesNetworkFilter(crit, conns));
+    crit.state = "LISTEN";
+    EXPECT_TRUE(Internal::passesNetworkFilter(crit, conns));
 }

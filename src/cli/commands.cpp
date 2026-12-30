@@ -180,11 +180,14 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.maxVirtualMemoryKB = args.maxVmKb;
     filter.minPriority = args.minPriority;
     filter.maxPriority = args.maxPriority;
-    if (args.networkLocalPort || args.networkRemotePort || args.networkRemoteAddrFilter ||
-        args.networkRemoteAddrRegexPattern || args.networkProtocol || args.networkState) {
+    if (args.networkLocalPort || args.networkRemotePort || args.networkLocalAddrFilter ||
+        args.networkLocalAddrRegexPattern || args.networkRemoteAddrFilter || args.networkRemoteAddrRegexPattern ||
+        args.networkProtocol || args.networkState) {
         ProcessFilter::NetworkFilterCriteria netCrit;
         netCrit.localPort = args.networkLocalPort;
         netCrit.remotePort = args.networkRemotePort;
+        netCrit.localAddressContains = args.networkLocalAddrFilter;
+        if (args.networkLocalAddrRegexPattern) netCrit.localAddressRegex = compileFilterRegex(*args.networkLocalAddrRegexPattern);
         if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
         if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);
         if (args.networkProtocol) {
@@ -208,6 +211,8 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
              {"--name-regex", &args.nameRegexPattern},
              {"--cmdline-regex", &args.cmdlineRegexPattern},
              {"--exec-path-regex", &args.executablePathRegexPattern},
+             {"--local-addr", &args.networkLocalAddrFilter},
+             {"--local-addr-regex", &args.networkLocalAddrRegexPattern},
              {"--remote-addr", &args.networkRemoteAddrFilter},
              {"--remote-addr-regex", &args.networkRemoteAddrRegexPattern},
          })) {

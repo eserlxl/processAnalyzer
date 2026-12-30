@@ -24,7 +24,7 @@
 | Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
-| Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
+| Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
 
 `list`, `name`, and `user` also support the following options.
 

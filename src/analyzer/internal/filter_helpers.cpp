@@ -75,7 +75,9 @@ bool passesNetworkFilter(const ProcessFilter::NetworkFilterCriteria& netFilter,
         if (netFilter.socketType && conn.socketType != *netFilter.socketType) return false;
         if (netFilter.addressFamily && conn.addressFamily != *netFilter.addressFamily) return false;
         if (netFilter.state && conn.state != *netFilter.state) return false;
-        return applyContainsFilter(netFilter.remoteAddressContains, conn.remoteAddress) &&
+        return applyContainsFilter(netFilter.localAddressContains, conn.localAddress) &&
+               applyRegexFilter(netFilter.localAddressRegex, conn.localAddress) &&
+               applyContainsFilter(netFilter.remoteAddressContains, conn.remoteAddress) &&
                applyRegexFilter(netFilter.remoteAddressRegex, conn.remoteAddress);
     });
 }

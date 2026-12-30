@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON.
 - `summary --watch [SECONDS]` repeats the counts and totals as text or NDJSON.
 - `--iterations N` ends `--watch` after N reports.
+- `--local-addr` and `--local-addr-regex` filter by the local address of a connection. In the C++ library these are `localAddressContains` and `localAddressRegex`.
 
 ### Changed
 

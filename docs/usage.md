@@ -321,8 +321,9 @@ between the check and the operation, the new process can be affected.
 ## ⚙️ Options Reference
 
 A long option can also take its value as `--option=VALUE`.
-Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--remote-addr`,
-`--name-regex`, `--cmdline-regex`, `--exec-path-regex`, and `--remote-addr-regex`)
+Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--local-addr`,
+`--remote-addr`, `--name-regex`, `--cmdline-regex`, `--exec-path-regex`,
+`--local-addr-regex`, and `--remote-addr-regex`)
 take the next word as their value, even if it starts with `-`. The `name` and
 `user` commands reject an argument that starts with `-`. Use
 `list --brief --name TEXT` or `list --brief --user TEXT` to keep the same columns.
@@ -379,6 +380,8 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--max-priority <N>` | Maximum kernel priority. | `--max-priority 19` |
 | `--local-port <port>` | Filter by local socket port (1–65535), including listening sockets. | `--local-port 8080` |
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
+| `--local-addr <text>` | Match a substring of a socket's local address. | `--local-addr 127.0.` |
+| `--local-addr-regex <pattern>` | Match the local address with a regular expression. | `--local-addr-regex '^::$'` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
 | `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). TCP does not include TCP6, the protocol of a server that listens on `[::]` for IPv6 and IPv4 clients. | `--net-protocol tcp` |
@@ -398,6 +401,13 @@ which systemd or a container engine can pass a socket on to a program in another
 namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
 sockets that are only bound, so neither can match a process. A UDP socket with a
 fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
+
+List processes that listen on all IPv4 addresses (`0.0.0.0`) or all IPv6
+addresses (`::`). The anchors exclude loopback addresses such as `::1`.
+
+```bash
+./processAnalyzer list --net-state listen --local-addr-regex '^(0\.0\.0\.0|::)$'
+```
 
 ### Sorting Options
 
