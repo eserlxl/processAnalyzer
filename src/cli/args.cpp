@@ -336,6 +336,91 @@ namespace {
         return true;
     }
 
+    bool readStates(ParsedArguments& args, std::optional<std::string_view> value) {
+        if (!value) return false;
+        constexpr std::string_view validStates = "RSDTtZXxKWPI";
+        for (const auto& part : utils::split(*value, ',')) {
+            const auto state = part == "t" ? part : utils::toUpper(part);
+            if (state.size() != 1 || !validStates.contains(state)) {
+                std::cerr << "Error: Invalid state '" << part
+                          << "'. Use R, S, D, T, t, Z, X, x, K, W, P, or I.\n";
+                return false;
+            }
+            args.states.insert(state.front());
+        }
+        if (args.states.size() == 1) {
+            args.stateFilter = *args.states.begin();
+            args.states.clear();
+        }
+        return true;
+    }
+
+    bool readColumns(ParsedArguments& args, std::optional<std::string_view> value) {
+        if (!value) return false;
+        args.selectedColumns = utils::split(*value, ',');
+        for (auto column = args.selectedColumns.begin(); column != args.selectedColumns.end(); ++column) {
+            *column = utils::toLower(utils::trim(*column));
+            if (!isColumn(*column)) {
+                std::cerr << "Error: Invalid column '" << *column << "'.\n";
+                return false;
+            }
+            if (std::ranges::find(args.selectedColumns.begin(), column, *column) != column) {
+                std::cerr << "Error: Duplicate column '" << *column << "' in --columns for the '"
+                          << args.command << "' command.\n";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool readUid(ParsedArguments& args, std::optional<std::string_view> value) {
+        if (!value) return false;
+        const std::string trimmed = utils::trim(*value);
+        std::string_view digits = trimmed;
+        // Keep the numeric spellings previously accepted for non-negative UIDs.
+        if (digits.starts_with('+') ||
+            (digits.starts_with('-') && digits.find_first_not_of('0', 1) == std::string_view::npos)) {
+            digits.remove_prefix(1);
+        }
+        args.uidFilter = utils::parseInteger<uint32_t>(digits);
+        if (!args.uidFilter || *args.uidFilter == std::numeric_limits<uint32_t>::max()) {
+            std::cerr << "Error: Invalid UID '" << *value << "'. Use 0-4294967294.\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool readNetworkName(ParsedArguments& args, std::string_view option, std::optional<std::string_view> value) {
+        if (!value) return false;
+        const bool isProtocol = option == "--net-protocol";
+        const auto validValues = isProtocol ? std::span<const std::string_view>{networkProtocols}
+                                            : std::span<const std::string_view>{networkStates};
+        auto normalized = utils::toUpper(*value);
+        if (isProtocol && value->contains(',')) {
+            const auto parts = utils::split(normalized, ',');
+            const std::set<std::string> protocols(parts.begin(), parts.end());
+            normalized = utils::join({protocols.begin(), protocols.end()}, ",");
+            constexpr auto lists = std::to_array<std::string_view>({
+                "TCP,TCP6", "UDP,UDP6", "TCP,UDP", "TCP6,UDP6", "TCP,TCP6,UDP,UDP6",
+            });
+            if (!std::ranges::contains(lists, normalized) && !std::ranges::contains(networkProtocols, normalized)) {
+                std::cerr << "Error: Invalid value for --net-protocol '" << *value
+                          << "'. Combine TCP,TCP6 or UDP,UDP6 (same type), TCP,UDP or TCP6,UDP6 (same family),"
+                             " or all four. Use commas without spaces.\n";
+                return false;
+            }
+        } else if (!std::ranges::contains(validValues, normalized)) {
+            std::cerr << "Error: Invalid value for " << option << " '" << *value << "'. Valid values:";
+            for (const auto valid : validValues) {
+                std::cerr << ' ' << valid;
+            }
+            std::cerr << '\n';
+            return false;
+        }
+        (isProtocol ? args.networkProtocol : args.networkState) = std::move(normalized);
+        return true;
+    }
+
     bool readCommandOperands(ParsedArguments& args, std::span<char* const>& cliArgs,
                              std::unordered_set<std::string_view>& seenFilters) {
         if (cliArgs.empty() || std::string_view(cliArgs.front()).starts_with('-')) {
@@ -781,22 +866,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--pid" || arg == "-p") {
             if (!readPid(args, readValue("--pid"))) return std::nullopt;
         } else if (arg == "--state" || arg == "-s") {
-            const auto value = readValue("--state");
-            if (!value) return std::nullopt;
-            constexpr std::string_view validStates = "RSDTtZXxKWPI";
-            for (const auto& part : utils::split(*value, ',')) {
-                const auto state = part == "t" ? part : utils::toUpper(part);
-                if (state.size() != 1 || !validStates.contains(state)) {
-                    std::cerr << "Error: Invalid state '" << part
-                              << "'. Use R, S, D, T, t, Z, X, x, K, W, P, or I.\n";
-                    return std::nullopt;
-                }
-                args.states.insert(state.front());
-            }
-            if (args.states.size() == 1) {
-                args.stateFilter = *args.states.begin();
-                args.states.clear();
-            }
+            if (!readStates(args, readValue("--state"))) return std::nullopt;
         } else if (arg == "--sort-by") {
             const auto candidate = attachedValue.value_or(i + 1 < cliArgs.size() ? cliArgs[i + 1] : "");
             if (candidate.starts_with('-') && stringToProcessSortField(candidate.substr(1))) {
@@ -824,21 +894,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--columns") {
-            const auto value = readValue("--columns");
-            if (!value) return std::nullopt;
-            args.selectedColumns = utils::split(*value, ',');
-            for (auto column = args.selectedColumns.begin(); column != args.selectedColumns.end(); ++column) {
-                *column = utils::toLower(utils::trim(*column));
-                if (!isColumn(*column)) {
-                    std::cerr << "Error: Invalid column '" << *column << "'.\n";
-                    return std::nullopt;
-                }
-                if (std::ranges::find(args.selectedColumns.begin(), column, *column) != column) {
-                    std::cerr << "Error: Duplicate column '" << *column << "' in --columns for the '"
-                              << args.command << "' command.\n";
-                    return std::nullopt;
-                }
-            }
+            if (!readColumns(args, readValue("--columns"))) return std::nullopt;
         } else if (arg == "--field") {
             const auto value = readValue("--field", "a field name");
             if (!value) return std::nullopt;
@@ -902,21 +958,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 return std::nullopt;
             }
         } else if (arg == "--uid") {
-            const auto value = readValue("--uid");
-            if (!value) return std::nullopt;
-            const std::string trimmed = utils::trim(*value);
-            std::string_view digits = trimmed;
-            // Keep the numeric spellings previously accepted for non-negative UIDs.
-            if (digits.starts_with('+') ||
-                (digits.starts_with('-') && digits.find_first_not_of('0', 1) == std::string_view::npos)) {
-                digits.remove_prefix(1);
-            }
-            if (auto uid = utils::parseInteger<uint32_t>(digits); uid && *uid != std::numeric_limits<uint32_t>::max()) {
-                args.uidFilter = uid;
-            } else {
-                std::cerr << "Error: Invalid UID '" << *value << "'. Use 0-4294967294.\n";
-                return std::nullopt;
-            }
+            if (!readUid(args, readValue("--uid"))) return std::nullopt;
         } else if (arg == "--min-rss") {
             if (!readLimit(args.minRssKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--max-rss") {
@@ -926,34 +968,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         } else if (arg == "--max-threads") {
             if (!readLimit(args.maxThreads, "an argument", threadsHint)) return std::nullopt;
         } else if (arg == "--net-protocol" || arg == "--net-state") {
-            const auto value = readValue(arg);
-            if (!value) return std::nullopt;
-            const bool isProtocol = arg == "--net-protocol";
-            const auto validValues = isProtocol ? std::span<const std::string_view>{networkProtocols}
-                                                : std::span<const std::string_view>{networkStates};
-            auto normalized = utils::toUpper(*value);
-            if (isProtocol && value->contains(',')) {
-                const auto parts = utils::split(normalized, ',');
-                const std::set<std::string> protocols(parts.begin(), parts.end());
-                normalized = utils::join({protocols.begin(), protocols.end()}, ",");
-                constexpr auto lists = std::to_array<std::string_view>({
-                    "TCP,TCP6", "UDP,UDP6", "TCP,UDP", "TCP6,UDP6", "TCP,TCP6,UDP,UDP6",
-                });
-                if (!std::ranges::contains(lists, normalized) && !std::ranges::contains(networkProtocols, normalized)) {
-                    std::cerr << "Error: Invalid value for --net-protocol '" << *value
-                              << "'. Combine TCP,TCP6 or UDP,UDP6 (same type), TCP,UDP or TCP6,UDP6 (same family),"
-                                 " or all four. Use commas without spaces.\n";
-                    return std::nullopt;
-                }
-            } else if (!std::ranges::contains(validValues, normalized)) {
-                std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'. Valid values:";
-                for (const auto valid : validValues) {
-                    std::cerr << ' ' << valid;
-                }
-                std::cerr << '\n';
-                return std::nullopt;
-            }
-            (isProtocol ? args.networkProtocol : args.networkState) = std::move(normalized);
+            if (!readNetworkName(args, arg, readValue(arg))) return std::nullopt;
         } else if (arg == "--min-vm") {
             if (!readLimit(args.minVmKb, memoryArgument, memoryHint)) return std::nullopt;
         } else if (arg == "--max-vm") {
