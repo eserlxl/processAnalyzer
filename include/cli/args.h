@@ -88,7 +88,7 @@ struct ParsedArguments {
     std::optional<std::vector<int>> affinityCpus; // Sorted, unique CPU set for the `affinity` command.
 };
 
-std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const> argv);
+std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv);
 
 // Empty when the pattern is no valid regular expression.
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);

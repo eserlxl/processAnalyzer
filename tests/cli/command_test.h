@@ -187,7 +187,7 @@ inline auto parseCommand(std::vector<std::string> words, const char* program = "
     if (program) words.insert(words.begin(), program);
     std::vector<char*> argv(words.size());
     std::ranges::transform(words, argv.begin(), [](std::string& word) { return word.data(); });
-    return parseCommandLine(static_cast<int>(argv.size()), argv);
+    return parseCommandLine(argv);
 }
 
 inline std::string commandOutput(const fs::path& procPath, const ParsedArguments& args) {

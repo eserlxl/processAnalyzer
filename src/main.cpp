@@ -13,7 +13,7 @@
 int main(int argc, char* argv[]) {
     using namespace process_analyzer;
     try {
-        auto argsOpt = parseCommandLine(argc, std::span(argv, argc));
+        auto argsOpt = parseCommandLine(std::span(argv, argc));
         if (!argsOpt) {
             return ExitStatus::usage;
         }

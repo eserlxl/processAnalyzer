@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <vector>
 #include <array>
-#include <bitset>
 #include <limits>
 #include <ranges>
 #include <regex>
@@ -271,47 +270,17 @@ namespace {
     // inclusive a-b ranges (e.g. "0,2-3,5"). Returns a sorted, de-duplicated set,
     // or nullopt for an empty token, a reversed range, or an out-of-range index.
     std::optional<std::vector<int>> parseCpuList(std::string_view spec) {
-        constexpr int kMinCpu = 0;
-        constexpr int kMaxCpu = CPU_SETSIZE - 1;
-        std::bitset<kMaxCpu + 1> selected;
-        std::size_t start = 0;
-        while (true) {
-            const std::size_t comma = spec.find(',', start);
-            const std::string_view token =
-                spec.substr(start, comma == std::string_view::npos ? std::string_view::npos
-                                                                   : comma - start);
-            if (token.empty()) {
-                return std::nullopt;
-            }
-            if (const std::size_t dash = token.find('-'); dash == std::string_view::npos) {
-                const auto num = parseIntWithinRange(token);
-                if (!num || *num < kMinCpu || *num > kMaxCpu) {
-                    return std::nullopt;
-                }
-                selected.set(static_cast<std::size_t>(*num));
-            } else {
-                const auto lo = parseIntWithinRange(token.substr(0, dash));
-                const auto hi = parseIntWithinRange(token.substr(dash + 1));
-                if (!lo || !hi || *lo < kMinCpu || *hi > kMaxCpu || *lo > *hi) {
-                    return std::nullopt;
-                }
-                for (int cpu = *lo; cpu <= *hi; ++cpu) {
-                    selected.set(static_cast<std::size_t>(cpu));
-                }
-            }
-            if (comma == std::string_view::npos) {
-                break;
-            }
-            start = comma + 1;
+        std::set<int> cpus;
+        for (const auto part : std::views::split(spec, ',')) {
+            const std::string_view token(part);
+            const auto dash = token.find('-');
+            const auto first = parseIntWithinRange(token.substr(0, dash));
+            const auto last = dash == std::string_view::npos ? first : parseIntWithinRange(token.substr(dash + 1));
+            if (!first || !last || *first < 0 || *first > *last || *last >= CPU_SETSIZE) return std::nullopt;
+            for (int cpu = *first; cpu <= *last; ++cpu) cpus.insert(cpu);
         }
-        std::vector<int> cpus;
-        cpus.reserve(selected.count());
-        for (int cpu = kMinCpu; cpu <= kMaxCpu; ++cpu) {
-            if (selected.test(static_cast<std::size_t>(cpu))) {
-                cpus.push_back(cpu);
-            }
-        }
-        return cpus;
+        if (cpus.empty()) return std::nullopt;
+        return std::vector(cpus.begin(), cpus.end());
     }
 
     bool readPid(ParsedArguments& args, std::optional<std::string_view> value) {
@@ -748,10 +717,9 @@ void printUsage() {
               << std::endl;
 }
 
-std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const> argv) {
+std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv) {
     ParsedArguments args;
-    std::span<char* const> cliArgs;
-    if (argc > 1) cliArgs = argv.subspan(1, static_cast<std::size_t>(argc - 1));
+    auto cliArgs = argv.empty() ? argv : argv.subspan(1);
     std::unordered_set<std::string_view> seenFilters;
     if (!readCommandOperands(args, cliArgs, seenFilters)) return std::nullopt;
     if (args.showHelp || args.showVersion) return args;
