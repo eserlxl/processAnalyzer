@@ -996,6 +996,31 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     }
 }
 
+TEST_F(CliCommandsTest, EmptyListingNamesASocketThatNoReadableProcessHolds) {
+    const auto noteForInode = [&](const std::string& inode, const std::vector<std::string>& command) {
+        const std::string rest = " 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 ";
+        mockProc.createFileAt("self/net/tcp", "header\n0: 00000000:1F90" + rest + inode +
+                                              "\n1: 00000000:0050" + rest + "4712\n");
+        const auto parsed = parseCommand(command);
+        EXPECT_TRUE(parsed);
+        err.str("");
+        EXPECT_EQ(runCommand(parsed.value(), analyzer), ExitStatus::noMatch);
+        return err.str();
+    };
+    const std::string note = "Note: a socket matches, but no process that could be read holds it.\n";
+    for (const auto* command : {"list", "summary", "top"}) {
+        SCOPED_TRACE(command);
+        EXPECT_EQ(noteForInode("4711", {command, "--local-port", "8080"}), note);
+        EXPECT_EQ(noteForInode("4711", {command, "--local-port", "8081"}), "");
+        EXPECT_EQ(noteForInode("0", {command, "--local-port", "8080"}), ""); // closed, or not accepted yet
+    }
+    EXPECT_EQ(noteForInode("4711", {"list", "--local-port", "8080", "--name", "worker"}), note);
+
+    mockProc.createFdDir(parentPid, {{3, "socket:[4711]"}});
+    mockProc.createSymlinkAt("100/net/tcp", "../../self/net/tcp");
+    EXPECT_EQ(noteForInode("4711", {"list", "--local-port", "8080", "--name", "worker"}), "");
+}
+
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
     char firstLetter = 0;
     if (::readlink("/proc/1/exe", &firstLetter, 1) >= 0 || errno != EACCES) {

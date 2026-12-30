@@ -454,6 +454,11 @@ namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
 sockets that are only bound, so neither can match a process. A UDP socket with a
 fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
 
+A port can be in use although the search finds no process: by another user's
+process, by one outside the container, or by the kernel itself. A note on
+standard error then says that a socket matches. It covers the network namespace
+of `processAnalyzer`.
+
 With `--net-protocol`, give one protocol, a pair with the same type
 (`tcp,tcp6` or `udp,udp6`) or the same family (`tcp,udp` or `tcp6,udp6`),
 or all four for any TCP or UDP socket. Other combinations are rejected.
@@ -562,8 +567,9 @@ Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status
 when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
-search for `tcp` or `udp`, or if a filter for executable paths, working
-directories, open files, or connections had to skip processes that only root can inspect.
+search for `tcp` or `udp`, if no process that could be read holds a matching
+socket, or if a filter for executable paths, working directories, open files, or
+connections had to skip processes that only root can inspect.
 The IPv6 note suggests `--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6`
 for both families.
 With `top --watch` or `summary --watch`, notes still go to standard error.

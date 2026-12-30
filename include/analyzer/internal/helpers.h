@@ -83,6 +83,9 @@ struct SocketTableCache {
 
     utils::Result<bool> matches(pid_t pid, const ProcessFilter::NetworkFilterCriteria& filter);
 };
+// Whether an open socket of our own network namespace passes the filter, whoever holds it.
+utils::Result<bool> hasOpenSocket(const std::filesystem::path& procPath,
+                                  const ProcessFilter::NetworkFilterCriteria& filter);
 
 std::error_code directoryError(const std::error_code& ec, utils::UtilsError missingError);
 std::error_code processDirectoryError(const std::filesystem::path& procPath, const std::error_code& ec);

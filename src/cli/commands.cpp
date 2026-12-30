@@ -278,6 +278,15 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
                          "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
+    if (filter.networkConnectionFilter &&
+        Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter).value_or(false)) {
+        ProcessFilter connection;
+        connection.networkConnectionFilter = filter.networkConnectionFilter;
+        const auto holders = analyzer.queryProcesses(connection);
+        if (holders && holders->empty()) {
+            notes << "Note: a socket matches, but no process that could be read holds it.\n";
+        }
+    }
     const bool executable = filter.executablePathContains || filter.executablePathRegex;
     const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;
     const bool descriptors = filter.networkConnectionFilter || filter.openFileContains || filter.openFileRegex;
