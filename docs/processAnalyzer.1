@@ -77,8 +77,13 @@ Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the fu
 Use \fB\-\-output ndjson\fR to flush each complete report without blank lines or screen controls, even on a terminal.
 \fBtop\fR and \fBsummary\fR check the filters for every report and keep watching when nothing matches.
 \fBsummary\fR prints zero totals in that case.
-Each note appears once in redirected text or NDJSON and below each affected frame on a text terminal.
+Notes go to standard error once for redirected text or NDJSON and below each affected frame on a text terminal.
 \fB\-\-watch\fR cannot be combined with \fB\-\-output json\fR.
+.IP "\fB\-\-iterations\fR \fIN\fR"
+Requires \fB\-\-watch\fR with \fBtop\fR, \fBsystem\fR, or \fBsummary\fR.
+Stop after \fIN\fR reports, including empty ones. Use a whole number from 1 to 2147483647.
+The default is unlimited. There is no wait after the last report.
+In \fBtop\fR, \fB\-\-count\fR limits the rows per report.
 .IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
 Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.
 .SS Listing options (list, name, user)
@@ -212,7 +217,11 @@ Invalid command line (unknown command, option, or column, missing or invalid val
 .IP "\fB3\fR"
 Runtime failure (unreadable data, refused operation, missing \fBshow\fR section, write error, or unexpected error).
 An empty \fI/proc\fR gives status 3 for \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR.
-Failures outweigh no match. Under \fB\-\-watch\fR, an empty frame continues, while a failure exits with 3.
+Failures outweigh no match.
+.PP
+With \fB\-\-watch \-\-iterations\fR \fIN\fR, \fBtop\fR and \fBsummary\fR exit with 0 if any report had a match and 1 if none did.
+\fBsystem\fR exits with 0 after \fIN\fR successful reports.
+A runtime failure ends any watch immediately with 3, even after a match.
 .SH FILES
 .I /proc
 is read for process and system data. No configuration file is read.
@@ -229,6 +238,7 @@ processAnalyzer list \-\-local\-port 443
 processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
 processAnalyzer top \-\-count 10
 processAnalyzer summary \-\-output json
+processAnalyzer summary \-\-watch 5 \-\-iterations 10 \-o ndjson > run.ndjson
 .fi
 .RE
 .SH REPORTING BUGS

@@ -302,15 +302,20 @@ std::size_t availableRows(const winsize& size, std::string_view messages) {
     return size.ws_row > used ? size.ws_row - used : 0;
 }
 
-// Prints one frame, or with an interval (--watch) one after the other until one fails or the output closes.
-int repeatFrames(const std::optional<int>& seconds, const auto& printFrame) {
+// Prints one frame, or with --watch one after the other until one fails, the output closes, or --iterations is reached.
+int repeatFrames(const ParsedArguments& args, const auto& printFrame) {
+    int remaining = args.iterations.value_or(0); // 0: no limit
+    bool matched = false;
     for (bool firstFrame = true;; firstFrame = false) {
         const auto start = std::chrono::steady_clock::now();
         const int rc = printFrame(firstFrame);
-        if (!seconds || (rc != ExitStatus::ok && rc != ExitStatus::noMatch)) return rc;
+        if (!args.watchIntervalSeconds || (rc != ExitStatus::ok && rc != ExitStatus::noMatch)) return rc;
+        if (rc == ExitStatus::ok) matched = true;
+        if (remaining == 1) return matched ? ExitStatus::ok : ExitStatus::noMatch;
+        if (remaining > 1) --remaining;
         std::cout.flush();
         if (!std::cout) return ExitStatus::error;
-        std::this_thread::sleep_until(start + std::chrono::seconds(*seconds));
+        std::this_thread::sleep_until(start + std::chrono::seconds(*args.watchIntervalSeconds));
     }
 }
 
@@ -700,7 +705,7 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
 
 int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const int sampleMs = args.sampleDurationMs.value_or(kDefaultSystemSampleMs);
-    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
+    return repeatFrames(args, [&](bool firstFrame) {
         const auto reportTime = args.outputFormat ? currentReportTime() : "";
         const auto report = readSystemReport(analyzer, sampleMs);
         if (args.outputFormat) return printSystemJson(report, reportTime, args.outputFormat == "ndjson");
@@ -721,7 +726,7 @@ int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& anal
     const bool watchText = !args.outputFormat && args.watchIntervalSeconds;
     const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     std::set<std::string> notesShown;
-    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
+    return repeatFrames(args, [&](bool firstFrame) {
         std::ostringstream out;
         out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
         std::stringstream notes;

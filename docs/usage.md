@@ -125,8 +125,8 @@ JSON and NDJSON give `swap_total` and `swap_free` as 0 in that case. They give
 memory in KB, filesystem space in bytes, and rates that can have a fraction.
 See [`system` JSON](#system-json) for every key.
 
-For **live monitoring**, pass `--watch [SECONDS]` with text or NDJSON output,
-as described under [`top`](#top-command).
+For **live monitoring**, pass `--watch [SECONDS]` with text or NDJSON output.
+Add `--iterations N` to stop after `N` reports, as described under [`top`](#top-command).
 
 ```bash
 ./processAnalyzer system --watch 1
@@ -166,6 +166,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--output ndjson` — write one JSON object per process per line in rank order. Every process in the ranking has the same `report_time`. An empty ranking writes nothing.
 - `--watch [SECONDS]` — repeat `top`, `system`, or `summary` every `SECONDS` whole seconds (2 by default). If a report takes longer, the next starts at once. Missed frames are skipped. Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
+- `--iterations N` — stop `--watch` after `N` reports. Use a whole number from 1 to 2147483647. In `top`, `--count` limits the rows in each report.
 - All [filters](#filtering-options), including connection filters, work in all three modes. With `--watch`, `top` checks them again for each report.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
@@ -192,8 +193,20 @@ still wrap.
 
 **Watch frames**
 
+The first report starts immediately. By default the watch runs until you
+interrupt it or a failure ends it. With `--iterations N`, it stops after
+`N` reports without waiting after the last one. Each report counts, even
+when an empty `top` ranking produces no NDJSON lines or `summary` reports
+zero matches.
+
 With `--output ndjson`, `top`, `system`, and `summary` flush each report as soon as it is ready.
 They never clear the screen, shorten a report or add blank lines, even on a terminal.
+To record ten summaries five seconds apart, run this command.
+
+```bash
+./processAnalyzer summary --watch 5 --iterations 10 -o ndjson > run.ndjson
+```
+
 To record CPU rankings once a minute, run the first command, stop it with
 Ctrl-C, then read the file with `jq`.
 
@@ -229,7 +242,7 @@ several times, once per process that has them resident. Use any
 [filter](#filtering-options) to select the processes to count.
 For a single report, use text, `--output json`, or `--output ndjson` (see [`summary` JSON](#summary-json)).
 With `--watch [SECONDS]`, `summary` applies the filters again for each report.
-It prints zero totals when nothing matches and keeps watching.
+It prints zero totals when nothing matches. These reports count toward `--iterations N`.
 Use text or `--output ndjson`, as for [`top`](#top-command).
 
 ```bash
@@ -471,8 +484,9 @@ filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
 had to skip processes that only root can inspect. With `top --watch` or
-`summary --watch`, each note appears once in redirected text or NDJSON.
-On a text terminal, it appears below every frame where it applies.
+`summary --watch`, notes still go to standard error. Each note appears once
+when text is redirected or you use NDJSON. On a text terminal, it appears
+below every frame where it applies.
 The same rule applies to the note about unreadable I/O counters in `top --io`.
 
 Unknown UIDs, usernames, UTC start times, elapsed times, executable paths, working
@@ -725,6 +739,8 @@ CSV, JSON, NDJSON, or tree output.
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
 | `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command other than `help` it prints only the version, and the command does not run, as with `--help`. |
+| `--watch [SECONDS]` | Repeat `top`, `system`, or `summary` as text or NDJSON. Use whole seconds from 1 to 2147483647 (default 2). |
+| `--iterations N` | Requires `--watch`. Stop after `N` reports, including empty ones. Use a whole number from 1 to 2147483647. By default there is no limit. |
 | `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
 
 `show <PID>` and `pid <PID>` already set the PID, so adding `--pid` or `-p` is rejected.
@@ -745,7 +761,13 @@ The exit status follows `pgrep`:
 | `2` | Invalid command line: unknown command, option, or column, missing or invalid value, conflicting options, or invalid regular expression. |
 | `3` | Runtime failure: unreadable data, a refused operation, a missing requested section in `show`, failed output write, or an unhandled exception. |
 
-A runtime failure outweighs "no match". With `--watch`, a frame without a match keeps the command running; a failure ends it with status `3`.
+A runtime failure takes precedence over a missing match.
+With `--watch`, a report without a match counts toward the limit and the watch
+continues if more reports are due. After `--iterations N`, `top` and
+`summary` exit with `0` if any report had a match and `1` if none did.
+`system` exits with `0` after `N` successful reports. A runtime failure ends
+any watch immediately with `3`, even after earlier matches.
+
 If `/proc` contains no process directories at all (for example when it is not mounted), `list`, `name`, `user`, `top`, and `summary` report an error on standard error, write nothing to standard output, and exit with status `3`. With an empty, readable `/proc`, `show` and `pid` report a missing PID and exit with status `1`.
 
 ---

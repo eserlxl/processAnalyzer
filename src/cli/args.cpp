@@ -26,6 +26,7 @@ namespace {
     constexpr std::string_view inspectionCommands = " show pid ";
     constexpr std::string_view processOutputCommands = " list name user show pid ";
     constexpr std::string_view columnCommands = " list name user show pid top ";
+    constexpr std::string_view watchCommands = " system top summary ";
 
     struct OptionScope {
         std::string_view name;
@@ -95,7 +96,8 @@ namespace {
         {.name = "--affinity", .commands = inspectionCommands, .flag = &ParsedArguments::showAffinity},
         {.name = "--perf", .commands = inspectionCommands},
         {.name = "--sample", .commands = " system top "},
-        {.name = "--watch", .commands = " system top summary "},
+        {.name = "--watch", .commands = watchCommands},
+        {.name = "--iterations", .commands = watchCommands},
         {.name = "--count", .commands = " list name user top "},
         {.name = "--io", .commands = " top ", .flag = &ParsedArguments::topByIo},
         {.name = "--mem", .commands = " top ", .flag = &ParsedArguments::topByMem},
@@ -414,6 +416,10 @@ namespace {
                       << " and --mem cannot be combined for the 'top' command.\n";
             return false;
         }
+        if (args.iterations && !args.watchIntervalSeconds) {
+            std::cerr << "Error: --iterations requires --watch for the '" << args.command << "' command.\n";
+            return false;
+        }
         if (args.watchIntervalSeconds && args.outputFormat == "json") {
             std::cerr << "Error: --watch cannot be combined with --output json for the '"
                       << args.command << "' command. Use --output ndjson instead.\n";
@@ -544,6 +550,7 @@ void printUsage() {
               << "                           Use whole milliseconds from 1 to 2147483647. Excludes --mem.\n"
               << "  --watch [SECONDS]        Refresh system, top or summary every SECONDS (whole seconds, default 2)\n"
               << "                           Use --output ndjson for a stream. Cannot use --output json.\n"
+              << "  --iterations <N>         Stop --watch after N reports, including empty ones (N at least 1)\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
               << "\nListing options for list, name and user:\n";
     printNames("  --sort-by <field>        Sort processes by a specific field (",
@@ -836,8 +843,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             } else {
                 args.watchIntervalSeconds = interval.value_or(ParsedArguments::kDefaultWatchIntervalSeconds);
             }
-        } else if (arg == "--count") {
-            if (!readLimit(args.topCount, "a positive integer argument", "Use a whole number, 1 or more.", 1)) {
+        } else if (arg == "--count" || arg == "--iterations") {
+            auto& limit = arg == "--count" ? args.topCount : args.iterations;
+            if (!readLimit(limit, "a positive integer argument", "Use a whole number, 1 or more.", 1)) {
                 return std::nullopt;
             }
         } else if (arg == "--uid") {

@@ -67,6 +67,7 @@ struct ParsedArguments {
     std::optional<int> sampleDurationMs;      // --sample MS: top and system have different defaults.
     static constexpr int kDefaultWatchIntervalSeconds = 2;
     std::optional<int> watchIntervalSeconds;  // --watch [SECONDS]: refresh system, top or summary.
+    std::optional<int> iterations;            // --iterations N: report limit for --watch.
     std::optional<int> topCount;              // --count N: row limit for top, list, name and user.
     bool topByIo = false;                     // --io: rank the top command by disk I/O instead of CPU.
     bool topByMem = false;                    // --mem: rank the top command by resident memory.

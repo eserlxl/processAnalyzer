@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
 - `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON.
 - `summary --watch [SECONDS]` repeats the counts and totals as text or NDJSON.
+- `--iterations N` ends `--watch` after N reports.
 
 ### Changed
 

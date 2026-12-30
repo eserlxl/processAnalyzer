@@ -995,6 +995,8 @@ TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
         SCOPED_TRACE(command);
         args.command = command;
         args.topByIo = byIo;
+        // For summary the failing flush is the last one requested.
+        args.iterations = args.command == "summary" ? std::optional{2} : std::nullopt;
         if (noMatch) args.name = "sixteen-letters!";
         err.str("");
         Frames frames;
@@ -1514,28 +1516,39 @@ TEST_F(WatchFrameTest, EmptyProcFolderStopsWatchAndLeavesScreenIntact) {
 }
 
 TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
-    // Frame 1 has no match, then the proc folder disappears so frame 2 fails.
     class BreakProcOnFlushBuf : public std::stringbuf {
     public:
-        explicit BreakProcOnFlushBuf(std::filesystem::path procFolder) : folder(std::move(procFolder)) {}
+        explicit BreakProcOnFlushBuf(ProcessAnalyzer& target) : source(target) {}
 
     protected:
         int sync() override {
-            std::filesystem::remove_all(folder);
+            source = ProcessAnalyzer(source.getProcPath() / "absent");
             return 0;
         }
 
     private:
-        std::filesystem::path folder;
+        ProcessAnalyzer& source;
+    };
+    const auto check = [&](std::string_view firstReport) {
+        analyzer = ProcessAnalyzer(mockProc.getPath());
+        err.str("");
+        BreakProcOnFlushBuf buffer(analyzer);
+        const ScopedCoutBuf redirect(&buffer);
+        EXPECT_EQ(runInFile(), ExitStatus::error);
+        EXPECT_TRUE(buffer.view().starts_with(firstReport)) << buffer.str();
+        EXPECT_TRUE(err.str().starts_with("Error reading process snapshot: ")) << err.str();
     };
     args.command = "top";
     args.topByMem = true;
     args.name = "absent";
-    BreakProcOnFlushBuf buffer(analyzer.getProcPath());
-    const ScopedCoutBuf redirect(&buffer);
-    EXPECT_EQ(runInFile(), ExitStatus::error);
-    EXPECT_TRUE(buffer.str().starts_with("=== Top processes by resident memory ===\n")) << buffer.str();
-    EXPECT_TRUE(err.str().starts_with("Error reading process snapshot: ")) << err.str();
+    check("=== Top processes by resident memory ===\n");
+
+    // A failure on the last report outweighs a match on the first.
+    args.command = "summary";
+    args.topByMem = false;
+    args.name = "worker";
+    args.iterations = 2;
+    check("=== Process Summary ===\nTotal processes:  1\n");
 }
 
 TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
@@ -1550,6 +1563,71 @@ TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
         args.topByMem = byMemory;
         EXPECT_EQ(runOnTerminal(), 0);
         EXPECT_TRUE(out.str().starts_with("=== ")) << out.str();
+    }
+}
+
+TEST_F(CliCommandsTest, WatchIterationsCountReportsAndRememberMatches) {
+    class Frames : public std::stringbuf {
+    public:
+        explicit Frames(MockProc& mock) : proc(mock) {}
+
+        int sync() override {
+            if (++flushes > 4) return -1; // Stop a watch that missed its limit.
+            proc.createStat(workerPid, {.pid = workerPid, .comm = flushes == 1 ? "brief" : "worker"});
+            return 0;
+        }
+
+    private:
+        MockProc& proc;
+        int flushes = 0;
+    };
+    populateSystemTree();
+    mockProc.buildProcess(300).withName("other").create();
+    const StdoutFdCapture captureFd;
+    const auto check = [&](std::vector<std::string> words, int status, int lines) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        words.insert(words.end(), {"--watch", "--iterations", "3", "-o", "ndjson"});
+        auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        parsed->watchIntervalSeconds = 0;
+        Frames frames(mockProc);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(*parsed, analyzer), status) << err.str();
+        EXPECT_EQ(std::ranges::count(frames.view(), '\n'), lines) << frames.str();
+        EXPECT_EQ(frames.view().ends_with("}\n"), lines != 0) << frames.str();
+        if (parsed->command == "summary") {
+            EXPECT_EQ(frames.view().contains(R"("process_count": 1,)"), status == ExitStatus::ok) << frames.str();
+        }
+    };
+    check({"system", "--sample", "1"}, ExitStatus::ok, 3);
+    check({"top", "--mem", "--count", "2"}, ExitStatus::ok, 6);
+    // Only the middle report matches "brief". Empty rankings write no lines.
+    check({"top", "--mem", "--name", "brief"}, ExitStatus::ok, 1);
+    check({"top", "--mem", "--name", "absent"}, ExitStatus::noMatch, 0);
+    check({"summary", "--name", "brief"}, ExitStatus::ok, 3);
+    check({"summary", "--name", "absent"}, ExitStatus::noMatch, 3);
+}
+
+TEST_F(CliCommandsTest, WatchIterationsWaitOnlyBetweenReports) {
+    args.command = "summary";
+    const auto full = commandOutput(analyzer.getProcPath(), args);
+    const StdoutFdCapture captureFd;
+    const auto twice = full + "\n" + full;
+    for (const int count : {1, 2}) {
+        const auto parsed = parseCommand({"summary", "--watch", "1", "--iterations", std::to_string(count)});
+        ASSERT_TRUE(parsed);
+        const auto waitsBetweenReports = [&] {
+            StopOnSecondMarkerBuf frames("\n=== Process Summary");
+            const ScopedCoutBuf redirect(&frames);
+            const auto start = std::chrono::steady_clock::now();
+            EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::ok);
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            EXPECT_EQ(frames.str(), count == 1 ? full : twice);
+            EXPECT_GE(elapsed, std::chrono::seconds(count - 1));
+            return elapsed < std::chrono::seconds(count);
+        };
+        // A busy machine can delay a frame.
+        EXPECT_TRUE(waitsBetweenReports() || waitsBetweenReports() || waitsBetweenReports());
     }
 }
 
@@ -1791,10 +1869,14 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     args.topByIo = true;
     const std::string note = "Note: some processes come last because their disk I/O cannot be read.";
 
+    // A high CPU share must still show up, without moving the parent ahead of the worker.
+    mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .utime = hoursOfTicks});
+    const auto first = serveFirstReads(analyzer.getProcPath() / "100/stat",
+                                       MockProc::ProcStatData{.pid = parentPid, .comm = "parent"}.toString());
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
-    EXPECT_TRUE(out.str().ends_with("0             0     0.0  worker\n"
-                                    "100                N/A           N/A     0.0  parent\n")) << out.str();
+    EXPECT_TRUE(std::regex_search(out.str(), std::regex(
+        R"(0             0     0\.0  worker\n100                N/A           N/A +[1-9]\d*\.\d  parent\n$)"))) << out.str();
 
     out.str("");
     err.str("");

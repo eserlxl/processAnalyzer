@@ -300,7 +300,7 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
     check({"list", "name", "user", "top"}, {{"--count", "1"}});
     check({"top"}, {{"--io"}, {"--mem"}});
     check({"system", "top"}, {{"--sample", "1"}});
-    check({"system", "top", "summary"}, {{"--watch"}});
+    check({"system", "top", "summary"}, {{"--watch"}, {"--iterations", "1", "--watch"}});
     check({"show", "list", "name", "user", "top", "summary"}, {{"--pid", "2"}, {"-p", "2"}});
     check({"list", "name", "user"}, {{"--sort-by", "pid"}, {"--sort-order", "desc"}, {"--brief"}, {"-b"}});
     for (const auto& [option, value] : connectionFilters) {
@@ -425,16 +425,18 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     ASSERT_TRUE(field);
     EXPECT_EQ(field->singleField, "name");
 
-    const auto top = parseCommand(
-        {"top", "--count", "5", "--count", "10", "--watch", "1", "--watch", "3", "--sample", "1", "--sample=4000"});
+    const auto top = parseCommand({"top", "--count", "5", "--count", "10", "--watch", "1", "--watch", "3",
+                                   "--sample", "1", "--sample=4000", "--iterations", "1", "--iterations=4"});
     ASSERT_TRUE(top);
     EXPECT_EQ(top->topCount, 10);
     EXPECT_EQ(top->watchIntervalSeconds, 3);
     EXPECT_EQ(top->sampleDurationMs, 4000);
+    EXPECT_EQ(top->iterations, 4);
 
     const auto watchReset = parseCommand({"top", "--watch", "45", "--watch"});
     ASSERT_TRUE(watchReset);
     EXPECT_EQ(watchReset->watchIntervalSeconds, 2);
+    EXPECT_FALSE(watchReset->iterations);
 
     const auto show = parseCommand(
         {"show", "--pid", "1", "--network", "--network", "--perf", "100", "--perf", "300"});
@@ -529,6 +531,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"top", "--local-port", "8080", "--watch"},
         {"summary"},
         {"summary", "--name", "worker", "--watch", "5"},
+        {"summary", "--watch", "5", "--iterations", "10", "-o", "ndjson"},
         {"summary", "--net-state", "established"},
         {"summary", "--output", "json"},
         {"signal", "4242", "TERM"},
@@ -885,6 +888,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     ASSERT_NE(watchPos, std::string::npos);
     const std::string::size_type lineEnd = out.find('\n', watchPos);
     EXPECT_NE(out.substr(watchPos, lineEnd - watchPos).find("top"), std::string::npos);
+    EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  --iterations <N> +[^\n]*--watch[^\n]*N reports)")));
 }
 
 TEST(PrintUsageTest, DocumentsNdjsonOutputFormat) {
@@ -1135,6 +1139,7 @@ TEST_F(OptionValueTest, AcceptsEveryOptionInHelp) {
         {"name", "worker"}, {"user", "root"}, {"signal", "1", "0"}, {"renice", "1", "5"}, {"affinity", "1", "0"},
     });
     const auto accepts = [](std::vector<std::string> args, const std::string& option) {
+        if (option == "--iterations") args.emplace_back("--watch");
         args.push_back(option);
         if (parseCommand(args)) return true;
         args.emplace_back();
@@ -1665,6 +1670,23 @@ TEST_F(OptionValueTest, LimitErrorsSayWhatTheyExpect) {
     }
 }
 
+TEST_F(OptionValueTest, IterationsRequireWatchAndAPositiveCount) {
+    for (const std::string command : {"top", "system", "summary"}) {
+        expectRejection({command, "--iterations", "2"}, {"--iterations requires --watch", "'" + command + "' command"});
+        expectRejection({command, "--watch", "--iterations"}, {"--iterations requires a positive integer argument."});
+        expectRejection({command, "--iterations", "--watch"}, {"--iterations needs a value, but '--watch' follows."});
+        for (const std::string value : {"", "0", "-1", "1.5", "2s", "2147483648"}) {
+            expectRejection({command, "--watch", "--iterations", value},
+                            {"Invalid value for --iterations '" + value + "'. Use a whole number, 1 or more."});
+        }
+        const auto parsed = parseCommand({command, "--iterations=2147483647", "--watch"});
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->iterations, 2147483647);
+        EXPECT_EQ(parsed->watchIntervalSeconds, 2);
+        EXPECT_FALSE(parsed->topCount);
+    }
+}
+
 TEST_F(OptionValueTest, SuggestsLongOptionsMatchingPrefix) {
     expectRejection({"list", "--sort-b"}, {"Error: Unknown option '--sort-b'. Did you mean --sort-by?"});
     expectRejection({"list", "--sort-b=pid"}, {"Unknown option '--sort-b=pid'. Did you mean --sort-by?"});
@@ -1688,7 +1710,7 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
         "--remote-addr-regex=a", "--net-protocol=tcp", "--net-state=listen", "--sort-by=pid", "--sort-order=asc",
         "--brief", "--columns=pid", "--field=pid", "--no-truncate-cmdline", "--output=json", "--children",
         "--descendants", "--threads", "--open-files", "--network", "--env", "--environment", "--maps",
-        "--limits", "--cgroup", "--affinity", "--perf", "--sample=1", "--watch", "--count=1", "--io", "--mem",
+        "--limits", "--cgroup", "--affinity", "--perf", "--sample=1", "--watch", "--iterations=1", "--count=1", "--io", "--mem",
     });
     for (const auto& command : std::to_array<std::vector<std::string>>({
              {}, {"list"}, {"name", "worker"}, {"user", "root"}, {"show", "1"}, {"pid", "1"},
@@ -1705,6 +1727,7 @@ TEST_F(OptionValueTest, SuggestsOnlyOptionsAcceptedByTheCommand) {
             const auto message = error.str();
             const bool suggested = message.contains(" " + name + " ") || message.contains(" " + name + "?");
             args.back() = option;
+            if (name == "--iterations") args.emplace_back("--watch");
             const bool accepted = parseCommand(args).has_value();
             EXPECT_EQ(suggested, unknown && accepted) << option << " " << message;
         }
