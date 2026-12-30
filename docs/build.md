@@ -7,7 +7,7 @@ This document provides detailed instructions on how to build `processAnalyzer` f
 To build and run `processAnalyzer`, ensure your system meets the following requirements:
 
 *   **Operating System**: Linux (relies on `/proc` filesystem), kernel version 5.x or newer recommended.
-*   **Compiler**: GCC 14 or newer, or Clang with `libstdc++` 14 or newer. Clang 18 is too old, because it finds no `std::expected` there. The project is tested with GCC 16 and Clang 23.
+*   **Compiler**: GCC 14 or newer, or Clang with `libstdc++` 14 or newer. Clang 18 is too old, because it finds no `std::expected` there. [Compatibility](compatibility.md#build-and-systems) names the tested versions and systems.
 *   **Build System**: CMake (version 3.21 or higher) and Ninja (used by the default preset) or Make.
 *   **VCS**: `git` for cloning the repository.
 *   **Testing** requires GoogleTest 1.14 or newer. If CMake cannot find a compatible installed package configuration, it reuses local GoogleTest sources or fetches 1.14.0. Skip the tests with `-DBUILD_TESTING=OFF`.

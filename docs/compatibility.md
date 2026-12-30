@@ -45,10 +45,15 @@ Requirements:
 - Linux with `/proc` (kernel 5.x or newer recommended).
 - GoogleTest 1.14 or newer to build the tests.
 
-Tested configurations (from [Build Guide](build.md)):
+The whole test suite has passed on:
 
-- GCC 16 and Clang 23.
-- Tests require a writable `/tmp`, and `TMPDIR` must not contain blanks (see [Testing](testing.md)).
+- Arch Linux with GCC 16 and with Clang 23.
+- Debian 13 with GCC 14 and with Clang 19, also as a 32-bit system with GCC 14.
+- Ubuntu 24.04 with GCC 14 and Ubuntu 26.04 with GCC 15.
+- Alpine Linux 3.25 with musl and GCC 15.
+- The Linux kernels 5.4, 5.15, 6.8, 7.0, and 7.3.
+
+The tests need a writable `/tmp`, and `TMPDIR` must not contain blanks (see [Testing](testing.md)).
 
 Raising a requirement is a change for a new minor version (`1.x.0`), not a patch version (`1.x.y`).
 
