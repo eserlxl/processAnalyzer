@@ -231,24 +231,23 @@ namespace {
 utils::Result<bool> Internal::SocketTableCache::matches(pid_t pid, const ProcessFilter::NetworkFilterCriteria& filter) {
     const auto directory = ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());
-    const auto net = directory->readLink("ns/net");
-    if (!net) {
-        // No other process can use its tables. They take milliseconds, and mostly its descriptors are unreadable too.
-        const auto connections = processConnections(procPath, pid);
-        if (!connections) return std::unexpected(connections.error());
-        return passesNetworkFilter(filter, *connections);
-    }
-
-    return searchNamespaces(procPath, *directory, net, [&](const std::string& ns, const auto& readFile) -> utils::Result<bool> {
-        auto& found = tables[ns];
+    const auto search = [&](const std::string& ns, const auto& readFile) -> utils::Result<bool> {
+        NamespaceTable unshared; // Without a namespace link, nobody else can use the tables of a process.
+        auto& found = ns.empty() ? unshared : tables[ns];
         if (std::chrono::steady_clock::now() - found.readAt > maxTableAge) found = {};
+        if (found.nextFile == 0) {
+            // Tables take milliseconds to read, so only a process with a socket is worth the first one.
+            const auto hasSocket = anySocket(procPath, pid, *directory, [](uint64_t) { return true; });
+            if (!hasSocket || !*hasSocket) return hasSocket;
+        }
         const auto error = readTables(found, readFile, &filter, nullptr, [&](const NetworkConnection& connection) {
             if (passesNetworkFilter(filter, {&connection, 1})) found.inodes.insert(connection.inode);
         });
         if (error) return std::unexpected(error);
         if (found.inodes.empty()) return false;
         return anySocket(procPath, pid, *directory, [&](uint64_t inode) { return found.inodes.contains(inode); });
-    });
+    };
+    return searchNamespaces(procPath, *directory, directory->readLink("ns/net"), search);
 }
 
 utils::Result<std::vector<NetworkConnection>> ProcessAnalyzer::getNetworkConnections(int pid) const {

@@ -517,9 +517,12 @@ TEST_F(SocketNamespaceTest, StopsAfterTheLastWantedSocket) {
 }
 
 TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
-    // Without a namespace link, only a process with sockets is worth reading the tables for.
-    mockProc.buildProcess(300).withName("plain").withFd(socketFd, "pipe:[1001]").create();
-    mockProc.createSymlinkAt("300/net", "../100/net");
+    // The tables of a namespace are worth reading only for a process with sockets.
+    for (const std::string pid : {"300", "301"}) {
+        mockProc.buildProcess(std::stoi(pid)).withName("plain").withFd(socketFd, "pipe:[1001]").create();
+        mockProc.createSymlinkAt(pid + "/net", "../100/net");
+    }
+    mockProc.createSymlinkAt("301/ns/net", "net:[4026531842]");
     mockProc.createSymlinkAt("100/ns/net", "net:[4026531840]");
     mockProc.createSymlinkAt("200/ns/net", "net:[4026531840]");
     // Sockets passed on to another namespace are looked up in the same tables, before and after our own.
@@ -593,35 +596,43 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     ASSERT_TRUE(fs::remove(analyzer.getProcPath() / "40/net/udp"));
     checkQuery(4, watches);
 
+    // Without a match, only the first process of each namespace has its descriptors listed.
+    std::multiset<int> listed;
     for (const int pid : {partialPid, 50, firstPid, secondPid, 400}) {
         const auto path = analyzer.getProcPath() / std::to_string(pid) / "fd";
-        ASSERT_GE(::inotify_add_watch(notifications.get(), path.c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
+        const int watch = ::inotify_add_watch(notifications.get(), path.c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+        ASSERT_GE(watch, 0);
+        if (pid <= 50) listed.insert(watch);
     }
+    const auto checkMiss = [&](std::multiset<int> expected) {
+        expected.insert(listed.begin(), listed.end());
+        checkQuery(0, expected);
+    };
     auto& criteria = *filter.networkConnectionFilter;
     criteria.localPort = httpPort;
-    checkQuery(0, watches);
+    checkMiss(watches);
     criteria.socketType = SocketType::tcp;
     criteria.addressFamily = AddressFamily::iPv4;
-    checkQuery(0, {tcp});
+    checkMiss({tcp});
     criteria.addressFamily = AddressFamily::iPv6;
-    checkQuery(0, {tcp6});
+    checkMiss({tcp6});
     criteria.socketType = SocketType::udp;
-    checkQuery(0, {udp6});
+    checkMiss({udp6});
     criteria.addressFamily = AddressFamily::iPv4;
-    checkQuery(0, {udp});
+    checkMiss({udp});
     criteria.state = "LISTEN";
-    checkQuery(0, {});
+    checkMiss({});
     criteria.socketType.reset();
     criteria.addressFamily.reset();
-    checkQuery(0, {tcp, tcp6});
+    checkMiss({tcp, tcp6});
     criteria.state = "CLOSE";
-    checkQuery(0, {tcp, tcp6});
+    checkMiss({tcp, tcp6});
     criteria.state = "UNCONN";
-    checkQuery(0, {udp, udp6});
+    checkMiss({udp, udp6});
     criteria.state = "ESTABLISHED";
-    checkQuery(0, watches);
+    checkMiss(watches);
     criteria.state = "UNKNOWN";
-    checkQuery(0, watches);
+    checkMiss(watches);
 }
 
 TEST_F(SocketNamespaceTest, UnreadableTableFailsLookupAndSkipsProcess) {
