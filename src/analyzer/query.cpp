@@ -54,7 +54,9 @@ utils::Result<std::vector<ProcessInfo>> Internal::queryProcesses(
             if (Internal::isResourceExhaustion(detailsResult.error())) return std::unexpected(detailsResult.error());
             continue;
         }
-        if (Internal::passesFilters(filter, *detailsResult, sockets)) {
+        const auto match = Internal::passesFilters(filter, *detailsResult, sockets);
+        if (!match && isResourceExhaustion(match.error())) return std::unexpected(match.error());
+        if (match.value_or(false)) {
             filteredProcesses.push_back(std::move(*detailsResult));
         }
     }

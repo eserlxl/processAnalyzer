@@ -435,6 +435,8 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     check("--net-protocol", "tcp6", tcp6Pid);
     check("--net-protocol", "udp6", udp6Pid);
     check("--net-state", "listen", parentPid);
+    check("--open-file", "socket:[10002]", workerPid);
+    check("--open-file-regex", R"(^socket:\[10003\]$)", tcp6Pid);
 
     mockProc->buildProcess(500).withFd(3, "pipe:[10005]").create();
     for (const auto& [protocols, pids] : std::to_array<std::pair<const char*, const char*>>({
@@ -499,6 +501,17 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
     check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
     check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
                        "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
+}
+
+TEST_F(CliCommandsTest, OpenFileFiltersMatchOneDescriptor) {
+    mockProc.createFdDir(parentPid, {{0, "/mnt/backup/log"}, {3, "/tmp/log (deleted)"}});
+    mockProc.createFdDir(workerPid, {{4, "/mnt/backup/log (deleted)"}});
+    mockProc.buildProcess(300).withFd(0, "/mnt/backup/log (deleted)").create();
+    const auto list = parseCommand({"list", "--open-file", "/mnt/backup", "--open-file-regex", R"(\(deleted\)$)",
+                                    "--pid", "100,200", "--field", "pid"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(commandOutput(mockProc.getPath(), *list), "200\n");
+    EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
 TEST_F(CliCommandsTest, ReportsCombineConnectionFilters) {
@@ -627,6 +640,12 @@ TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     expectPid("--exec-path-regex", "nalyzer$", parentPid);
     expectPid("--cwd", "/mnt", parentPid);
     expectPid("--cwd-regex", "backup$", parentPid);
+
+    for (const int pid : {parentPid, workerPid}) {
+        mockProc->createFdDir(pid, {{0, "pipe:[123]"}, {4, "/mnt/backup/log (deleted)"}});
+    }
+    expectPid("--open-file", "(deleted)", parentPid);
+    expectPid("--open-file-regex", "^pipe:", parentPid);
 
     const auto byName = parseCommand({"name", "er", "--field", "pid"});
     ASSERT_TRUE(byName);
@@ -837,6 +856,8 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
              {"--exec-path-regex", &ParsedArguments::executablePathRegexPattern, "-s"},
              {"--cwd", &ParsedArguments::cwdFilter, "--brief"},
              {"--cwd-regex", &ParsedArguments::cwdRegexPattern, "--help"},
+             {"--open-file", &ParsedArguments::openFileFilter, "--brief"},
+             {"--open-file-regex", &ParsedArguments::openFileRegexPattern, "--help"},
              {"--local-addr", &ParsedArguments::networkLocalAddrFilter, "--brief"},
              {"--local-addr-regex", &ParsedArguments::networkLocalAddrRegexPattern, "--watch"},
              {"--remote-addr", &ParsedArguments::networkRemoteAddrFilter, "--brief"},
@@ -884,6 +905,16 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     EXPECT_EQ(note(), "");
     args.networkLocalPort.reset();
     EXPECT_EQ(note(), "");
+
+    for (const auto* option : {"--open-file", "--open-file-regex"}) {
+        const auto parsed = parseCommand({"list", option, "/data"});
+        ASSERT_TRUE(parsed);
+        args = *parsed;
+        EXPECT_TRUE(note().contains("some processes were skipped")) << err.str();
+        EXPECT_TRUE(err.str().contains("CAP_DAC_READ_SEARCH")) << err.str();
+        args.cwdFilter = "/nowhere";
+        EXPECT_EQ(note(), "");
+    }
 }
 
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
@@ -1069,13 +1100,14 @@ TEST_F(RegexFilterTest, PathAndAddressRegexesUsePolynomialMatcher) {
     constexpr std::size_t pathLength = 40;
     const std::string path = '/' + std::string(pathLength, 'f');
     for (const auto* link : {"200/exe", "200/cwd"}) mockProc.createSymlinkAt(link, path);
-    mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
+    mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}, {4, path}});
     mockProc.createSocketTable(workerPid, "tcp6",
         "header\n"
         "0: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1F90 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0050 01 "
         "00000000:00000000 00:00000000 00000000 1000 0 10001\n");
     constexpr itimerval cpuLimit{.it_interval = {}, .it_value = {.tv_sec = 0, .tv_usec = 300'000}};
-    for (const auto* option : {"--exec-path-regex", "--cwd-regex", "--local-addr-regex", "--remote-addr-regex"}) {
+    for (const auto* option : {"--exec-path-regex", "--cwd-regex", "--open-file-regex",
+                               "--local-addr-regex", "--remote-addr-regex"}) {
         SCOPED_TRACE(option);
         const auto parsed = parseCommand({"list", option, "([0-9a-f:]+)+!", "--field", "pid"});
         ASSERT_TRUE(parsed);

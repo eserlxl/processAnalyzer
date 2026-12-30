@@ -58,6 +58,8 @@ namespace {
          .text = &ParsedArguments::executablePathFilter},
         {.name = "--cwd", .commands = filterCommands, .filter = "--cwd",
          .text = &ParsedArguments::cwdFilter},
+        {.name = "--open-file", .commands = filterCommands, .filter = "--open-file",
+         .text = &ParsedArguments::openFileFilter},
         {.name = "--name-regex", .commands = filterCommands, .filter = "--name-regex",
          .text = &ParsedArguments::nameRegexPattern},
         {.name = "--cmdline-regex", .commands = filterCommands, .filter = "--cmdline-regex",
@@ -66,6 +68,8 @@ namespace {
          .text = &ParsedArguments::executablePathRegexPattern},
         {.name = "--cwd-regex", .commands = filterCommands, .filter = "--cwd-regex",
          .text = &ParsedArguments::cwdRegexPattern},
+        {.name = "--open-file-regex", .commands = filterCommands, .filter = "--open-file-regex",
+         .text = &ParsedArguments::openFileRegexPattern},
         {.name = "--min-vm", .commands = filterCommands, .filter = "--min-vm"},
         {.name = "--max-vm", .commands = filterCommands, .filter = "--max-vm"},
         {.name = "--min-priority", .commands = filterCommands, .filter = "--min-priority"},
@@ -627,10 +631,12 @@ void printUsage() {
               << "  --cmdline <pattern>      Filter processes by command-line substring\n"
               << "  --exec-path <pattern>    Filter processes by executable path (contains)\n"
               << "  --cwd <text>             Filter by working directory (substring)\n"
+              << "  --open-file <text>       Filter by open file target (substring)\n"
               << "  --name-regex <pattern>   Filter processes by name (regular expression)\n"
               << "  --cmdline-regex <pattern> Filter processes by command line (regular expression)\n"
               << "  --exec-path-regex <pattern> Filter processes by executable path (regular expression)\n"
               << "  --cwd-regex <pattern>    Filter by working directory (regular expression)\n"
+              << "  --open-file-regex <pattern> Filter by open file target (regular expression)\n"
               << "  --min-vm <KB>            Filter processes with virtual memory >= KB\n"
               << "  --max-vm <KB>            Filter processes with virtual memory <= KB\n"
               << "  --min-priority <N>       Filter processes with kernel priority >= N\n"
@@ -707,7 +713,10 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
                 std::cerr << "Error: --network shows the sockets of one process (show, pid). "
                              "To search for a local port, use --local-port.\n";
             } else {
-                std::cerr << "Error: " << arg << " cannot be used with the '" << args.command << "' command.\n";
+                std::cerr << "Error: " << arg << " cannot be used with the '" << args.command << "' command.";
+                if (arg == "--open-file" && inspectionCommands.contains(paddedCommand)) std::cerr << " Did you mean --open-files?";
+                if (arg == "--open-files" && filterCommands.contains(paddedCommand)) std::cerr << " Did you mean --open-file?";
+                std::cerr << '\n';
             }
             return std::nullopt;
         }

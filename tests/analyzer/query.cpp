@@ -5,11 +5,13 @@
 #include "analyzer/core.h"
 #include "analyzer/process_model.h"
 #include "cli/args.h"
+#include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -20,8 +22,10 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <thread>
 #include <tuple>
 #include <unistd.h>
@@ -104,6 +108,57 @@ TEST_F(QueryProcessesTest, FilterByNameContains) {
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(pids(result.value()), (std::vector<pid_t>{kPidAlphaA, kPidAlphaB}));
+}
+
+TEST_F(QueryProcessesTest, OpenFileFiltersRequireOneTarget) {
+    mockProc->createFdDir(kPidAlphaA, {{0, "/mnt/backup/log (deleted)"}, {3, "pipe:[45]"}});
+    mockProc->createFdDir(kPidBravo, {{4, "/mnt/backup/log"}, {5, "/tmp/log (deleted)"}});
+    mockProc->createFdDir(kPidAlphaB, {});
+    mockProc->createSymlinkAt("30/fd/other", "/mnt/backup/log (deleted)");
+
+    ProcessFilter filter;
+    const auto check = [&](const std::vector<pid_t>& expected) {
+        const auto matches = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(matches);
+        EXPECT_EQ(pids(*matches), expected);
+        std::vector<pid_t> streamed;
+        for (const auto& process : analyzer.streamQueryProcesses(filter)) streamed.push_back(process.pid);
+        EXPECT_EQ(streamed, expected);
+    };
+    filter.openFileContains = "/mnt/backup";
+    filter.openFileRegex.emplace(R"(\(deleted\)$)");
+    check({kPidAlphaA});
+    filter.openFileContains = "/mnt/Backup";
+    check({});
+    filter.openFileContains.reset();
+    check({kPidAlphaA, kPidBravo});
+    filter.openFileRegex.emplace("^pipe:");
+    check({kPidAlphaA});
+    filter.openFileRegex.reset();
+    filter.openFileContains = "";
+    check({kPidAlphaA, kPidBravo});
+}
+
+TEST_F(QueryProcessesTest, OpenFileSearchLeavesTargetsAndExcludedProcessesAlone) {
+    const utils::ScopedFd events(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+    const auto target = analyzer.getProcPath() / "target";
+    mockProc->createFileAt("target", "text");
+    mockProc->createFdDir(kPidAlphaA, {{3, target.string()}});
+    mockProc->createFdDir(kPidBravo, {{3, target.string()}});
+    for (const auto& path : {target, analyzer.getProcPath() / "20/fd"}) {
+        ASSERT_GE(::inotify_add_watch(events.get(), path.c_str(), IN_OPEN), 0);
+    }
+
+    ProcessFilter filter;
+    filter.customPredicate = [](const ProcessInfo& process) { return process.pid == kPidAlphaA; };
+    filter.openFileContains = "target";
+    const auto result = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(pids(*result), std::vector{kPidAlphaA});
+    inotify_event event{};
+    EXPECT_EQ(::read(events.get(), &event, sizeof(event)), -1);
+    EXPECT_EQ(errno, EAGAIN);
 }
 
 TEST_F(QueryProcessesTest, FilterByPid) {
@@ -599,6 +654,49 @@ TEST_F(QueryNetworkFilterTest, OtherFiltersStillApply) {
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
     EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 0);
+}
+
+TEST_F(QueryNetworkFilterTest, OpenFileAndSocketCanBeDifferentDescriptors) {
+    for (int pid : {kNetPid, kSilentPid}) mockProc->createFdDir(pid, {{0, "/tmp/log"}});
+    ProcessFilter filter;
+    filter.openFileContains = "/tmp/log";
+    filter.networkConnectionFilter.emplace().localPort = kListeningPort;
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches);
+    EXPECT_EQ(pids(*matches), std::vector{kNetPid});
+    filter.openFileContains = "/tmp/missing";
+    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 0);
+}
+
+TEST_F(QueryNetworkFilterTest, RejectsOpenFilesOfAReplacementProcess) {
+    ProcessFilter filter;
+    filter.openFileContains = "socket:[12345]";
+    filter.customPredicate = [&](const ProcessInfo& process) {
+        mockProc->createStat(process.pid, {.pid = process.pid, .comm = "replacement", .starttime = 123});
+        return true;
+    };
+    const auto matches = analyzer.queryProcesses(filter);
+    ASSERT_TRUE(matches);
+    EXPECT_TRUE(matches->empty());
+}
+
+TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsResourceErrorsAndSkipsVanishedProcesses) {
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed";
+    for (const int error : {EMFILE, ENFILE, ENOMEM, ESRCH, EACCES}) {
+        SCOPED_TRACE(error);
+        ProcessFilter filter;
+        filter.pidFilter = kNetPid;
+        filter.openFileContains = "socket:";
+        filter.customPredicate = [error](const ProcessInfo&) {
+            if (!refuseSystemCalls({SYS_readlinkat}, error)) ::_exit(2);
+            return true;
+        };
+        EXPECT_EXIT({
+            const auto result = analyzer.queryProcesses(filter);
+            if (error == ESRCH || error == EACCES) ::_exit(result && result->empty() ? 0 : 1);
+            ::_exit(!result && result.error() == std::error_code(error, std::generic_category()) ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
+    }
 }
 
 TEST_F(QueryNetworkFilterTest, FilterByNonMatchingPortReturnsEmpty) {

@@ -33,15 +33,27 @@ bool applyRangeFilter(const std::optional<T>& minVal,
 
 namespace Internal {
 
-bool passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, SocketTableCache& sockets) {
+utils::Result<bool> passesFilters(const ProcessFilter& filter, const ProcessInfo& pInfo, SocketTableCache& sockets) {
     if (!passesStaticFilters(filter, pInfo)) return false;
-    if (!filter.networkConnectionFilter) return true;
-    if (!sockets.matches(pInfo.pid, *filter.networkConnectionFilter).value_or(false)) return false;
+    if (!filter.networkConnectionFilter && !filter.openFileContains && !filter.openFileRegex) return true;
+    if (filter.openFileContains || filter.openFileRegex) {
+        const auto directory = ProcessDirectory::open(sockets.procPath, pInfo.pid);
+        if (!directory) return std::unexpected(directory.error());
+        const auto found = directory->anyOpenFile(sockets.procPath, [&](const std::string& target) {
+            return applyContainsFilter(filter.openFileContains, target) && applyRegexFilter(filter.openFileRegex, target);
+        });
+        if (!found || !*found) return found;
+    }
+    if (filter.networkConnectionFilter) {
+        const auto found = sockets.matches(pInfo.pid, *filter.networkConnectionFilter);
+        if (!found || !*found) return found;
+    }
 
     // The PID may have changed hands since the process record was read.
     const auto current = ProcessDirectory::open(sockets.procPath, pInfo.pid)
         .and_then([](const auto& directory) { return directory.readStat(); });
-    return current && current->startTimeTicks == pInfo.startTimeTicks;
+    if (!current) return std::unexpected(current.error());
+    return current->startTimeTicks == pInfo.startTimeTicks;
 }
 
 bool passesStaticFilters(const ProcessFilter& filter, const ProcessInfo& pInfo) {

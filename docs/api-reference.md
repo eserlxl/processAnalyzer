@@ -115,6 +115,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 | Process, parent, owner or state | `pidFilter`, `ppidFilter`, `uidFilter`, `userFilter`, `stateFilter` |
 | Case-sensitive substring or regular expression | `nameContains`, `nameRegex`, `cmdlineContains`, `cmdlineRegex`, `executablePathContains`, `executablePathRegex`, `currentWorkingDirectoryContains`, `currentWorkingDirectoryRegex` |
 | Inclusive bounds | `minThreads`, `maxThreads`, `minPriority`, `maxPriority`, `minResidentMemoryKB`, `maxResidentMemoryKB`, `minVirtualMemoryKB`, `maxVirtualMemoryKB` |
+| One open descriptor target must match both supplied conditions | `openFileContains`, `openFileRegex` |
 | One socket must match all supplied criteria | `networkConnectionFilter` with `localPort`, `remotePort`, `localAddressContains`, `localAddressRegex`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily` or `state` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
@@ -128,9 +129,13 @@ In both sort orders, unknown owners come last for `uid` and `user`, and unknown 
 
 When `ProcessFilter::pidFilter` is set to a positive PID, both `queryProcesses` and `streamQueryProcesses` check access to the proc directory, look up that PID directly and apply the remaining filters. With a readable proc directory and a valid filter, a nonpositive PID, an absent process or a thread ID that differs from the process ID yields an empty result.
 
+The open file filters search the same link targets that `getProcessOpenFileDetails` reports, including ` (deleted)`, pipes, and sockets. Substrings are case-sensitive. Both tests must pass on one target. A descriptor without a readable target cannot match. The search reads only the links and never opens or checks the status of a target. A connection filter can match a different descriptor.
+
+Both query methods check the process record and `customPredicate` before searching descriptors. They skip processes that disappear or deny access and check the PID's start time again after a match. If the search runs out of file descriptors or memory, `queryProcesses` reports the error.
+
 Set only `socketType` to match both address families, or only `addressFamily` to match both TCP and UDP. An empty `NetworkFilterCriteria` in `networkConnectionFilter` still requires at least one TCP or UDP socket.
 
-With `networkConnectionFilter`, both methods read only the socket tables that can hold a match for the protocol, address family, and state. They share them within a query for processes with the same `/proc/<pid>/ns/net` link target. In ascending PID order and without `pidFilter`, `streamQueryProcesses()` reads tables again that are older than 100 ms, because your code can take any time between two matches. `queryProcesses()` reads each of them once. If the link is unreadable, the tables are read for that process alone. Both methods skip processes whose connections cannot be read and accept a match only if the PID's start time still agrees with the process record.
+With `networkConnectionFilter`, both methods read only the socket tables that can hold a match for the protocol, address family, and state. They share them within a query for processes with the same `/proc/<pid>/ns/net` link target. In ascending PID order and without `pidFilter`, `streamQueryProcesses()` reads tables again that are older than 100 ms, because your code can take any time between two matches. `queryProcesses()` reads each of them once. If the link is unreadable, the tables are read for that process alone.
 
 Both query methods evaluate filters in ascending PID order before applying the requested result order. When `customPredicate` is set to an empty function, `queryProcesses` returns `invalidArgument` and `streamQueryProcesses` throws `std::invalid_argument` when iteration begins.
 

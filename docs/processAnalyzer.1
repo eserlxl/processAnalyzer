@@ -43,7 +43,7 @@ Show the help text and exit with status 0.
 Long options also accept \fB\-\-option=\fIVALUE\fR.
 Filter options may be given at most once; for other options the last value wins.
 Text filters always take the next word as their value.
-Searches by process name, command line, executable path, or working directory exclude the running \fBprocessAnalyzer\fR itself.
+Searches by process name, command line, executable path, working directory, or open file exclude the running \fBprocessAnalyzer\fR itself.
 .SS Top command options
 .IP "\fB\-\-count\fR \fIN\fR"
 Limit the ranking to the top \fIN\fR processes (at least 1; default 15).
@@ -183,6 +183,9 @@ Filter by command-line substring.
 Filter by executable path substring.
 .IP "\fB\-\-cwd\fR \fItext\fR"
 Match a case-sensitive substring of the working directory. An unreadable directory never matches.
+.IP "\fB\-\-open\-file\fR \fItext\fR"
+Match a case-sensitive substring of a descriptor target as listed by \fBshow \fIpid\fB \-\-open\-files\fR.
+The search reads only links, including those for pipes, sockets, and deleted files.
 .IP "\fB\-\-name\-regex\fR \fIpattern\fR"
 Filter by process name using a case-sensitive ECMAScript regular expression.
 .IP "\fB\-\-cmdline\-regex\fR \fIpattern\fR"
@@ -191,6 +194,9 @@ Filter by command line using a case-sensitive ECMAScript regular expression.
 Filter by executable path using a case-sensitive ECMAScript regular expression.
 .IP "\fB\-\-cwd\-regex\fR \fIpattern\fR"
 Match the working directory with a case-sensitive ECMAScript regular expression. An unreadable directory never matches.
+.IP "\fB\-\-open\-file\-regex\fR \fIpattern\fR"
+Match a descriptor target with a case-sensitive ECMAScript regular expression.
+With \fB\-\-open\-file\fR, both conditions must match the same descriptor.
 .SS Connection filters (list, name, user, top, summary)
 One socket must match all the connection filters.
 .IP "\fB\-\-local\-port\fR \fIport\fR"
@@ -249,7 +255,9 @@ A runtime failure ends any watch immediately with 3, even after a match.
 .I /proc
 is read for process and system data. No configuration file is read.
 .SH NOTES
-Processes of other users (and some of your own, such as set-user-ID programs) require root or \fBCAP_SYS_PTRACE\fR to inspect details such as executable paths, working directories, open files, environments, and sockets; in a container, root also needs \fBCAP_DAC_OVERRIDE\fR or \fBCAP_DAC_READ_SEARCH\fR for connection filters.
+To inspect other users' processes and some of your own, such as set-user-ID programs, you need root or \fBCAP_SYS_PTRACE\fR.
+This applies to executable paths, working directories, open files, environments, and sockets.
+In a container, root may also need \fBCAP_DAC_OVERRIDE\fR or \fBCAP_DAC_READ_SEARCH\fR for open file and connection filters.
 Command lines and environments can contain passwords; review output before sharing it.
 A process ID can be reused between a check and an action; \fBsignal\fR uses \fBpidfd_open\fR(2) when available, while \fBrenice\fR and \fBaffinity\fR always use the numeric PID.
 .SH EXAMPLES
@@ -258,6 +266,9 @@ A process ID can be reused between a check and an action; \fBsignal\fR uses \fBp
 processAnalyzer
 processAnalyzer list \-\-user root \-\-sort\-by rss \-\-sort\-order desc
 processAnalyzer list \-\-local\-port 443
+processAnalyzer list \-\-open\-file '(deleted)'
+processAnalyzer list \-\-open\-file /mnt/backup
+processAnalyzer list \-\-cwd /mnt/backup
 processAnalyzer list \-\-columns pid,user,rss \-\-output tree
 processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
 processAnalyzer top \-\-count 10

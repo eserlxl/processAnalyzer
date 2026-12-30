@@ -325,10 +325,9 @@ between the check and the operation, the new process can be affected.
 ## ⚙️ Options Reference
 
 A long option can also take its value as `--option=VALUE`.
-Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--cwd`, `--local-addr`,
-`--remote-addr`, `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex`,
-`--local-addr-regex`, and `--remote-addr-regex`)
-take the next word as their value, even if it starts with `-`. The `name` and
+Text filters (`--name`, `--user`, `--cmdline`, `--exec-path`, `--cwd`,
+`--open-file`, `--local-addr`, `--remote-addr`, and all `-regex` filters) take
+the next word as their value, even if it starts with `-`. The `name` and
 `user` commands reject an argument that starts with `-`. Use
 `list --brief --name TEXT` or `list --brief --user TEXT` to keep the same columns.
 
@@ -347,10 +346,10 @@ C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
 backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
 `\b`, while `\<` and `\|` stand for the characters `<` and `|`.
 
-Text searches (`name`, `--name`, `--name-regex`, `--cmdline`, `--cmdline-regex`,
-`--exec-path`, `--exec-path-regex`, `--cwd`, and `--cwd-regex`) leave out the
-running `processAnalyzer`, like `pgrep`. A `sudo` or shell that started it
-can still match. A search by user alone can include `processAnalyzer`.
+Searches by process name, command line, executable path, working directory,
+or open file leave out the running `processAnalyzer`, like `pgrep`.
+A `sudo` or shell that started it can still match. A search by user alone
+can include `processAnalyzer`.
 Command line searches and sorting use the same recorded text, at most the
 first 128 KiB.
 To look for two strings in any order, use
@@ -373,10 +372,12 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--cmdline <pattern>` | Filter by command-line substring. | `--cmdline worker` |
 | `--exec-path <pattern>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--cwd <text>` | Match a case-sensitive substring of the working directory. | `--cwd /mnt/backup` |
+| `--open-file <text>` | Match a case-sensitive substring of an open descriptor target. | `--open-file '(deleted)'` |
 | `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
 | `--cwd-regex <pattern>` | Match the working directory with a regular expression. | `--cwd-regex '^/mnt/backup(/\|$)'` |
+| `--open-file-regex <pattern>` | Match an open descriptor target with a regular expression. | `--open-file-regex '^/mnt/backup(/\|$)'` |
 | `--min-rss <KB>` | Minimum resident set size in KB. | `--min-rss 51200` |
 | `--max-rss <KB>` | Maximum resident set size in KB. | `--max-rss 102400` |
 | `--min-vm <KB>` | Minimum virtual memory size in KB. | `--min-vm 1024` |
@@ -398,14 +399,30 @@ Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
 for stopped and traced processes.
 
-If a mount is busy, a shell may have its working directory there. Use
-`list --cwd-regex '^/mnt/backup(/|$)'` to include its subdirectories and
-exclude paths such as `/mnt/backup2`.
+Open file searches use the link targets listed by `show PID --open-files`,
+including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`.
+If you give both options, one descriptor must match both. A connection filter
+can match a different descriptor. The search reads only the links in
+`/proc/PID/fd`. It never opens the targets or asks for their file status.
 
-Filters for executable paths, working directories, and connections skip processes
-you cannot inspect. These include other users' processes and some of your own,
-such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
-them, and for connections also `CAP_DAC_READ_SEARCH` or `CAP_DAC_OVERRIDE`.
+A deleted file can still fill the disk while a process holds it open. To find
+what keeps a mount busy, check open files and working directories separately.
+A shell may still have its working directory on the mount.
+
+```bash
+./processAnalyzer list --open-file '(deleted)'
+./processAnalyzer list --open-file /mnt/backup
+./processAnalyzer list --cwd /mnt/backup
+```
+
+Use `--cwd-regex '^/mnt/backup(/|$)'` or `--open-file-regex '^/mnt/backup(/|$)'`
+to include subdirectories and exclude paths such as `/mnt/backup2`.
+
+Filters for executable paths, working directories, open files, and connections
+skip processes you cannot inspect. These include other users' processes and
+some of your own, such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
+them. For open files and connections it can also need `CAP_DAC_READ_SEARCH`
+or `CAP_DAC_OVERRIDE`.
 An unknown executable path or working directory never matches a filter on it,
 even with `.*`. The path of a replaced or removed program ends in ` (deleted)`.
 
@@ -524,13 +541,12 @@ when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths, working
-directories, or connections had to skip processes that only root can inspect.
-The IPv6 note suggests
-`--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6` for both families.
+directories, open files, or connections had to skip processes that only root can inspect.
+The IPv6 note suggests `--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6`
+for both families.
 With `top --watch` or `summary --watch`, notes still go to standard error.
-Each note appears once
-when text is redirected or you use NDJSON. On a text terminal, it appears
-below every frame where it applies.
+Each note appears once when text is redirected or you use NDJSON. On a text
+terminal, it appears below every frame where it applies.
 The same rule applies to the note about unreadable I/O counters in `top --io`.
 
 Unknown UIDs, usernames, UTC start times, elapsed times, executable paths, working

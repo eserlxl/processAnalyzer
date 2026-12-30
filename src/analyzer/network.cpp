@@ -128,31 +128,16 @@ namespace {
     }
 
     // Whether `match` accepts the inode of an open socket of the process.
-    utils::Result<bool> anySocket(const std::filesystem::path& procPath, pid_t pid,
+    utils::Result<bool> anySocket(const std::filesystem::path& procPath,
                                   const Internal::ProcessDirectory& directory, const auto& match) {
-        constexpr std::string_view prefix = "socket:[";
-        std::error_code ec;
-        std::filesystem::directory_iterator it(procPath / std::to_string(pid) / "fd", ec);
-        if (ec) return std::unexpected(Internal::processDirectoryError(procPath, ec));
-        for (; !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
-            const auto name = it->path().filename().string();
-            if (!utils::parseInteger<int>(name)) continue;
-            const auto target = directory.readLink(("fd/" + name).c_str());
-            if (!target) {
-                // A descriptor may have closed since the directory was listed. A socket link is always short.
-                if (target.error() == std::errc::no_such_file_or_directory ||
-                    target.error() == std::errc::filename_too_long) continue;
-                ec = target.error();
-                break;
-            }
-            std::string_view link = *target;
-            if (!link.starts_with(prefix) || !link.ends_with(']')) continue;
+        return directory.anyOpenFile(procPath, [&](std::string_view link) {
+            constexpr std::string_view prefix = "socket:[";
+            if (!link.starts_with(prefix) || !link.ends_with(']')) return false;
             link.remove_prefix(prefix.size());
             link.remove_suffix(1);
-            if (const auto inode = utils::parseInteger<uint64_t>(link); inode && match(*inode)) return true;
-        }
-        if (ec) return std::unexpected(Internal::directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
-        return false;
+            const auto inode = utils::parseInteger<uint64_t>(link);
+            return inode && match(*inode);
+        });
     }
 
     // Reads the tables of one network namespace. If a process exits mid-read, another one can supply the remaining tables.
@@ -205,7 +190,7 @@ namespace {
         const auto directory = Internal::ProcessDirectory::open(procPath, pid);
         if (!directory) return std::unexpected(directory.error());
         std::unordered_set<uint64_t> wanted;
-        const auto listed = anySocket(procPath, pid, *directory, [&](uint64_t inode) {
+        const auto listed = anySocket(procPath, *directory, [&](uint64_t inode) {
             wanted.insert(inode);
             return false;
         });
@@ -237,7 +222,7 @@ utils::Result<bool> Internal::SocketTableCache::matches(pid_t pid, const Process
         if (std::chrono::steady_clock::now() - found.readAt > maxTableAge) found = {};
         if (found.nextFile == 0) {
             // Tables take milliseconds to read, so only a process with a socket is worth the first one.
-            const auto hasSocket = anySocket(procPath, pid, *directory, [](uint64_t) { return true; });
+            const auto hasSocket = anySocket(procPath, *directory, [](uint64_t) { return true; });
             if (!hasSocket || !*hasSocket) return hasSocket;
         }
         const auto error = readTables(found, readFile, &filter, nullptr, [&](const NetworkConnection& connection) {
@@ -245,7 +230,7 @@ utils::Result<bool> Internal::SocketTableCache::matches(pid_t pid, const Process
         });
         if (error) return std::unexpected(error);
         if (found.inodes.empty()) return false;
-        return anySocket(procPath, pid, *directory, [&](uint64_t inode) { return found.inodes.contains(inode); });
+        return anySocket(procPath, *directory, [&](uint64_t inode) { return found.inodes.contains(inode); });
     };
     return searchNamespaces(procPath, *directory, directory->readLink("ns/net"), search);
 }

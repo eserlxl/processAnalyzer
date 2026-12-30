@@ -174,7 +174,7 @@ std::generator<ProcessInfo> ProcessAnalyzer::streamQueryProcessesFrom(
         context.currentTimeUnix = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
         auto detailsResult = analyzer.readProcessDetails(pid, context);
-        if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets)) {
+        if (detailsResult && Internal::passesFilters(filter, *detailsResult, sockets).value_or(false)) {
             co_yield *detailsResult;
         }
     }

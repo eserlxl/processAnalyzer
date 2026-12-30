@@ -135,6 +135,8 @@ struct ProcessFilter {
     std::optional<std::regex> executablePathRegex;
     std::optional<std::string> currentWorkingDirectoryContains;
     std::optional<std::regex> currentWorkingDirectoryRegex;
+    std::optional<std::string> openFileContains;
+    std::optional<std::regex> openFileRegex;
 
     std::optional<uint32_t> uidFilter;
     std::optional<int> minPriority;

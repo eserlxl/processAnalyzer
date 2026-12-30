@@ -70,6 +70,29 @@ utils::Result<std::string> ProcessDirectory::readLink(const char* name) const {
     return std::string(target.data(), static_cast<size_t>(size));
 }
 
+utils::Result<bool> ProcessDirectory::anyOpenFile(const fs::path& procPath,
+                                                   const std::function<bool(const std::string&)>& match) const {
+    std::error_code ec;
+    fs::directory_iterator it(procPath / std::to_string(pid) / "fd", ec);
+    if (ec) return std::unexpected(processDirectoryError(procPath, ec));
+    for (; !ec && it != fs::directory_iterator{}; it.increment(ec)) {
+        const auto name = it->path().filename().string();
+        if (!utils::parseInteger<int>(name)) continue;
+        // Following the link could block on an unresponsive mount.
+        const auto target = readLink(("fd/" + name).c_str());
+        if (!target) {
+            // A descriptor may have closed since the directory was listed.
+            if (target.error() == std::errc::no_such_file_or_directory ||
+                target.error() == std::errc::filename_too_long) continue;
+            ec = target.error();
+            break;
+        }
+        if (match(*target)) return true;
+    }
+    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
+    return false;
+}
+
 std::string ProcessRecordContext::userName(uid_t uid) {
     if (auto it = userNames.find(uid); it != userNames.end()) return it->second;
 

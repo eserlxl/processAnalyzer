@@ -23,11 +23,14 @@ Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protoco
 | Match | Options |
 | :--- | :--- |
 | Process, parent, owner, or state | `--pid`, `--ppid`, `--user`, `--uid`, `--state` |
-| Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path`, `--cwd` |
-| Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex` |
+| Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path`, `--cwd`, `--open-file` |
+| Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex`, `--open-file-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
 | Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
+
+Use `list --open-file '(deleted)'` to find processes that still hold deleted files open.
+For a busy mount, check `list --open-file /mnt/backup` and `list --cwd /mnt/backup` separately.
 
 `list`, `name`, and `user` also support the following options.
 

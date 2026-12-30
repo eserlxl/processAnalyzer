@@ -60,6 +60,8 @@ struct ParsedArguments {
     std::optional<std::string> executablePathRegexPattern; // Filter by executable path regex (--exec-path-regex).
     std::optional<std::string> cwdFilter;
     std::optional<std::string> cwdRegexPattern;
+    std::optional<std::string> openFileFilter;
+    std::optional<std::string> openFileRegexPattern;
     std::optional<long long> minVmKb;         // Minimum virtual memory in KB (--min-vm).
     std::optional<long long> maxVmKb;         // Maximum virtual memory in KB (--max-vm).
     std::optional<int> minPriority;           // Minimum process priority (--min-priority).
@@ -102,7 +104,7 @@ struct SortFieldSpec {
 
 void printUsage();
 
-// True when a filter other than the connection filters is set; keep in sync with makeProcessFilter.
+// True when a filter on the process record is set.
 // Without filters, `top` needs only PIDs and stat/io for CPU and I/O sampling.
 // Selected columns can require full records afterward. Memory ranking always reads them.
 [[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);

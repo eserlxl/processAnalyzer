@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -35,6 +36,8 @@ public:
     static utils::Result<ProcessDirectory> open(const std::filesystem::path& procPath, pid_t pid);
     [[nodiscard]] utils::Result<std::string> readFile(const char* name, std::size_t limit = std::string::npos) const;
     [[nodiscard]] utils::Result<std::string> readLink(const char* name) const;
+    [[nodiscard]] utils::Result<bool> anyOpenFile(const std::filesystem::path& procPath,
+                                                   const std::function<bool(const std::string&)>& match) const;
     [[nodiscard]] utils::Result<ProcessInfo> readStat(std::chrono::steady_clock::time_point* sampledAt = nullptr) const;
     [[nodiscard]] utils::Result<void> readIo(ProcessInfo& info) const;
 

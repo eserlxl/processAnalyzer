@@ -8,7 +8,6 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
-#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -142,7 +141,8 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     filter.pidFilter = args.pid;
     std::string self;
     if (args.name || args.nameRegexPattern || args.cmdlineFilter || args.cmdlineRegexPattern ||
-        args.executablePathFilter || args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern) {
+        args.executablePathFilter || args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern ||
+        args.openFileFilter || args.openFileRegexPattern) {
         // Like pgrep, text searches leave this program itself out.
         std::error_code noLink;
         self = std::filesystem::read_symlink(analyzer.getProcPath() / "self", noLink);
@@ -154,7 +154,7 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
                                   self, cmdline](const ProcessInfo& process) {
             if (!pids.empty() && !pids.contains(process.pid)) return false;
             if (!states.empty() && (process.state.empty() || !states.contains(process.state.front()))) return false;
-            // The search in the command line can be slow, so only the network filter comes after it.
+            // Search long command lines last, before reading descriptors.
             return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self &&
                 (!cmdline || std::regex_search(process.cmdline, *cmdline));
         };
@@ -164,6 +164,8 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     if (args.executablePathRegexPattern) filter.executablePathRegex = compileFilterRegex(*args.executablePathRegexPattern);
     filter.currentWorkingDirectoryContains = args.cwdFilter;
     if (args.cwdRegexPattern) filter.currentWorkingDirectoryRegex = compileFilterRegex(*args.cwdRegexPattern);
+    filter.openFileContains = args.openFileFilter;
+    if (args.openFileRegexPattern) filter.openFileRegex = compileFilterRegex(*args.openFileRegexPattern);
     if (args.ppidFilter) filter.ppidFilter = args.ppidFilter;
     filter.stateFilter = args.stateFilter;
     filter.minResidentMemoryKB = args.minRssKb;
@@ -227,10 +229,12 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
              {"--cmdline", &args.cmdlineFilter},
              {"--exec-path", &args.executablePathFilter},
              {"--cwd", &args.cwdFilter},
+             {"--open-file", &args.openFileFilter},
              {"--name-regex", &args.nameRegexPattern},
              {"--cmdline-regex", &args.cmdlineRegexPattern},
              {"--exec-path-regex", &args.executablePathRegexPattern},
              {"--cwd-regex", &args.cwdRegexPattern},
+             {"--open-file-regex", &args.openFileRegexPattern},
              {"--local-addr", &args.networkLocalAddrFilter},
              {"--local-addr-regex", &args.networkLocalAddrRegexPattern},
              {"--remote-addr", &args.networkRemoteAddrFilter},
@@ -259,9 +263,12 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
     }
     const bool executable = filter.executablePathContains || filter.executablePathRegex;
     const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;
-    if (!filter.networkConnectionFilter && !executable && !cwd) return;
+    const bool descriptors = filter.networkConnectionFilter || filter.openFileContains || filter.openFileRegex;
+    if (!descriptors && !executable && !cwd) return;
     ProcessFilter remaining = filter;
     remaining.networkConnectionFilter.reset();
+    remaining.openFileContains.reset();
+    remaining.openFileRegex.reset();
     remaining.executablePathContains.reset();
     remaining.executablePathRegex.reset();
     remaining.currentWorkingDirectoryContains.reset();
@@ -272,13 +279,18 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
             char firstLetter = 0;
             return ::readlink((folder / link).c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         };
-        const bool linkLocked = ((executable || filter.networkConnectionFilter) && locked("exe")) ||
-                                (cwd && locked("cwd"));
-        // Without CAP_DAC_READ_SEARCH or CAP_DAC_OVERRIDE, root in a container can read all links, but not find those to the sockets.
-        const bool socketsLocked = ::faccessat(AT_FDCWD, (folder / "fd").c_str(), R_OK, AT_EACCESS) != 0 && errno == EACCES;
-        if (linkLocked || (filter.networkConnectionFilter && socketsLocked && Internal::passesStaticFilters(filter, process))) {
-            notes << "Note: some processes were skipped. Reading their paths and connections "
-                         "needs root (CAP_SYS_PTRACE, for connections also CAP_DAC_READ_SEARCH).\n";
+        bool skipped = (executable && locked("exe")) || (cwd && locked("cwd"));
+        if (!skipped && descriptors && Internal::passesStaticFilters(filter, process)) {
+            // Access to the directory and to the links inside it can differ.
+            const auto access = Internal::ProcessDirectory::open(analyzer.getProcPath(), process.pid)
+                .and_then([&](const auto& directory) {
+                    return directory.anyOpenFile(analyzer.getProcPath(), [](const auto&) { return true; });
+                });
+            skipped = !access && access.error() == std::errc::permission_denied;
+        }
+        if (skipped) {
+            notes << "Note: some processes were skipped. Reading these details needs root "
+                         "(CAP_SYS_PTRACE, for descriptors also CAP_DAC_READ_SEARCH).\n";
             return;
         }
     }
@@ -827,7 +839,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool asArray = args.outputFormat == "json";
     const bool ndjson = args.outputFormat == "ndjson";
     const bool asJson = asArray || ndjson;
-    const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter;
+    const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter ||
+                              filter.openFileContains || filter.openFileRegex;
     auto columns = args.selectedColumns;
     if (columns.empty()) columns.emplace_back("name");
     std::erase(columns, "pid");

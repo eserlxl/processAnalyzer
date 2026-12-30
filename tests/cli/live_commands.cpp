@@ -1515,11 +1515,14 @@ TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
     args.topByMem = true;
     args.name = "worker";
     mockProc.createSymlinkAt("200/cwd", "/mnt/backup");
+    mockProc.createFdDir(workerPid, {{3, "/mnt/backup/log"}});
     for (const auto& [member, path, firstNote] : {
              std::tuple{&ParsedArguments::executablePathFilter, "/bin/worker", ""},
              {&ParsedArguments::executablePathFilter, "--brief", "Note: '--brief' was taken as the text of --exec-path.\n"},
              {&ParsedArguments::cwdFilter, "/mnt", ""},
              {&ParsedArguments::cwdRegexPattern, "backup$", ""},
+             {&ParsedArguments::openFileFilter, "/mnt", ""},
+             {&ParsedArguments::openFileRegexPattern, "log$", ""},
          }) {
         SCOPED_TRACE(path);
         args.*member = path;
