@@ -92,11 +92,11 @@ TEST_F(GetNetworkInterfaceStatsTest, HandlesEmptyFile) {
 }
 
 TEST_F(GetNetworkInterfaceStatsTest, ParsesWideCountersGeneratedByMockProc) {
-    constexpr unsigned long long wideRxBytes = 1234567890ULL;
+    constexpr unsigned long long wideRxBytes = 12345678901ULL;
     constexpr unsigned long long wideRxPackets = 9876543210ULL;
     constexpr unsigned long long wideRxErrs = 123456ULL;
     constexpr unsigned long long wideRxDrop = 654321ULL;
-    constexpr unsigned long long wideTxBytes = 1122334455ULL;
+    constexpr unsigned long long wideTxBytes = 11223344556ULL;
     constexpr unsigned long long wideTxPackets = 5544332211ULL;
     constexpr unsigned long long wideTxErrs = 77777ULL;
     constexpr unsigned long long wideTxDrop = 88888ULL;

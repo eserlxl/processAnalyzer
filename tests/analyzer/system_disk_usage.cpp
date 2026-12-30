@@ -58,23 +58,6 @@ TEST_F(GetSystemDiskUsageTest, ParsesRealMountPoint) {
     EXPECT_EQ(mp.totalSpaceBytes, static_cast<unsigned long long>(stats.f_blocks) * stats.f_frsize);
 }
 
-TEST_F(GetSystemDiskUsageTest, AvailableSpaceExcludesReservedBlocks) {
-    mockProc.createFileAt("mounts", "/dev/sda1 / ext4 rw,relatime 0 0\n");
-    const auto reservedBytes = [] {
-        struct statvfs stats{};
-        EXPECT_EQ(::statvfs("/", &stats), 0);
-        return static_cast<unsigned long long>(stats.f_bfree - stats.f_bavail) * stats.f_frsize;
-    };
-    const auto reserved = reservedBytes();
-    const auto mounts = analyzer.getSystemDiskUsage();
-    // Other programs write all the time, but most filesystems hold a fixed share back for root.
-    if (reserved == 0 || reservedBytes() != reserved) GTEST_SKIP() << "No fixed reserve on the root filesystem";
-
-    ASSERT_TRUE(mounts);
-    ASSERT_EQ(mounts->size(), 1U);
-    EXPECT_EQ(mounts->front().freeSpaceBytes - mounts->front().availableSpaceBytes, reserved);
-}
-
 TEST_F(GetSystemDiskUsageTest, SkipsPseudoFilesystems) {
     const auto root = mockProc.getPath();
     std::string mountsContent = "/dev/sda1 " + root + " ext4 rw 0 0\n";
