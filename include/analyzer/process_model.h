@@ -110,7 +110,7 @@ struct OpenFileDescriptorInfo {
     int fd = -1;
     std::string path; // Target path of the symlink (e.g., filename, socket:[inode])
     OpenFileType type = OpenFileType::unknown; // Categorized type (File, Socket, Pipe, etc.)
-    std::optional<uint64_t> sizeBytes; // Length of a regular file; empty when unknown and in a saved proc tree
+    std::optional<uint64_t> sizeBytes = std::nullopt; // Length of a regular file; empty when unknown and in a saved proc tree
     // Additional info for sockets could be added here later if needed,
     // e.g., referencing NetworkConnection details via inode.
 };

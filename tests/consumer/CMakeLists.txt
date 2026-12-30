@@ -30,6 +30,7 @@ install(EXPORT consumer DESTINATION lib/cmake/consumer)
 
 add_executable(consumer main.cc)
 target_link_libraries(consumer PRIVATE processAnalyzerLib)
+target_compile_options(consumer PRIVATE -Werror=missing-field-initializers)
 
 # The headers need C++23, also in a project with an older default.
 get_target_property(features processAnalyzerLib INTERFACE_COMPILE_FEATURES)
