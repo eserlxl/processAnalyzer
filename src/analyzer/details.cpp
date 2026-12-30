@@ -29,7 +29,6 @@ namespace process_analyzer {
 namespace {
 
 constexpr int kilobyteSize = 1024;
-constexpr int parseIntegerBase = 10;
 // Like ps. Any user can start many processes with megabytes of arguments, and a search keeps the text of all.
 constexpr std::size_t maxCmdlineBytes = std::size_t{128} * 1024;
 
@@ -343,7 +342,7 @@ utils::Result<ResourceLimitInfo> ProcessAnalyzer::getProcessResourceLimits(int p
     constexpr std::size_t fieldWidth = 20;
 
     const auto isLimit = [](std::string_view value) {
-        return value == "unlimited" || utils::parseInteger<uint64_t>(value, parseIntegerBase);
+        return value == "unlimited" || utils::parseInteger<uint64_t>(value);
     };
     const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
@@ -380,7 +379,7 @@ utils::Result<CgroupInfo> ProcessAnalyzer::getProcessCgroupInfo(int pid) const {
         auto secondColon = line.find(':', firstColon + 1);
         if (secondColon == std::string::npos) continue;
 
-        auto idVal = utils::parseInteger<int>(line.substr(0, firstColon), parseIntegerBase);
+        auto idVal = utils::parseInteger<int>(line.substr(0, firstColon));
         if (!idVal) continue;
 
         CgroupEntry entry;
@@ -398,7 +397,6 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
     if (!content) return std::unexpected(content.error());
 
     constexpr int hexBase = 16;
-    constexpr int decBase = 10;
     const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
     std::vector<MemoryMapInfo> maps;
@@ -423,7 +421,7 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
         auto startVal = utils::parseInteger<uint64_t>(addressRange.substr(0, dashPos), hexBase);
         auto endVal = utils::parseInteger<uint64_t>(addressRange.substr(dashPos + 1), hexBase);
         auto offset = utils::parseInteger<uint64_t>(offsetStr, hexBase);
-        auto inode = utils::parseInteger<uint64_t>(inodeStr, decBase);
+        auto inode = utils::parseInteger<uint64_t>(inodeStr);
         if (!startVal || !endVal || *startVal > *endVal || !offset || !inode) {
             return parsingError;
         }

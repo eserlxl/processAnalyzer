@@ -112,11 +112,14 @@ std::string decodeMountEscapes(std::string_view input) {
     return out;
 }
 
-// Helper to parse /proc/stat for system boot time
-utils::Result<long long> parseSystemBootTime(std::string_view statContent) {
-    std::istringstream iss{std::string(statContent)};
-    std::string line;
-    while (std::getline(iss, line)) {
+} // anonymous namespace
+
+// Implementation of ProcessAnalyzer::getSystemBootTimeUnix
+utils::Result<long long> ProcessAnalyzer::getSystemBootTimeUnix() const {
+    const auto content = utils::readTextFile(procPath / "stat");
+    if (!content) return std::unexpected(content.error());
+    for (const auto row : std::views::split(*content, '\n')) {
+        const std::string_view line(row);
         if (!line.starts_with("btime ")) continue; // The lines before it can hold thousands of counters.
         const auto fields = Internal::splitFields(line);
         long long bootTimeUnix = 0;
@@ -124,17 +127,6 @@ utils::Result<long long> parseSystemBootTime(std::string_view statContent) {
         return bootTimeUnix;
     }
     return std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
-}
-
-} // anonymous namespace
-
-// Implementation of ProcessAnalyzer::getSystemBootTimeUnix
-utils::Result<long long> ProcessAnalyzer::getSystemBootTimeUnix() const {
-    auto statContent = utils::readTextFile((procPath / "stat").string());
-    if (!statContent) {
-        return std::unexpected(statContent.error());
-    }
-    return parseSystemBootTime(*statContent);
 }
 
 // Implementation of ProcessAnalyzer::getSystemClockTicksPerSecond
@@ -161,7 +153,7 @@ Internal::ProcessRecordContext Internal::makeProcessRecordContext(const ProcessA
 
 // Implementation of ProcessAnalyzer::getSystemMemoryInfo
 utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
-    auto content = utils::readTextFile((procPath / "meminfo").string());
+    auto content = utils::readTextFile(procPath / "meminfo");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -197,7 +189,7 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
 
 // Implementation of ProcessAnalyzer::getSystemLoadAverage
 utils::Result<SystemLoadAverage> ProcessAnalyzer::getSystemLoadAverage() const {
-    auto content = utils::readTextFile((procPath / "loadavg").string());
+    auto content = utils::readTextFile(procPath / "loadavg");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -212,7 +204,7 @@ utils::Result<SystemLoadAverage> ProcessAnalyzer::getSystemLoadAverage() const {
 
 // Implementation of ProcessAnalyzer::getSystemActivityStats
 utils::Result<SystemActivityStats> ProcessAnalyzer::getSystemActivityStats() const {
-    auto content = utils::readTextFile((procPath / "stat").string());
+    auto content = utils::readTextFile(procPath / "stat");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -263,7 +255,7 @@ utils::Result<SystemActivityRates> ProcessAnalyzer::getSystemActivityRates(
 
 // Implementation of ProcessAnalyzer::getSystemCpuStats
 utils::Result<SystemCpuStats> ProcessAnalyzer::getSystemCpuStats() const {
-    auto content = utils::readTextFile((procPath / "stat").string());
+    auto content = utils::readTextFile(procPath / "stat");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -303,7 +295,7 @@ utils::Result<SystemCpuUsage> ProcessAnalyzer::getSystemCpuUsage(std::chrono::mi
 
 // Implementation of ProcessAnalyzer::getSystemDiskIoStats
 utils::Result<std::vector<DiskIoDeviceStats>> ProcessAnalyzer::getSystemDiskIoStats() const {
-    auto content = utils::readTextFile((procPath / "diskstats").string());
+    auto content = utils::readTextFile(procPath / "diskstats");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -367,7 +359,7 @@ utils::Result<std::vector<DiskIoDeviceRates>> ProcessAnalyzer::getSystemDiskIoRa
 
 // Implementation of ProcessAnalyzer::getSystemDiskUsage
 utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage() const {
-    auto content = utils::readTextFile((procPath / "mounts").string());
+    auto content = utils::readTextFile(procPath / "mounts");
     if (!content) {
         return std::unexpected(content.error());
     }
@@ -416,11 +408,11 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
 
 // Implementation of ProcessAnalyzer::getSystemInfo
 utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
-    auto uptimeContent = utils::readTextFile((procPath / "uptime").string());
+    auto uptimeContent = utils::readTextFile(procPath / "uptime");
     if (!uptimeContent) {
         return std::unexpected(uptimeContent.error());
     }
-    auto versionContent = utils::readTextFile((procPath / "version").string());
+    auto versionContent = utils::readTextFile(procPath / "version");
     if (!versionContent) {
         return std::unexpected(versionContent.error());
     }
@@ -444,13 +436,13 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
     }
 
     // Hostname: /proc/sys/kernel/hostname
-    auto hostnameContent = utils::readTextFile((procPath / "sys" / "kernel" / "hostname").string());
+    auto hostnameContent = utils::readTextFile(procPath / "sys" / "kernel" / "hostname");
     if (hostnameContent) {
         info.hostname = utils::trim(*hostnameContent);
     }
 
     // Another proc tree can bring its own os-release; the real one has none.
-    auto osReleaseContent = utils::readTextFile((procPath / "etc" / "os-release").string());
+    auto osReleaseContent = utils::readTextFile(procPath / "etc" / "os-release");
     if (!osReleaseContent) {
         osReleaseContent = utils::readTextFile("/etc/os-release");
     }
@@ -478,14 +470,14 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
 
 // Implementation of ProcessAnalyzer::getPerCpuUsage
 utils::Result<PerCpuUsage> ProcessAnalyzer::getPerCpuUsage(std::chrono::milliseconds duration) const {
-    auto content1 = utils::readTextFile((procPath / "stat").string());
+    auto content1 = utils::readTextFile(procPath / "stat");
     if (!content1) {
         return std::unexpected(content1.error());
     }
 
     std::this_thread::sleep_for(duration);
 
-    auto content2 = utils::readTextFile((procPath / "stat").string());
+    auto content2 = utils::readTextFile(procPath / "stat");
     if (!content2) {
         return std::unexpected(content2.error());
     }
