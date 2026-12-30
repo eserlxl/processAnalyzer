@@ -44,6 +44,14 @@ void expectRefused(const ProcessAnalyzer& target, int pid, utils::UtilsError rea
     }
 }
 
+// The first deadly signal decides the exit status, so SIGKILL comes back only when nothing was sent before.
+int firstDeadlySignal(const ChildProcess& child) {
+    int status = 0;
+    EXPECT_EQ(::kill(child.pid(), SIGKILL), 0);
+    EXPECT_EQ(::waitpid(child.pid(), &status, 0), child.pid());
+    return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+}
+
 } // namespace
 
 TEST(SendSignalTest, SignalsChildWithSurvivableAndTerminatingSignals) {
@@ -165,23 +173,44 @@ TEST(ProcessControlGuardTest, OpensThePidfdBeforeItChecksTheTarget) {
 TEST(ProcessControlGuardTest, SendsByNumberOnlyWithoutPidfd) {
     if (!hasPidfd() || !canRefuseSystemCalls()) GTEST_SKIP() << "pidfd_open or a system call filter is unavailable.";
     const ProcessAnalyzer analyzer;
-    const ChildProcess child;
     // The descriptor needs no kill(). An old kernel and the filter of some containers leave nothing but kill().
     for (const auto& [call, error] : std::to_array<std::pair<unsigned, unsigned>>({
              {SYS_kill, EPERM}, {SYS_pidfd_open, ENOSYS}, {SYS_pidfd_open, EPERM},
          })) {
         SCOPED_TRACE(std::format("system call {}, error {}", call, error));
+        const ChildProcess child;
         EXPECT_EXIT({
             if (!refuseSystemCalls({call}, error)) ::_exit(2);
-            ::_exit(analyzer.sendSignal(child.pid(), 0) ? EXIT_SUCCESS : EXIT_FAILURE);
+            ::_exit(analyzer.sendSignal(child.pid(), SIGTERM) ? EXIT_SUCCESS : EXIT_FAILURE);
+        }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+        EXPECT_EQ(firstDeadlySignal(child), SIGTERM);
+    }
+    // Any other error is reported, and nothing is sent. Linux before 6.9 answers EINVAL for a thread.
+    const ChildProcess child;
+    for (const auto& [error, expected] : std::to_array<std::pair<unsigned, std::error_code>>({
+             {ENOMEM, std::make_error_code(std::errc::not_enough_memory)},
+             {EINVAL, utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)},
+         })) {
+        SCOPED_TRACE(expected.message());
+        EXPECT_EXIT({
+            if (!refuseSystemCalls({SYS_pidfd_open}, error)) ::_exit(2);
+            const auto result = analyzer.sendSignal(child.pid(), SIGTERM);
+            ::_exit(!result && result.error() == expected ? EXIT_SUCCESS : EXIT_FAILURE);
         }, testing::ExitedWithCode(EXIT_SUCCESS), "");
     }
-    // Any other error is reported, and nothing is sent.
+    EXPECT_EQ(firstDeadlySignal(child), SIGKILL);
+}
+
+TEST(ProcessControlGuardTest, SendsWithStandardInputClosed) {
+    if (!hasPidfd()) GTEST_SKIP() << "pidfd_open is unavailable.";
+    const ProcessAnalyzer analyzer;
+    const ChildProcess child;
     EXPECT_EXIT({
-        if (!refuseSystemCalls({SYS_pidfd_open}, ENOMEM)) ::_exit(2);
-        const auto result = analyzer.sendSignal(child.pid(), 0);
-        ::_exit(!result && result.error() == std::errc::not_enough_memory ? EXIT_SUCCESS : EXIT_FAILURE);
+        ::close(STDIN_FILENO); // The descriptor of the process gets the number 0.
+        errno = ENOENT;
+        ::_exit(analyzer.sendSignal(child.pid(), SIGTERM) ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+    EXPECT_EQ(firstDeadlySignal(child), SIGTERM);
 }
 
 TEST(ProcessControlGuardTest, SendsNothingByNumberWhenTheKernelRefusesThePidfd) {

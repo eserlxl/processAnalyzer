@@ -42,7 +42,7 @@ constexpr long long thirtySeconds = 30LL;
 constexpr long long twoHours = 2LL;
 constexpr long long threeMinutes = 3LL;
 constexpr long long oneSecond = 1LL;
-constexpr long long negativeTestValue = -100LL;
+constexpr long long negativeTestValue = -1LL;
 
 // Test suite for time utility functions
 TEST(TimeUtilsTest, FormatElapsedTime) {

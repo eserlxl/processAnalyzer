@@ -30,13 +30,14 @@ TEST_F(GetProcessResourceLimitsTest, ParsesLimitsFile) {
     std::string limitsContent =
         "Limit                     Soft Limit           Hard Limit           Units     \n"
         "Max cpu time              unlimited            unlimited            seconds   \n"
-        "Max file size             1048576              unlimited            bytes     \n";
+        "Max file size             1048576              unlimited            bytes     \n"
+        "Max address space         18446744073709551614 18446744073709551615 bytes     \n";
     mockProc->createFileAt(std::to_string(kPid) + "/limits", limitsContent);
 
     auto result = analyzer.getProcessResourceLimits(kPid);
     ASSERT_TRUE(result.has_value());
     const ResourceLimitInfo& info = result.value();
-    ASSERT_EQ(info.limits.size(), 2U);
+    ASSERT_EQ(info.limits.size(), 3U);
 
     EXPECT_EQ(info.limits[0].resource, "Max cpu time");
     EXPECT_EQ(info.limits[0].softLimit, "unlimited");
@@ -47,6 +48,11 @@ TEST_F(GetProcessResourceLimitsTest, ParsesLimitsFile) {
     EXPECT_EQ(info.limits[1].softLimit, "1048576");
     EXPECT_EQ(info.limits[1].hardLimit, "unlimited");
     EXPECT_EQ(info.limits[1].units, "bytes");
+
+    EXPECT_EQ(info.limits[2].resource, "Max address space");
+    EXPECT_EQ(info.limits[2].softLimit, "18446744073709551614");
+    EXPECT_EQ(info.limits[2].hardLimit, "18446744073709551615");
+    EXPECT_EQ(info.limits[2].units, "bytes");
 }
 
 TEST_F(GetProcessResourceLimitsTest, AbsentPidReturnsError) {

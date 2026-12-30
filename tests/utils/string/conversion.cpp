@@ -22,9 +22,12 @@ TEST(StringHeaderTest, BringsTheMathFunctions) {
     EXPECT_EQ(std::round(0.6), 1.0);
 }
 
-TEST(NumericSignTest, RejectsMultipleLeadingSigns) {
-    EXPECT_TRUE(hasError(utils::toLong("+-1"), utils::UtilsError::invalidArgument));
-    EXPECT_TRUE(hasError(utils::toDouble("+-1.0"), utils::UtilsError::invalidArgument));
+TEST(NumericSignTest, RejectsLoneAndMultipleSigns) {
+    for (const auto* text : {"+", "-", "+-1", "++1"}) {
+        SCOPED_TRACE(text);
+        EXPECT_TRUE(hasError(utils::toLong(text), utils::UtilsError::invalidArgument));
+        EXPECT_TRUE(hasError(utils::toDouble(text), utils::UtilsError::invalidArgument));
+    }
 }
 
 TEST(NumericSignTest, AcceptsSingleLeadingPlus) {
@@ -47,7 +50,7 @@ TEST(StringConversionTest, ToLongValid) {
     EXPECT_EQ(utils::toLong("-456").value(), -456L);
     EXPECT_EQ(utils::toLong("0").value(), 0L);
     EXPECT_EQ(utils::toLong("+789").value(), 789L);
-    EXPECT_EQ(utils::toLong("   1000   ").value(), 1000L); // With whitespace
+    EXPECT_EQ(utils::toLong(" \t\n1000\r\f\v ").value(), 1000L); // With whitespace
     EXPECT_EQ(utils::toLong("FF", 16).value(), 255L);
     EXPECT_EQ(utils::toLong("101", 2).value(), 5L); // Binary
     EXPECT_EQ(utils::toLong("10", 8).value(), 8L); // Octal
@@ -75,9 +78,10 @@ TEST(StringConversionTest, ToLongInvalid) {
 
     // Out-of-range base: std::from_chars requires base in [2,36]; anything else
     // (0, 1, 37, negative) must be rejected rather than invoking undefined behavior.
-    EXPECT_TRUE(hasError(utils::toLong("10", 1), utils::UtilsError::invalidArgument));
-    EXPECT_TRUE(hasError(utils::toLong("10", 0), utils::UtilsError::invalidArgument));
-    EXPECT_TRUE(hasError(utils::toLong("10", 37), utils::UtilsError::invalidArgument));
+    for (const int base : {-1, 0, 1, 37}) {
+        SCOPED_TRACE(base);
+        EXPECT_TRUE(hasError(utils::toLong("10", base), utils::UtilsError::invalidArgument));
+    }
 }
 
 TEST(StringConversionTest, ToLongOutOfRange) {
@@ -102,7 +106,7 @@ TEST(StringConversionTest, ToDoubleValid) {
     EXPECT_DOUBLE_EQ(utils::toDouble("5.").value(), 5.0);
     EXPECT_DOUBLE_EQ(utils::toDouble("1e5").value(), 100000.0);
     EXPECT_DOUBLE_EQ(utils::toDouble("1.2e-3").value(), 0.0012);
-    EXPECT_DOUBLE_EQ(utils::toDouble("   123.45   ").value(), 123.45); // With whitespace
+    EXPECT_DOUBLE_EQ(utils::toDouble(" \t\n123.45\r\f\v ").value(), 123.45); // With whitespace
 }
 
 TEST(StringConversionTest, ToDoubleInvalid) {

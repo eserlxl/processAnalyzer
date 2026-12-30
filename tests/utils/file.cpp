@@ -5,11 +5,14 @@
 #include "utils/core.h"
 #include "utils/scoped_fd.h"
 #include "utils/testing_framework.h"
+#include <cerrno>
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <sys/syscall.h>
 #include <system_error>
 #include <unistd.h>
 
@@ -58,6 +61,17 @@ TEST_F(FileResultTest, ReadDeniedFileReturnsPermissionDenied) {
     ASSERT_FALSE(textResult.has_value());
     EXPECT_EQ(textResult.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
     EXPECT_EQ(textResult.error(), std::errc::permission_denied);
+}
+
+TEST_F(FileResultTest, ForbiddenReadReturnsPermissionDenied) {
+    if (!canRefuseSystemCalls()) GTEST_SKIP() << "No system call filter can be installed.";
+    const fs::path file = testDir / "forbidden.txt";
+    writeFixtureFile(file, "secret");
+    EXPECT_EXIT({
+        if (!refuseSystemCalls({SYS_openat}, EPERM)) ::_exit(2);
+        const auto result = utils::readTextFile(file);
+        ::_exit(!result && result.error() == std::errc::permission_denied ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST_F(FileResultTest, EmbeddedNulPathIsRejected) {

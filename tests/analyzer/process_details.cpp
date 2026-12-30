@@ -329,15 +329,14 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsMalformedStatReturnsError) {
     EXPECT_EQ(truncated.error(), parsingError);
 }
 
-// A process whose comm contains ')' (a real kernel case, e.g. "(sd-pam)") must
-// have its name extracted via rfind(')') so the closing parenthesis is the last
-// one on the line, not the first nested one.
+// A name can contain parentheses, such as "(sd-pam)". It begins after the first
+// one on the line and ends before the last.
 TEST_F(ProcessDetailsTest, GetProcessDetailsParsesCommWithParentheses) {
     constexpr int kParenPid = 4402;
-    mockProc->buildProcess(kParenPid).withName("weird)proc").withParent(kInitPpid).create();
+    mockProc->buildProcess(kParenPid).withName("(weird)proc").withParent(kInitPpid).create();
     auto result = analyzer.getProcessDetails(kParenPid);
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value().name, "weird)proc");
+    EXPECT_EQ(result.value().name, "(weird)proc");
 }
 
 TEST_F(ProcessDetailsTest, GetProcessDetailsParsesNonzeroStatFlags) {
