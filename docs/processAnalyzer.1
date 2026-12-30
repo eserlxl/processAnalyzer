@@ -84,8 +84,10 @@ Requires \fB\-\-watch\fR with \fBtop\fR, \fBsystem\fR, or \fBsummary\fR.
 Stop after \fIN\fR reports, including empty ones. Use a whole number from 1 to 2147483647.
 The default is unlimited. There is no wait after the last report.
 In \fBtop\fR, \fB\-\-count\fR limits the rows per report.
-.IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
-Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.
+.IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid,...\fR"
+Select one positive PID for \fBshow\fR.
+For \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR, give one or more positive PIDs separated by commas without spaces.
+Each PID counts once. Missing processes are skipped. The other filters still apply.
 .SS Listing options (list, name, user)
 .IP "\fB\-\-sort\-by\fR \fIfield\fR"
 Sort by \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBthreads\fR, \fBstart\-time\fR, \fBcmdline\fR, \fBexec\-path\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR. Equal keys stay in PID order.
@@ -242,6 +244,7 @@ processAnalyzer list \-\-user root \-\-sort\-by rss \-\-sort\-order desc
 processAnalyzer list \-\-local\-port 443
 processAnalyzer show \-\-pid "$$" \-\-threads \-\-open\-files
 processAnalyzer top \-\-count 10
+processAnalyzer top \-\-pid 241,270
 processAnalyzer summary \-\-output json
 processAnalyzer summary \-\-watch 5 \-\-iterations 10 \-o ndjson > run.ndjson
 .fi

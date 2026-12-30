@@ -305,10 +305,23 @@ namespace {
 
     bool readPid(ParsedArguments& args, std::optional<std::string_view> value) {
         if (!value) return false;
-        args.pid = parseIntWithinRange(*value);
-        if (!args.pid || *args.pid <= 0) {
-            std::cerr << "Error: Invalid PID '" << *value << "'.\n";
+        const bool list = value->contains(',');
+        if (list && !filterCommands.contains(" " + args.command + " ")) {
+            std::cerr << "Error: '" << args.command << "' takes only one PID, got '" << *value << "'.\n";
             return false;
+        }
+        for (const auto& part : utils::split(*value, ',')) {
+            const auto pid = parseIntWithinRange(part);
+            if (!pid || *pid <= 0 || (list && utils::trim(part) != part)) {
+                std::cerr << "Error: Invalid PID '" << part << "'.\n";
+                return false;
+            }
+            if (list) args.pids.insert(*pid);
+            else args.pid = pid;
+        }
+        if (args.pids.size() == 1) {
+            args.pid = *args.pids.begin();
+            args.pids.clear();
         }
         return true;
     }
@@ -555,7 +568,8 @@ void printUsage() {
               << "  --watch [SECONDS]        Refresh system, top or summary every SECONDS (whole seconds, default 2)\n"
               << "                           Use --output ndjson for a stream. Cannot use --output json.\n"
               << "  --iterations <N>         Stop --watch after N reports, including empty ones (N at least 1)\n"
-              << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
+              << "  -p, --pid <pid,...>      Select positive PIDs for list, name, user, top and summary.\n"
+              << "                           Use commas without spaces. For show, give one PID.\n"
               << "\nListing options for list, name and user:\n";
     printNames("  --sort-by <field>        Sort processes by a specific field (",
                sortSpecs | std::views::transform(&SortFieldSpec::name), ")\n");
@@ -921,7 +935,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
 bool hasStaticProcessFilter(const ParsedArguments& args) {
     // Keep in sync with makeProcessFilter so top applies every static criterion.
-    return args.pid || args.name || args.nameRegexPattern || args.cmdlineFilter ||
+    return args.pid || !args.pids.empty() || args.name || args.nameRegexPattern || args.cmdlineFilter ||
            args.cmdlineRegexPattern || args.executablePathFilter ||
            args.executablePathRegexPattern || args.user || args.stateFilter ||
            args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||

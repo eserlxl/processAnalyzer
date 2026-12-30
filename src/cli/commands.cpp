@@ -148,8 +148,9 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
     }
     std::optional<std::regex> cmdline;
     if (args.cmdlineRegexPattern) cmdline = compileFilterRegex(*args.cmdlineRegexPattern);
-    if (args.name || !self.empty() || cmdline) {
-        filter.customPredicate = [name = args.name.value_or(""), self, cmdline](const ProcessInfo& process) {
+    if (!args.pids.empty() || args.name || !self.empty() || cmdline) {
+        filter.customPredicate = [pids = args.pids, name = args.name.value_or(""), self, cmdline](const ProcessInfo& process) {
+            if (!pids.empty() && !pids.contains(process.pid)) return false;
             // The search in the command line can be slow, so only the network filter comes after it.
             return utils::containsIgnoreCase(process.name, name) && std::to_string(process.pid) != self &&
                 (!cmdline || std::regex_search(process.cmdline, *cmdline));

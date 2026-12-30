@@ -49,6 +49,18 @@ TEST(ArgsTest, ParseCommandLineWithPid) {
         EXPECT_EQ(parsed->command, "show");
         ASSERT_TRUE(parsed->pid);
         EXPECT_EQ(*parsed->pid, 1234);
+
+        const auto list = parseCommand({"top", option, "270,+241,0270,2147483647"});
+        ASSERT_TRUE(list);
+        EXPECT_FALSE(list->pid);
+        EXPECT_EQ(list->pids, (std::set<int>{241, 270, 2147483647}));
+        EXPECT_TRUE(hasStaticProcessFilter(*list));
+    }
+    for (const char* value : {" +241 ", "241,0241"}) {
+        const auto single = parseCommand({"list", "--pid", value});
+        ASSERT_TRUE(single);
+        EXPECT_EQ(single->pid, 241);
+        EXPECT_TRUE(single->pids.empty());
     }
 }
 
@@ -384,6 +396,7 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
     expectParse({"show", "--pid", "1", "-p", "2"}, {"--pid was given more than once."});
     expectParse({"show", "1", "-p", "bad"}, {"--pid was given more than once."});
     expectParse({"list", "-p", "1", "--pid"}, {"--pid was given more than once."});
+    expectParse({"top", "--pid=1,2", "-p", "3"}, {"--pid was given more than once."});
 
     // Non-filter options keep the last value.
     const auto list = parseCommand({
@@ -524,6 +537,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"top", "--columns", "user,cmdline", "--no-truncate-cmdline"},
         {"top", "--io", "--count", "10"},
         {"top", "--io", "--sample", "100"},
+        {"top", "--pid", "241,270"},
         {"top", "--output", "json"},
         {"top", "--watch", "2"},
         {"top", "--watch", "60", "--output", "ndjson"},
@@ -888,6 +902,8 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_TRUE(out.contains("--sample <MS>"));
     EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));
+    EXPECT_TRUE(out.contains("-p, --pid <pid,...>"));
+    EXPECT_TRUE(out.contains("commas without spaces. For show, give one PID."));
     // The --watch line must name the top command, not only system.
     const std::string::size_type watchPos = out.find("--watch");
     ASSERT_NE(watchPos, std::string::npos);
@@ -1296,6 +1312,22 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidValues) {
     expectRejection({"top", "--io", "--mem", "--count", "0"}, {"Invalid value for --count '0'"});
     expectRejection({"show"}, {"'show' command requires a PID"});
     expectRejection({"show", "--threads", "--field", "pid"}, {"'show' command requires a PID"});
+}
+
+TEST_F(OptionValueTest, RejectsInvalidPidLists) {
+    for (const auto& [list, part] : std::to_array<std::pair<const char*, const char*>>({
+             {",2", ""}, {"1,", ""}, {"1,,2", ""}, {"0,2", "0"}, {"1,-2", "-2"},
+             {"1,abc,2", "abc"}, {"1,2147483648", "2147483648"}, {"1,++2", "++2"},
+             {"1, 2", " 2"}, {"1 ,2", "1 "}, {"1,2\t", "2\t"},
+         })) {
+        expectRejection({"list", "--pid", list}, {std::format("Invalid PID '{}'", part)});
+    }
+    for (const auto& words : std::to_array<std::vector<std::string>>({
+             {"show", "1,2"}, {"show", "--pid=1,2"}, {"show", "-p", "1,2"}, {"pid", "1,2"},
+             {"signal", "1,2", "0"}, {"renice", "1,2", "5"}, {"affinity", "1,2", "0"},
+         })) {
+        expectRejection(words, {words.front(), "one PID", "1,2"});
+    }
 }
 
 TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {

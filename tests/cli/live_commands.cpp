@@ -478,6 +478,20 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     checkReads();
 }
 
+TEST_F(CliCommandsTest, TopRanksTwoChildrenTogether) {
+    const ChildProcess first;
+    const ChildProcess second;
+    const auto pids = std::format("{},{},{}", second.pid(), first.pid(), second.pid());
+    const auto parsed = parseCommand({"top", "--pid", pids, "--sample", "1", "--columns", "pid", "-o", "json"});
+    ASSERT_TRUE(parsed);
+    const auto output = commandOutput("/proc", *parsed);
+    EXPECT_EQ(std::ranges::count(output, '['), 1) << output;
+    EXPECT_EQ(std::ranges::count(output, '{'), 2) << output;
+    for (const auto pid : {first.pid(), second.pid()}) {
+        EXPECT_TRUE(output.contains(std::format(R"("pid": {}, "cpu_percent": )", pid))) << output;
+    }
+}
+
 TEST_F(CliCommandsTest, TopSkipsNonLeaderThreadId) {
     ProcessAnalyzer live("/proc");
     const std::jthread worker([&] {
@@ -1846,6 +1860,11 @@ TEST_F(CliCommandsTest, TopByMemoryFiltersByPid) {
     expectSuccess();
 
     EXPECT_EQ(out.str(), "[{\"pid\": 100, \"rss_kb\": 120, \"name\": \"parent\"}]\n");
+
+    mockProc.buildProcess(300).withStatusField("VmRSS", "500 kB").create();
+    const auto list = parseCommand({"top", "--mem", "-p", "100,200", "--count", "1", "-o", "json"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(commandOutput(mockProc.getPath(), *list), "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
 }
 
 TEST_F(CliCommandsTest, TopByMemoryDoesNotOpenOtherProcesses) {
@@ -1853,14 +1872,21 @@ TEST_F(CliCommandsTest, TopByMemoryDoesNotOpenOtherProcesses) {
     if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
     const auto otherStat = analyzer.getProcPath() / std::to_string(workerPid) / "stat";
     ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
-    args.command = "top";
-    args.topByMem = true;
-    args.pid = parentPid;
-    expectSuccess();
+    for (const auto* value : {"100", "100,100"}) {
+        const auto parsed = parseCommand({"top", "--mem", "--pid", value});
+        ASSERT_TRUE(parsed);
+        args = *parsed;
+        expectSuccess();
+    }
 
     inotify_event event{};
     ASSERT_EQ(::read(events.get(), &event, sizeof(event)), -1);
     EXPECT_EQ(errno, EAGAIN);
+
+    const auto list = parseCommand({"top", "--mem", "--pid", "100,999"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(runCommand(*list, analyzer), ExitStatus::ok);
+    EXPECT_GT(::read(events.get(), &event, sizeof(event)), 0);
 }
 
 TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
@@ -1895,6 +1921,14 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     EXPECT_EQ(runCommand(args, analyzer), 0);
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
     EXPECT_EQ(std::ranges::count(out.str(), '{'), 1) << out.str();
+
+    err.str("");
+    const auto list = parseCommand({"top", "--io", "--pid=999,200", "--sample=1", "-o", "json"});
+    ASSERT_TRUE(list);
+    EXPECT_EQ(commandOutput(mockProc.getPath(), *list),
+              "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, "
+              "\"cpu_percent\": 0, \"name\": \"worker\"}]\n");
+    EXPECT_TRUE(err.str().empty()) << err.str();
 
     err.str("");
     mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");

@@ -10,6 +10,7 @@
 #include <vector>
 #include <optional>
 #include <regex>
+#include <set>
 #include <span>
 #include "analyzer/process_model.h" // For ProcessSortField, SortOrder
 
@@ -18,6 +19,7 @@ namespace process_analyzer {
 struct ParsedArguments {
     std::string command;
     std::optional<int> pid;
+    std::set<int> pids; // Only for several distinct PIDs. One PID uses a direct lookup.
     std::optional<std::string> name;
     std::optional<std::string> user;
     std::optional<char> stateFilter;

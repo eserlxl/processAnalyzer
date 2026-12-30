@@ -178,6 +178,7 @@ and [compare `pid` and `start_ticks`](#output-control).
 ./processAnalyzer top --columns user,cmdline
 ./processAnalyzer top --io --count 10
 ./processAnalyzer top --io --sample 100
+./processAnalyzer top --pid 241,270
 ./processAnalyzer top --output json
 ./processAnalyzer top --watch 2
 ./processAnalyzer top --user www-data --count 10
@@ -359,7 +360,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
-| `--pid <pid>` | Filter by process ID. | `--pid 1` |
+| `--pid <pid,...>`, `-p <pid,...>` | Match any of the listed positive PIDs. Separate them with commas and no spaces. | `--pid 241,270` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
 | `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
@@ -751,7 +752,11 @@ CSV, JSON, NDJSON, or tree output.
 | `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command other than `help` it prints only the version, and the command does not run, as with `--help`. |
 | `--watch [SECONDS]` | Repeat `top`, `system`, or `summary` as text or NDJSON. Use whole seconds from 1 to 2147483647 (default 2). |
 | `--iterations N` | Requires `--watch`. Stop after `N` reports, including empty ones. Use a whole number from 1 to 2147483647. By default there is no limit. |
-| `--pid <pid>`, `-p <pid>` | Select a positive PID for `show`, or restrict `list`, `name`, `user`, `summary`, and every `top` mode to that PID. The other filters still apply. An absent process or a thread ID that differs from the process ID yields no matches there. |
+| `--pid <pid,...>`, `-p <pid,...>` | Select one positive PID for `show`. For `list`, `name`, `user`, `summary`, and every `top` mode, give one PID or a comma-separated list without spaces. |
+
+Each PID counts once. The other filters still apply. Searches skip missing
+processes and thread IDs that differ from the process ID. With no matches,
+a single report exits with status `1`. A watch continues.
 
 `show <PID>` and `pid <PID>` already set the PID, so adding `--pid` or `-p` is rejected.
 `signal`, `renice`, and `affinity` take a positive positional PID and reject `--pid` and `-p`.

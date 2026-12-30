@@ -316,6 +316,32 @@ TEST_F(CliCommandsTest, ListFiltersByPid) {
     EXPECT_EQ(out.str(), "[\n  {\n    \"pid\": 200,\n    \"name\": \"worker\"\n  }\n]\n");
 }
 
+TEST_F(CliCommandsTest, PidListsCombineWithOtherFilters) {
+    mockProc.createStatus(workerPid, {{"Uid", "100 100 100 100"}, {"VmRSS", "300 kB"}});
+    mockProc.buildProcess(300).withName("worker").withStatusField("Uid", "100 100 100 100")
+        .withStatusField("VmRSS", "500 kB").create();
+    mockProc.createSymlinkAt("self", "200");
+    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        words.insert(words.end(), {"--field", "pid"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed) << err.str();
+        EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
+    };
+    check({"--pid=200,999,100,200"}, "100\n200\n");
+    check({"list", "--pid", "100,200", "--sort-by", "rss", "--sort-order", "desc", "--count", "1"}, "200\n");
+    check({"user", "alice", "-p", "100,200"}, "200\n");
+    check({"name", "WORK", "--pid", "100,200,300"}, "300\n");
+    check({"name", "e", "--pid", "100,200"}, "100\n");
+
+    const auto summary = parseCommand({"summary", "--pid", "200,999,100,200", "-o", "json"});
+    ASSERT_TRUE(summary);
+    const auto output = commandOutput(mockProc.getPath(), *summary);
+    EXPECT_TRUE(output.contains(R"("process_count": 2,)")) << output;
+    EXPECT_TRUE(output.contains(R"("total_rss_kb": 420,)")) << output;
+    EXPECT_TRUE(err.str().empty()) << err.str();
+}
+
 TEST_F(CliCommandsTest, NoTruncateCmdlineKeepsOnlyTheCommandLineWhole) {
     constexpr std::size_t length = 60;
     const std::string arguments(length, 'x');
@@ -653,6 +679,24 @@ TEST_F(CliCommandsTest, ListFieldWithAbsentPidIsEmpty) {
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(err.str().empty()) << err.str();
     EXPECT_TRUE(out.str().empty());
+
+    for (auto words : std::to_array<std::vector<std::string>>({
+             {"list"}, {"name", "work"}, {"user", "alice"}, {"summary"},
+             {"top", "--mem"}, {"top", "--sample", "1"}, {"top", "--io", "--sample", "1"},
+         })) {
+        SCOPED_TRACE(testing::PrintToString(words));
+        words.insert(words.end(), {"--pid=998,999", "-o", "json"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        out.str("");
+        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
+        EXPECT_TRUE(err.str().empty()) << err.str();
+        if (words.front() == "summary") {
+            EXPECT_TRUE(out.str().contains(R"("process_count": 0,)")) << out.str();
+        } else {
+            EXPECT_EQ(out.str(), "[]\n");
+        }
+    }
 }
 
 TEST_F(CliCommandsTest, ListTree) {
@@ -895,6 +939,10 @@ TEST_F(RegexFilterTest, SearchesOnlyProcessesThatPassTheOtherFilters) {
     expectWorker();
 
     args.ppidFilter.reset();
+    args.pids = {workerPid, otherWorkerPid};
+    expectWorker();
+
+    args.pids.clear();
     args.command = "name";
     args.name = "WORK";
     expectWorker();
@@ -989,6 +1037,14 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
         EXPECT_EQ(err.str().empty(), std::string_view(advice).empty()) << protocol << state << err.str();
         EXPECT_TRUE(err.str().contains(advice)) << protocol << state << err.str();
     }
+
+    args.name.reset();
+    args.pids = {parentPid, absentPid};
+    args.networkProtocol = "TCP";
+    args.networkState = "LISTEN";
+    err.str("");
+    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+    EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
 TEST_F(CliCommandsTest, UserListsProcesses) {
