@@ -3,6 +3,9 @@
 
 cmake_minimum_required(VERSION 3.21)
 
+# Two runs at the same time would share the stage, and one could replace the list of a real installation.
+file(LOCK "${build}/install-test.lock" GUARD PROCESS)
+
 # DESTDIR also holds absolute install destinations. The others belong under the prefix.
 set(stage "${CMAKE_CURRENT_BINARY_DIR}/install-test")
 set(prefix "/test-prefix")
