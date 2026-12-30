@@ -370,6 +370,17 @@ TEST_F(CliCommandsTest, SubtreeIncludesRootAndMatchingDescendants) {
     const auto report = commandOutput(mockProc.getPath(), *summary);
     EXPECT_TRUE(report.contains(R"("process_count": 2,)")) << report;
     EXPECT_TRUE(report.contains(R"("total_rss_kb": 800,)")) << report;
+
+    for (const int pid : {parentPid, workerPid, 300, 400}) mockProc.createIo(pid, {});
+    for (auto words : std::to_array<std::vector<std::string>>({{"top"}, {"top", "--io"}})) {
+        words.insert(words.end(), {"--subtree", "100", "--sample", "1", "-o", "ndjson"});
+        SCOPED_TRACE(testing::PrintToString(words));
+        const auto top = parseCommand(words);
+        ASSERT_TRUE(top);
+        const auto ranking = commandOutput(mockProc.getPath(), *top);
+        EXPECT_EQ(std::ranges::count(ranking, '\n'), 3) << ranking;
+        EXPECT_FALSE(ranking.contains(R"("pid": 400,)")) << ranking;
+    }
     EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
@@ -443,7 +454,7 @@ protected:
 TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     constexpr int tcp6Pid = 300;
     constexpr int udp6Pid = 400;
-    mockProc->buildProcess(parentPid).withName("server").withFd(3, "socket:[10001]").create();
+    mockProc->buildProcess(parentPid).withName("server").withFd(3, "socket:[10001]").withFd(4, "/srv/server.log").create();
     mockProc->buildProcess(workerPid).withName("client").withFd(3, "socket:[10002]").create();
     mockProc->buildProcess(tcp6Pid).withName("server6").withFd(3, "socket:[10003]").create();
     mockProc->buildProcess(udp6Pid).withName("client6").withFd(3, "socket:[10004]").create();
@@ -496,7 +507,8 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
         }
     };
     // Two filters on the descriptors: one selects the first two processes, the other those with TCP.
-    const auto both = parseCommand({"list", "--open-file-regex", R"(^socket:\[1000[12]\]$)", "--net-protocol", "tcp,tcp6", "--field", "pid"});
+    // The first process passes them with two different descriptors.
+    const auto both = parseCommand({"list", "--open-file-regex", R"(server\.log$|\[10002\]$)", "--net-protocol", "tcp,tcp6", "--field", "pid"});
     ASSERT_TRUE(both);
     EXPECT_EQ(commandOutput(mockRootPath, *both), std::to_string(parentPid) + "\n");
 
@@ -2136,7 +2148,8 @@ TEST_F(CliCommandsTest, AffinitySetsAndPrintsTheCpus) {
         }
         return cpus;
     };
-    const std::vector lastOne{cpusOfChild().back()};
+    const auto initial = cpusOfChild();
+    const std::vector lastOne{initial.back()};
     std::vector<int> tooMany(CPU_SETSIZE); // The kernel leaves out those that this machine does not have.
     std::ranges::iota(tooMany, 0);
     for (const auto& wanted : {lastOne, tooMany}) {
@@ -2145,7 +2158,7 @@ TEST_F(CliCommandsTest, AffinitySetsAndPrintsTheCpus) {
         expectSuccess(realProc);
 
         const auto cpus = cpusOfChild();
-        EXPECT_TRUE(wanted == tooMany || wanted == cpus);
+        EXPECT_TRUE(wanted == tooMany ? std::ranges::includes(cpus, initial) : wanted == cpus);
         std::string expected = "Set CPU affinity of the main thread of process " + std::to_string(child.pid()) + " to";
         for (const int cpu : cpus) expected += " " + std::to_string(cpu);
         EXPECT_EQ(out.str(), expected + ".\n");
