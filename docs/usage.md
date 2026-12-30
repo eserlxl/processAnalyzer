@@ -165,7 +165,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--no-truncate-cmdline` — show the entire recorded command line (up to 128 KiB) in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--output ndjson` — write one JSON object per process per line in rank order. Every process in the ranking has the same `report_time`. An empty ranking writes nothing.
-- `--watch [SECONDS]` — refresh `top` or `system` until interrupted with Ctrl-C. A new frame starts every `SECONDS` whole seconds (2 by default), or at once if sampling or other work takes longer. Missed frames are skipped. Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
+- `--watch [SECONDS]` — repeat `top`, `system`, or `summary` every `SECONDS` whole seconds (2 by default). If a report takes longer, the next starts at once. Missed frames are skipped. Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
 - All [filters](#filtering-options), including connection filters, work in all three modes. With `--watch`, `top` checks them again for each report.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
@@ -192,7 +192,7 @@ still wrap.
 
 **Watch frames**
 
-With `--output ndjson`, `top` and `system` flush each report as soon as it is ready.
+With `--output ndjson`, `top`, `system`, and `summary` flush each report as soon as it is ready.
 They never clear the screen, shorten a report or add blank lines, even on a terminal.
 To record CPU rankings once a minute, run the first command, stop it with
 Ctrl-C, then read the file with `jq`.
@@ -207,16 +207,16 @@ Messages go to standard error, so keep that stream out of the file.
 `report_time` has whole seconds, so two reports can have the same value.
 
 Redirected text separates frames with an empty line and contains no screen controls.
-In text mode on a terminal, the previous frame stays visible during sampling.
-Both commands check the window size after each sample and clear the screen
+In text mode on a terminal, the previous frame stays visible during each reading.
+All three commands check the window size and clear the screen
 just before the new frame appears. They leave room for the cursor and messages.
 `top` shows the heading, the table header and as many of the highest-ranked
-processes as fit. In `system`, each section gets a heading if there is room.
+processes as fit. In `system` and `summary`, each section gets a heading if there is room.
 The sections then take turns using the remaining rows, starting at the top.
 In very short windows only the first headings fit.
 
 `(+3 lines)` after a heading means three lines are missing. A final `~` marks
-a cut line. For a complete report, run either command without `--watch` or
+a cut line. For a complete report, run the command without `--watch` or
 send its output to a file or pipe. Frames also stay complete when the window
 size is unknown or you use `top --no-truncate-cmdline`.
 
@@ -226,8 +226,11 @@ size is unknown or you use `top --no-truncate-cmdline`.
 it cannot read. It reports the total count, counts by state, zombies, threads,
 and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
 several times, once per process that has them resident. Use any
-[filter](#filtering-options) to select the processes to count. The only other
-option is `--output`. Its last value must be `json` or `ndjson` (see [`summary` JSON](#summary-json)).
+[filter](#filtering-options) to select the processes to count.
+For a single report, use text, `--output json`, or `--output ndjson` (see [`summary` JSON](#summary-json)).
+With `--watch [SECONDS]`, `summary` applies the filters again for each report.
+It prints zero totals when nothing matches and keeps watching.
+Use text or `--output ndjson`, as for [`top`](#top-command).
 
 ```bash
 # Summary of readable processes
@@ -235,6 +238,9 @@ option is `--output`. Its last value must be `json` or `ndjson` (see [`summary` 
 
 # Processes, threads, and memory of one user
 ./processAnalyzer summary --user www-data
+
+# Check worker counts and memory every five seconds
+./processAnalyzer summary --name worker --watch 5
 
 # Count each process with an established connection once
 ./processAnalyzer summary --net-state established
@@ -422,7 +428,7 @@ When sorting by `uid`, `user`, `io-read`, or `io-write`, unknown values come las
 Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
 option applies only to `list`, `name`, and `user`. For `top`, `system`, and
 `summary`, omit `--output` for text or choose `json` or `ndjson`.
-For `top --watch` and `system --watch`, the only explicit format is `ndjson`.
+With `--watch`, the only explicit format is `ndjson`.
 [`top`](#top-command) also accepts `--columns` and `--no-truncate-cmdline`.
 
 If you repeat `--output` or `-o`, every value must name a format in the table.
@@ -464,10 +470,10 @@ when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
-had to skip processes that only root can inspect. With `top --watch`, each note
-appears once, except in text mode on a terminal, where it repeats in every
-empty frame. The same rule applies to the note about unreadable I/O counters
-in frames where they occur.
+had to skip processes that only root can inspect. With `top --watch` or
+`summary --watch`, each note appears once in redirected text or NDJSON.
+On a text terminal, it appears below every frame where it applies.
+The same rule applies to the note about unreadable I/O counters in `top --io`.
 
 Unknown UIDs, usernames, UTC start times, elapsed times, executable paths, working
 directories, and unreadable I/O counters appear as `N/A` in tables, vertical
@@ -581,8 +587,9 @@ CPU and disk I/O use the sample length set by `--sample MS` (default 500 ms).
 
 #### `summary` JSON
 
-`summary --output json` and `summary --output ndjson` both write one JSON
-object on a single line. No value is `null`.
+`summary --output json` writes one JSON object on a single line.
+`summary --output ndjson` writes one such line per report, including empty
+reports under `--watch`. No value is `null`.
 
 | Key | Type and unit | Meaning |
 | :--- | :--- | :--- |

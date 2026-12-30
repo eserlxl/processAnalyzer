@@ -5,6 +5,7 @@
 #define CLI_SUMMARY_H
 
 #include <cstddef>
+#include <iostream>
 #include <map>
 #include <string>
 #include <string_view>
@@ -30,7 +31,8 @@ struct ProcessSummary {
 
 // Render the summary: a labelled human report, or a single-line JSON object
 // when asJson is true (for piping into automation).
-void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string_view reportTime = {});
+void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string_view reportTime = {},
+                         std::ostream& out = std::cout);
 
 } // namespace process_analyzer
 

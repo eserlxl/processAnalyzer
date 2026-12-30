@@ -69,13 +69,15 @@ Set the sample length in whole milliseconds (1\-2147483647).
 The default is 500 for \fBtop\fR and \fBtop \-\-io\fR, and 200 for CPU usage and all rates in \fBsystem\fR.
 CPU time counts in clock ticks (usually 10 ms each), so very short samples give coarse percentages.
 .IP "\fB\-\-watch\fR [\fISECONDS\fR]"
-Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
-If a sample takes longer, the next report starts immediately after the last one.
-Both commands fit each text frame to the terminal window when its size is known.
+Refresh \fBsystem\fR, \fBtop\fR, or \fBsummary\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
+If a report takes longer, the next starts immediately.
+All three commands fit each text frame to the terminal window when its size is known.
 \fBtop\fR keeps the highest-ranked processes in view.
 Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.
 Use \fB\-\-output ndjson\fR to flush each complete report without blank lines or screen controls, even on a terminal.
-The watch continues after an empty ranking.
+\fBtop\fR and \fBsummary\fR check the filters for every report and keep watching when nothing matches.
+\fBsummary\fR prints zero totals in that case.
+Each note appears once in redirected text or NDJSON and below each affected frame on a text terminal.
 \fB\-\-watch\fR cannot be combined with \fB\-\-output json\fR.
 .IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
 Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.

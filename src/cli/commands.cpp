@@ -198,7 +198,6 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
 }
 
 // An empty search does not prove that there is no such process.
-// To be called behind the output, because `top --watch` clears the terminal just before it.
 void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, const ProcessAnalyzer& analyzer,
                     std::ostream& notes = std::cerr) {
     for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
@@ -717,27 +716,63 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     });
 }
 
+int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& analyzer,
+                        const ProcessFilter& filter, const auto& writeReport) {
+    const bool watchText = !args.outputFormat && args.watchIntervalSeconds;
+    const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
+    std::set<std::string> notesShown;
+    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
+        std::ostringstream out;
+        out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
+        std::stringstream notes;
+        const int rc = writeReport(out, notes);
+        if (rc == ExitStatus::error) return rc;
+        if (rc == ExitStatus::noMatch) explainNoMatch(args, filter, analyzer, notes);
+
+        // Clearing the screen also clears the notes below the previous report.
+        std::string messages;
+        for (std::string note; std::getline(notes, note);) {
+            if (repeatNotes || notesShown.insert(note).second) messages += note + '\n';
+        }
+        const auto size = watchText ? beginWatchFrame(firstFrame) : std::nullopt;
+        if (size && !args.noTruncateCmdline) {
+            std::cout << fitReport(out.view(), availableRows(*size, messages), size->ws_col, args.command == "top");
+        } else {
+            std::cout << out.view();
+        }
+        if (!messages.empty()) std::cerr << messages;
+        if (args.outputFormat == "ndjson" && args.watchIntervalSeconds && out.view().empty()) {
+            // An empty ranking writes no bytes, so a flush cannot detect a closed pipe.
+            pollfd output{.fd = STDOUT_FILENO, .events = 0, .revents = 0};
+            if (::poll(&output, 1, 0) > 0) {
+                std::cout.setstate(std::ios::badbit);
+                errno = output.revents == POLLNVAL ? EBADF : EPIPE;
+                return ExitStatus::error;
+            }
+        }
+        return rc;
+    });
+}
+
 int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
-    const bool asJson = args.outputFormat.has_value();
-    const auto reportTime = asJson ? currentReportTime() : "";
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
-    const auto processes = analyzer.queryProcesses(filter);
-    if (!processes) {
-        std::cerr << "Error reading process snapshot: " << errorMessage(processes.error()) << "\n";
-        return ExitStatus::error;
-    }
-    if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
-        return ExitStatus::error;
-    }
-    printProcessSummary(summarizeProcesses(*processes), asJson, reportTime);
-    if (processes->empty()) {
-        explainNoMatch(args, filter, analyzer);
-        return ExitStatus::noMatch;
-    }
-    return ExitStatus::ok;
+    const bool asJson = args.outputFormat.has_value();
+    return repeatProcessFrames(args, analyzer, filter, [&](std::ostream& out, std::ostream&) {
+        const auto reportTime = asJson ? currentReportTime() : "";
+        const auto processes = analyzer.queryProcesses(filter);
+        if (!processes) {
+            std::cerr << "Error reading process snapshot: " << errorMessage(processes.error()) << "\n";
+            return ExitStatus::error;
+        }
+        if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
+            return ExitStatus::error;
+        }
+        printProcessSummary(summarizeProcesses(*processes), asJson, reportTime, out);
+        return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
+    });
 }
 
 int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
@@ -755,8 +790,6 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool ndjson = args.outputFormat == "ndjson";
     const bool asJson = asArray || ndjson;
     const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter;
-    const bool watchText = !asJson && args.watchIntervalSeconds.has_value();
-    const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     auto columns = args.selectedColumns;
     if (columns.empty()) columns.emplace_back("name");
     std::erase(columns, "pid");
@@ -774,10 +807,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return asJson ? topJsonFields(columns, info)
                       : topTableFields(columns, fieldWidth, &info, args.noTruncateCmdline);
     };
-    bool noteShown = false;
-    std::set<std::string> notesShown;
 
-    const auto runTopOnce = [&](std::ostream& out, std::string& messages) {
+    const auto runTopOnce = [&](std::ostream& out, std::ostream& notes) {
         const auto reportTime = ndjson ? currentReportTime() : "";
         const auto beginObject = [&](std::size_t index, int pid) {
             if (asArray && index != 0) out << ", ";
@@ -925,48 +956,18 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             ++shown;
         }
-        // The next text frame clears the note as well.
-        if (args.topByIo && (!noteShown || repeatNotes)
-            && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
-            noteShown = true;
-            messages = "Note: some processes come last because their disk I/O cannot be read. "
-                       "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
+        if (args.topByIo && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
+            notes << "Note: some processes come last because their disk I/O cannot be read. "
+                     "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
         }
         return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
 
-    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
-        std::ostringstream out;
-        out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
-        std::string messages;
+    return repeatProcessFrames(args, analyzer, filter, [&](std::ostream& out, std::ostream& notes) {
         if (asArray) out << '[';
         // A single report by memory needs no sample, and it can list every process with its whole command line.
-        const int rc = runTopOnce(args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out, messages);
-        if (rc == ExitStatus::error) return rc;
+        const int rc = runTopOnce(args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out, notes);
         if (asArray) out << "]\n";
-        if (rc == ExitStatus::noMatch) {
-            std::stringstream notes;
-            explainNoMatch(args, filter, analyzer, notes);
-            for (std::string note; std::getline(notes, note);) {
-                if (notesShown.insert(note).second || repeatNotes) messages += note + '\n';
-            }
-        }
-        const auto size = watchText ? beginWatchFrame(firstFrame) : std::nullopt;
-        if (size && !args.noTruncateCmdline) {
-            std::cout << fitReport(out.view(), availableRows(*size, messages), size->ws_col, /*processTable=*/true);
-        } else {
-            std::cout << out.view();
-        }
-        if (!messages.empty()) std::cerr << messages;
-        if (ndjson && args.watchIntervalSeconds && rc == ExitStatus::noMatch) {
-            // An empty ranking writes no bytes, so a flush cannot detect a closed pipe.
-            pollfd output{.fd = STDOUT_FILENO, .events = 0, .revents = 0};
-            if (::poll(&output, 1, 0) > 0) {
-                std::cout.setstate(std::ios::badbit);
-                errno = output.revents == POLLNVAL ? EBADF : EPIPE;
-                return ExitStatus::error;
-            }
-        }
         return rc;
     });
 }

@@ -299,7 +299,8 @@ TEST_F(OptionScopeTest, ChecksCommandOptions) {
           {{"--help"}, {"-h"}, {"--version"}, {"-V"}});
     check({"list", "name", "user", "top"}, {{"--count", "1"}});
     check({"top"}, {{"--io"}, {"--mem"}});
-    check({"system", "top"}, {{"--watch"}, {"--sample", "1"}});
+    check({"system", "top"}, {{"--sample", "1"}});
+    check({"system", "top", "summary"}, {{"--watch"}});
     check({"show", "list", "name", "user", "top", "summary"}, {{"--pid", "2"}, {"-p", "2"}});
     check({"list", "name", "user"}, {{"--sort-by", "pid"}, {"--sort-order", "desc"}, {"--brief"}, {"-b"}});
     for (const auto& [option, value] : connectionFilters) {
@@ -410,11 +411,9 @@ TEST_F(OptionScopeTest, RefusesRepeatedFiltersAndKeepsLastNonFilter) {
         }
         const auto ndjson = parseCommand({command, "-o", "csv", "--output=NDJSON"});
         EXPECT_TRUE(ndjson && ndjson->outputFormat == "ndjson");
-        if (command != "summary") {
-            expectParse({command, "-o", "json", "--watch", "--output=ndjson"});
-            expectParse({command, "-o", "ndjson", "--watch", "-o", "json"},
-                        {"--watch cannot be combined with --output json", "Use --output ndjson"});
-        }
+        expectParse({command, "-o", "json", "--watch", "--output=ndjson"});
+        expectParse({command, "-o", "ndjson", "--watch", "-o", "json"},
+                    {"--watch cannot be combined with --output json", "Use --output ndjson"});
         const auto error = " cannot be used with the '" + command + "' command.";
         expectParse({command, "--output=json", "-o", "CSV"}, {"-o CSV" + error});
         expectParse({command, "-o", "table", "--help"}, {"-o table" + error});
@@ -529,6 +528,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"top", "--user", "www-data", "--count", "10"},
         {"top", "--local-port", "8080", "--watch"},
         {"summary"},
+        {"summary", "--name", "worker", "--watch", "5"},
         {"summary", "--net-state", "established"},
         {"summary", "--output", "json"},
         {"signal", "4242", "TERM"},
@@ -930,6 +930,7 @@ TEST(PrintUsageTest, DocumentsSummaryCommand) {
     const auto summary = out.find("  summary ");
     ASSERT_NE(summary, std::string::npos);
     EXPECT_TRUE(out.contains("system and summary write one object per report with report_time."));
+    EXPECT_TRUE(std::regex_search(out, std::regex(R"(\n  --watch [^\n]*summary)")));
     EXPECT_NE(out.find("readable processes", summary), std::string::npos);
     EXPECT_NE(out.find("shared pages", summary), std::string::npos);
 }
@@ -1002,6 +1003,15 @@ TEST(ArgsTest, ParseSummaryCommand) {
     const auto parsed = parseCommand({"summary"});
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->command, "summary");
+    EXPECT_FALSE(parsed->watchIntervalSeconds);
+
+    const auto watch = parseCommand({"summary", "--watch", "-o", "ndjson"});
+    ASSERT_TRUE(watch);
+    EXPECT_EQ(watch->watchIntervalSeconds, 2);
+    EXPECT_EQ(watch->outputFormat, "ndjson");
+    const auto interval = parseCommand({"summary", "--watch=5"});
+    ASSERT_TRUE(interval);
+    EXPECT_EQ(interval->watchIntervalSeconds, 5);
 }
 
 TEST(HasStaticProcessFilterTest, DistinguishesZeroFromNoFilter) {
@@ -1581,6 +1591,7 @@ TEST_F(NetworkOptionTest, ReportsInvalidSeparateValuesWithTheirOptionAndRange) {
     for (const auto* value : {"0", "0.5", ".5", "+.5", "-.5", "2147483648"}) {
         const auto quotedValue = "'" + std::string(value) + "'";
         expectRejection({"system", "--watch", value}, {"--watch", quotedValue, watchHint});
+        expectRejection({"summary", "--watch", value}, {"--watch", quotedValue, watchHint});
         expectRejection({"pid", "42", "--perf", value}, {"--perf", quotedValue, perfHint});
         expectRejection({"top", "--sample", value}, {"--sample", quotedValue, perfHint});
     }
@@ -1707,9 +1718,6 @@ TEST_F(OptionValueTest, ReportCommandsSuggestJsonAndNdjson) {
             expectRejection({command, "-o", format},
                             {std::format("-o {} cannot be used with the '{}' command.", format, command), hint});
         }
-    }
-    expectRejection({"summary", "--watch", "-o", "ndjson"}, {"--watch cannot be used with the 'summary' command."});
-    for (const auto* command : {"top", "system"}) {
         expectRejection({command, "--watch", "-o", "json"},
                         {"--watch cannot be combined with --output json", "Use --output ndjson"});
         expectRejection({command, "--output=csv", "--watch"}, {"--output csv", hint, "Only ndjson works with --watch."});

@@ -95,7 +95,7 @@ namespace {
         {.name = "--affinity", .commands = inspectionCommands, .flag = &ParsedArguments::showAffinity},
         {.name = "--perf", .commands = inspectionCommands},
         {.name = "--sample", .commands = " system top "},
-        {.name = "--watch", .commands = " system top "},
+        {.name = "--watch", .commands = " system top summary "},
         {.name = "--count", .commands = " list name user top "},
         {.name = "--io", .commands = " top ", .flag = &ParsedArguments::topByIo},
         {.name = "--mem", .commands = " top ", .flag = &ParsedArguments::topByMem},
@@ -542,7 +542,7 @@ void printUsage() {
               << "  -V, --version            Show the program version\n"
               << "  --sample <MS>            Sample for MS milliseconds (default 500 for top, 200 for system)\n"
               << "                           Use whole milliseconds from 1 to 2147483647. Excludes --mem.\n"
-              << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
+              << "  --watch [SECONDS]        Refresh system, top or summary every SECONDS (whole seconds, default 2)\n"
               << "                           Use --output ndjson for a stream. Cannot use --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
               << "\nListing options for list, name and user:\n";
@@ -626,8 +626,7 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         if (reportCommand) {
             std::cerr << "Error: " << outputOption << ' ' << (outputValue.empty() ? "''" : outputValue)
                       << " cannot be used with the '" << args.command << "' command. Omit --output for text. "
-                      << "Use --output json or --output ndjson."
-                      << (args.command == "summary" ? "\n" : " Only ndjson works with --watch.\n");
+                      << "Use --output json or --output ndjson. Only ndjson works with --watch.\n";
         } else {
             std::cerr << "Error: Invalid output format '" << outputValue
                       << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";

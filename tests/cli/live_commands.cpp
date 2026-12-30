@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
-// The commands that measure over time: top, system, --watch and show --perf.
+// The commands that measure over time: top, system, summary and show --perf.
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
@@ -990,7 +990,7 @@ TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
     mockProc.createFileAt("mounts", "");
     args.topCount = 1;
     for (const auto& [command, byIo, noMatch] : {
-             std::tuple{"top", true, false}, {"system", false, false}, {"top", false, true},
+             std::tuple{"top", true, false}, {"system", false, false}, {"top", false, true}, {"summary", false, true},
          }) {
         SCOPED_TRACE(command);
         args.command = command;
@@ -1008,14 +1008,18 @@ TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
             EXPECT_TRUE(err.str().starts_with("Note: ")) << err.str();
             EXPECT_EQ(std::ranges::count(err.str(), '\n'), 2) << err.str(); // One note and the write error.
         }
-        if (noMatch) {
+        if (noMatch && args.command == "top") {
             EXPECT_EQ(frames.first, "");
             EXPECT_EQ(frames.str(), "");
             continue;
         }
-        const auto fields = byIo
-            ? R"("pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": 0, "name": "parent")"
-            : R"("disk_usage": \[\])";
+        std::string fields = R"("disk_usage": \[\])";
+        if (byIo) {
+            fields = R"("pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": 0, "name": "parent")";
+        } else if (args.command == "summary") {
+            fields = R"("process_count": 0, "by_state": \{\}, "zombie_count": 0, )"
+                     R"("total_threads": 0, "total_rss_kb": 0, "total_vm_kb": 0)";
+        }
         const std::regex row(std::string(R"re(\{"report_time": "(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", )re")
                              + fields + R"(\}\n)");
         const std::string second = frames.str();
@@ -1059,14 +1063,12 @@ TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
         fs::path moved;
     };
 
-    for (const auto* command : {"top", "system"}) {
+    for (const auto* command : {"top", "system", "summary"}) {
         SCOPED_TRACE(command);
         populateSystemTree();
         args.command = command;
         err.str("");
-        const fs::path sampled = std::string_view(command) == "top"
-            ? analyzer.getProcPath()
-            : analyzer.getProcPath() / "stat";
+        const fs::path sampled = args.command == "system" ? analyzer.getProcPath() / "stat" : analyzer.getProcPath();
         FrameBuffer buffer(sampled);
         const ScopedCoutBuf redirect(&buffer);
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
@@ -1428,6 +1430,26 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     const std::string addressNote = "Note: '--io' was taken as the text of --remote-addr.\n";
     EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + addressNote + clear + ranking + addressNote + "\033[2J");
     EXPECT_EQ(screen("\n\n", false), ranking + addressNote + "\n" + ranking + "\n");
+
+    const auto summary = parseCommand({"summary", "--user", "no such account"});
+    ASSERT_TRUE(summary);
+    args = *summary;
+    EXPECT_EQ(runInFile(), ExitStatus::noMatch);
+    const auto full = out.str();
+    args.watchIntervalSeconds = 0;
+    EXPECT_EQ(screen("\n=== Process Summary", false), full + note + "\n" + full + "\n=== Process Summary");
+
+    // Leave three rows for the wrapped note and one for the cursor.
+    setWindow(8, 20);
+    const ScopedStderrFd stderrFd(terminalFd());
+    const auto frames = screen("\n\033[2J", true);
+    ASSERT_TRUE(frames.starts_with(clear) && frames.contains(note)) << frames;
+    const auto frame = frames.substr(clear.size(), frames.find(note) - clear.size());
+    EXPECT_EQ(frames, clear + frame + note + clear + frame + note + "\033[2J");
+    EXPECT_EQ(std::ranges::count(frame, '\n'), 4) << frame;
+    EXPECT_TRUE(frame.contains("Total processes: 0")) << frame;
+    std::istringstream lines(frame);
+    for (std::string line; std::getline(lines, line);) EXPECT_LE(line.size(), 20U) << line;
 }
 
 TEST_F(WatchFrameTest, RedirectedTopNotesSkippedProcessesWhenAccessChanges) {
@@ -1480,11 +1502,15 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
 TEST_F(WatchFrameTest, EmptyProcFolderStopsWatchAndLeavesScreenIntact) {
     MockProc emptyProc{"empty_watch_proc"};
     ProcessAnalyzer empty(emptyProc.getPath());
-    args.command = "top";
-    args.topByMem = true;
-    EXPECT_EQ(runOnTerminal(empty), ExitStatus::error);
-    EXPECT_EQ(err.str(), "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n");
-    EXPECT_TRUE(out.str().empty()) << out.str();
+    for (const auto* command : {"top", "summary"}) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        args.topByMem = args.command == "top";
+        err.str("");
+        EXPECT_EQ(runOnTerminal(empty), ExitStatus::error);
+        EXPECT_EQ(err.str(), "Error: no process can be read in " + emptyProc.getPath() + ". Is it mounted?\n");
+        EXPECT_TRUE(out.str().empty()) << out.str();
+    }
 }
 
 TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
@@ -1516,7 +1542,7 @@ TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
     populateSystemTree();
     args.watchIntervalSeconds.reset();
     for (const auto& [command, byMemory] : std::to_array<std::pair<const char*, bool>>({
-             {"system", false}, {"top", false}, {"top", true},
+             {"system", false}, {"top", false}, {"top", true}, {"summary", false},
          })) {
         SCOPED_TRACE(command);
         out.str("");
@@ -1659,6 +1685,7 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
     for (const auto& [command, byMemory, name, value] : {
              std::tuple{"system", false, "", "87.65"}, {"top", false, "", "newcomer"},
              {"top", false, "newcomer", "newcomer"}, {"top", true, "newcomer", "newcomer"},
+             {"summary", false, "newcomer", "\n\n=== Process Summary ===\nTotal processes:  1\n"},
          }) {
         SCOPED_TRACE(std::format("{} {} {}", command, byMemory ? "--mem" : "", name));
         populateSystemTree();
@@ -1670,6 +1697,9 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
         const ScopedCoutBuf redirect(&frames);
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
         EXPECT_TRUE(frames.str().contains(value)) << frames.str();
+        if (args.command == "summary") {
+            EXPECT_TRUE(frames.view().starts_with("=== Process Summary ===\nTotal processes:  0\n")) << frames.str();
+        }
     }
 
     mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
