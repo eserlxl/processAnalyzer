@@ -506,6 +506,7 @@ TEST_F(OptionScopeTest, RefusesUnsupportedOptionBeforeJudgingValue) {
     expectParse({"top", "--network", "8080"}, {"--network cannot be used with the 'top' command."});
     expectParse({"show", "1", "--open-file"}, {"--open-file cannot be used with the 'show' command. Did you mean --open-files?"});
     expectParse({"top", "--open-files"}, {"--open-files cannot be used with the 'top' command. Did you mean --open-file?"});
+    expectParse({"top", "--open-file=a", "--open-files"}, {"--open-files cannot be used with the 'top' command.\n"});
     expectParse({"system", "--open-file"}, {"--open-file cannot be used with the 'system' command.\n"});
 }
 

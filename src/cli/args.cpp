@@ -802,7 +802,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             } else {
                 std::cerr << "Error: " << arg << " cannot be used with the '" << args.command << "' command.";
                 if (arg == "--open-file" && inspectionCommands.contains(paddedCommand)) std::cerr << " Did you mean --open-files?";
-                if (arg == "--open-files" && filterCommands.contains(paddedCommand)) std::cerr << " Did you mean --open-file?";
+                if (arg == "--open-files" && filterCommands.contains(paddedCommand) && !seenFilters.contains("--open-file")) {
+                    std::cerr << " Did you mean --open-file?";
+                }
                 std::cerr << '\n';
             }
             return std::nullopt;
