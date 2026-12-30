@@ -703,7 +703,7 @@ ChildProcess::ChildProcess() {
     // fork() blocks every signal until it returns in the child. This read ends when the child is past that.
     starting.close();
     char none = 0;
-    static_cast<void>(::read(ready.get(), &none, sizeof none));
+    while (::read(ready.get(), &none, sizeof none) < 0 && errno == EINTR) {}
 }
 
 ChildProcess::~ChildProcess() {
