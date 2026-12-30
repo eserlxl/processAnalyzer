@@ -1339,11 +1339,13 @@ TEST_F(OptionValueTest, RejectsInvalidPidLists) {
          })) {
         expectRejection({"list", "--pid", list}, {std::format("Invalid PID '{}'", part)});
     }
-    for (const auto& words : std::to_array<std::vector<std::string>>({
-             {"show", "1,2"}, {"show", "--pid=1,2"}, {"show", "-p", "1,2"}, {"pid", "1,2"},
-             {"signal", "1,2", "0"}, {"renice", "1,2", "5"}, {"affinity", "1,2", "0"},
-         })) {
-        expectRejection(words, {words.front(), "one PID", "1,2"});
+    for (const std::string value : {"1,2", "1,1"}) {
+        for (const auto& words : std::to_array<std::vector<std::string>>({
+                 {"show", value}, {"show", "--pid=" + value}, {"show", "-p", value}, {"pid", value},
+                 {"signal", value, "0"}, {"renice", value, "5"}, {"affinity", value, "0"},
+             })) {
+            expectRejection(words, {words.front(), "one PID", value});
+        }
     }
 }
 

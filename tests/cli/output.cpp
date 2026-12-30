@@ -706,6 +706,13 @@ TEST(OutputTest, ForestShowsSelectedColumnsBeforeTheName) {
     check({"list", "--columns", "pid", "--no-truncate-cmdline"},
           "PID      NAME                     \n-------- -------------------------\n"
           "100      parent  parent\n200        worker  worker\n");
+
+    mockProc.buildProcess(300).withName("cycleA").withParent(301).withStatusField("VmRSS", "40 kB").create();
+    mockProc.buildProcess(301).withName("cycleB").withParent(300).withStatusField("VmRSS", "50 kB").create();
+    check({"list", "--columns", "rss,pid"},
+          std::string(table) +
+          "50         301      cycleB\n"
+          "40         300        cycleA\n");
 }
 
 // A process whose ppid is not in the displayed set roots its own subtree, and a

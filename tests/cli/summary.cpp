@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -74,12 +75,19 @@ TEST(SummaryTest, PrintsCompleteJsonForTwoStates) {
         makeProc("Z", 2, 100, 1000),
         makeProc("R", 1, 50, 500),
     };
-    testing::internal::CaptureStdout();
-    printProcessSummary(summarizeProcesses(procs), /*asJson=*/true);
-    const std::string out = testing::internal::GetCapturedStdout();
+    const std::string expected = "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"Z\": 1}, \"zombie_count\": 1, "
+                                 "\"total_threads\": 3, \"total_rss_kb\": 150, \"total_vm_kb\": 1500}\n";
+    const ProcessSummary summary = summarizeProcesses(procs);
 
-    EXPECT_EQ(out, "{\"process_count\": 2, \"by_state\": {\"R\": 1, \"Z\": 1}, \"zombie_count\": 1, "
-                   "\"total_threads\": 3, \"total_rss_kb\": 150, \"total_vm_kb\": 1500}\n");
+    testing::internal::CaptureStdout();
+    printProcessSummary(summary, /*asJson=*/true);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), expected);
+
+    std::ostringstream stream;
+    testing::internal::CaptureStdout();
+    printProcessSummary(summary, /*asJson=*/true, "", stream);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "");
+    EXPECT_EQ(stream.str(), expected);
 }
 
 TEST(SummaryTest, MemoryTotalsExceedSigned32Bits) {

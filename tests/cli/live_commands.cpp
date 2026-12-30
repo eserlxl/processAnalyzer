@@ -1094,14 +1094,39 @@ TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
 }
 
 TEST_F(WatchFrameTest, ClearsTheTerminalBeforeEveryFrame) {
-    args.command = "top";
-    args.topByMem = true;
-    const std::string start = "=== Top processes by resident memory ===\n";
-    StopOnSecondMarkerBuf frames(start);
-    const ScopedCoutBuf redirect(&frames);
-    EXPECT_EQ(runOnTerminal(), ExitStatus::error);
-    EXPECT_TRUE(frames.str().starts_with("\033[2J\033[H" + start)) << frames.str();
-    EXPECT_TRUE(frames.str().ends_with("\n\033[2J\033[H" + start)) << frames.str();
+    for (const auto& [command, byMemory, start] : {
+             std::tuple{"top", true, "=== Top processes by resident memory ===\n"},
+             std::tuple{"summary", false, "=== Process Summary ===\n"},
+         }) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        args.topByMem = byMemory;
+        err.str("");
+        StopOnSecondMarkerBuf frames(start);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        EXPECT_TRUE(frames.str().starts_with(std::string("\033[2J\033[H") + start)) << frames.str();
+        EXPECT_TRUE(frames.str().ends_with(std::string("\n\033[2J\033[H") + start)) << frames.str();
+    }
+}
+
+TEST_F(WatchFrameTest, SummaryFitsTheTerminalWithoutNotes) {
+    setWindow(5, 20);
+    args.command = "summary";
+    args.iterations = 2;
+    const std::string clear = "\033[2J\033[H";
+    EXPECT_EQ(runOnTerminal(), ExitStatus::ok);
+    EXPECT_TRUE(err.str().empty()) << err.str();
+    ASSERT_TRUE(out.str().starts_with(clear)) << out.str();
+    const auto second = out.str().find(clear, clear.size());
+    ASSERT_NE(second, std::string::npos) << out.str();
+    const auto frame = out.str().substr(clear.size(), second - clear.size());
+    EXPECT_EQ(out.str(), clear + frame + clear + frame);
+    EXPECT_EQ(std::ranges::count(frame, '\n'), 4) << frame;
+    std::istringstream lines(frame);
+    for (std::string line; std::getline(lines, line);) {
+        EXPECT_LE(line.size(), 20U) << line;
+    }
 }
 
 TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
@@ -1565,6 +1590,35 @@ TEST_F(WatchFrameTest, WatchSurvivesNoMatchAndStopsOnFailure) {
     check("=== Process Summary ===\nTotal processes:  1\n");
 }
 
+TEST_F(WatchFrameTest, WatchIterationsStopAfterFirstWriteError) {
+    class FailFirstFlushBuf : public std::stringbuf {
+    public:
+        explicit FailFirstFlushBuf(ProcessAnalyzer& target) : source(target) {}
+
+    protected:
+        int sync() override {
+            source = ProcessAnalyzer(source.getProcPath() / "absent");
+            return -1;
+        }
+
+    private:
+        ProcessAnalyzer& source;
+    };
+    for (const auto& [command, byMemory] : {std::pair{"summary", false}, {"top", true}}) {
+        SCOPED_TRACE(command);
+        analyzer = ProcessAnalyzer(mockProc.getPath());
+        args.command = command;
+        args.topByMem = byMemory;
+        args.iterations = 3;
+        err.str("");
+        FailFirstFlushBuf buffer(analyzer);
+        const ScopedCoutBuf redirect(&buffer);
+        EXPECT_EQ(runInFile(), ExitStatus::error);
+        EXPECT_TRUE(err.str().starts_with("Error: cannot write the output")) << err.str();
+        EXPECT_EQ(std::ranges::count(err.str(), '\n'), 1) << err.str();
+    }
+}
+
 TEST_F(WatchFrameTest, ReportWithoutWatchLeavesTheScreenIntact) {
     populateSystemTree();
     args.watchIntervalSeconds.reset();
@@ -1897,9 +1951,11 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
 
     // A high CPU share must still show up, without moving the parent ahead of the worker.
     mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .utime = hoursOfTicks});
-    const auto first = serveFirstReads(analyzer.getProcPath() / "100/stat",
-                                       MockProc::ProcStatData{.pid = parentPid, .comm = "parent"}.toString());
-    EXPECT_EQ(runCommand(args, analyzer), 0);
+    {
+        const auto first = serveFirstReads(analyzer.getProcPath() / "100/stat",
+                                           MockProc::ProcStatData{.pid = parentPid, .comm = "parent"}.toString());
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+    }
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
     EXPECT_TRUE(std::regex_search(out.str(), std::regex(
         R"(0             0     0\.0  worker\n100                N/A           N/A +[1-9]\d*\.\d  parent\n$)"))) << out.str();
@@ -1907,12 +1963,18 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     out.str("");
     err.str("");
     args.outputFormat = "json";
-    EXPECT_EQ(runCommand(args, analyzer), 0);
+    {
+        const auto second = serveFirstReads(analyzer.getProcPath() / "100/stat",
+                                            MockProc::ProcStatData{.pid = parentPid, .comm = "parent"}.toString());
+        EXPECT_EQ(runCommand(args, analyzer), 0);
+    }
     EXPECT_TRUE(err.str().starts_with(note)) << err.str();
-    EXPECT_EQ(out.str(), "[{\"pid\": 200, \"read_bytes_per_sec\": 0, \"write_bytes_per_sec\": 0, "
-                         "\"cpu_percent\": 0, \"name\": \"worker\"}, "
-                         "{\"pid\": 100, \"read_bytes_per_sec\": null, \"write_bytes_per_sec\": null, "
-                         "\"cpu_percent\": 0, \"name\": \"parent\"}]\n");
+    std::smatch match;
+    const auto json = out.str();
+    ASSERT_TRUE(std::regex_match(json, match, std::regex(
+        R"re(\[\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": 0, "name": "worker"\}, )re"
+        R"re(\{"pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "cpu_percent": ([0-9.eE+-]+), "name": "parent"\}\]\n)re"))) << json;
+    EXPECT_GT(std::stod(match[1]), 0.0) << json;
 
     // The note matters most when the limit hides these processes.
     out.str("");
@@ -1933,6 +1995,27 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     err.str("");
     mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     expectSuccess(); // no note
+}
+
+TEST_F(CliCommandsTest, TopByIoBreaksTiesByPidNotCpu) {
+    mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .utime = hoursOfTicks});
+    args.command = "top";
+    args.topByIo = true;
+    args.sampleDurationMs = 1;
+    args.outputFormat = "json";
+    {
+        const auto first = serveFirstReads(analyzer.getProcPath() / "200/stat",
+                                           MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString());
+        expectSuccess();
+    }
+    std::smatch match;
+    const auto json = out.str();
+    ASSERT_TRUE(std::regex_match(json, match, std::regex(
+        R"re(\[\{"pid": 100, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": 0, "name": "parent"\}, )re"
+        R"re(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": ([0-9.eE+-]+), "name": "worker"\}\]\n)re"))) << json;
+    EXPECT_GT(std::stod(match[1]), 0.0) << json;
 }
 
 TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {

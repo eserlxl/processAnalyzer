@@ -32,6 +32,7 @@
 #include <system_error>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <thread>
 #include <tuple>
@@ -634,6 +635,11 @@ TEST_F(CommandLineFilterTest, TextFiltersLeaveOutThisProgram) {
     ASSERT_TRUE(byPid);
     EXPECT_EQ(commandOutput(mockRootPath, *byPid), "200\n");
 
+    mockProc->createFdDir(workerPid, {{3, "socket:[10001]"}});
+    mockProc->createSocketTable(workerPid, "tcp",
+        "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 10001\n");
+    expectPid("--local-addr", "0.0.0.0", workerPid);
+
     // All three command lines match. The name leaves out one process, the link `self` another.
     const auto both = parseCommand(
         {"name", "er", "--cmdline-regex", "batch|data", "--field", "pid"});
@@ -1009,6 +1015,24 @@ TEST_F(RegexFilterTest, SearchesLongTextsInTime) {
     for (const auto* pattern : {"x+(?=.*!)y", "x*(?=.*!)y", "x{2,}(?=.*!)y"}) {
         SCOPED_TRACE(pattern);
         expectInTime(pattern, std::string(shortLength, 'x') + '!', "");
+    }
+}
+
+TEST_F(RegexFilterTest, AddressRegexesUsePolynomialMatcher) {
+    mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
+    mockProc.createSocketTable(workerPid, "tcp6",
+        "header\n"
+        "0: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1F90 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0050 01 "
+        "00000000:00000000 00:00000000 00000000 1000 0 10001\n");
+    constexpr itimerval cpuLimit{.it_interval = {}, .it_value = {.tv_sec = 0, .tv_usec = 300'000}};
+    for (const auto* option : {"--local-addr-regex", "--remote-addr-regex"}) {
+        SCOPED_TRACE(option);
+        const auto parsed = parseCommand({"list", option, "([0-9a-f:]+)+!", "--field", "pid"});
+        ASSERT_TRUE(parsed);
+        EXPECT_EXIT({
+            ::setitimer(ITIMER_VIRTUAL, &cpuLimit, nullptr);
+            ::_exit(runCommand(*parsed, analyzer) == ExitStatus::noMatch && out.str().empty() ? 0 : 1);
+        }, testing::ExitedWithCode(0), "");
     }
 }
 
