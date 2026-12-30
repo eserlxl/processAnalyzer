@@ -48,25 +48,27 @@ TEST_F(StreamQueryProcessesTest, FilterOnlyReturnsMatchingProcesses) {
 }
 
 TEST_F(StreamQueryProcessesTest, PidLookupLeavesOtherProcessesAlone) {
-    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
-    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
     const auto otherStat = analyzer.getProcPath() / std::to_string(kPidAlpha) / "stat";
-    ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
-    ASSERT_GE(::inotify_add_watch(events.get(), analyzer.getProcPath().c_str(), IN_ACCESS), 0);
-
     ProcessFilter filter;
     filter.pidFilter = kPidBravo;
-    std::vector<pid_t> pids;
-    for (const auto& info : analyzer.streamQueryProcesses(filter)) {
-        pids.push_back(info.pid);
-    }
-    EXPECT_EQ(pids, std::vector<pid_t>{kPidBravo});
+    bool leftAlone = false;
+    // A program that searches the temporary folder reads this one as well.
+    for (int attempts = 5; !leftAlone && attempts > 0; --attempts) {
+        const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
+        if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+        ASSERT_GE(::inotify_add_watch(events.get(), otherStat.c_str(), IN_OPEN), 0);
+        ASSERT_GE(::inotify_add_watch(events.get(), analyzer.getProcPath().c_str(), IN_ACCESS), 0);
 
-    inotify_event event{};
-    const auto bytesRead = ::read(events.get(), &event, sizeof(event));
-    const int readError = errno;
-    ASSERT_EQ(bytesRead, -1) << "The list of processes or another process was read";
-    EXPECT_EQ(readError, EAGAIN);
+        std::vector<pid_t> pids;
+        for (const auto& info : analyzer.streamQueryProcesses(filter)) {
+            pids.push_back(info.pid);
+        }
+        EXPECT_EQ(pids, std::vector<pid_t>{kPidBravo});
+
+        inotify_event event{};
+        leftAlone = ::read(events.get(), &event, sizeof(event)) == -1 && errno == EAGAIN;
+    }
+    EXPECT_TRUE(leftAlone) << "The list of processes or another process was read";
 }
 
 class StoredStreamTest : public StreamQueryProcessesTest {};

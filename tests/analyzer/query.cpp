@@ -143,25 +143,29 @@ TEST_F(QueryProcessesTest, OpenFileFiltersRequireOneTarget) {
 }
 
 TEST_F(QueryProcessesTest, OpenFileSearchLeavesTargetsAndExcludedProcessesAlone) {
-    const utils::ScopedFd events(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
-    if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
     const auto target = analyzer.getProcPath() / "target";
     mockProc->createFileAt("target", "text");
     mockProc->createFdDir(kPidAlphaA, {{3, target.string()}});
     mockProc->createFdDir(kPidBravo, {{3, target.string()}});
-    for (const auto& path : {target, analyzer.getProcPath() / "20/fd"}) {
-        ASSERT_GE(::inotify_add_watch(events.get(), path.c_str(), IN_OPEN), 0);
-    }
-
     ProcessFilter filter;
     filter.customPredicate = [](const ProcessInfo& process) { return process.pid == kPidAlphaA; };
     filter.openFileContains = "target";
-    const auto result = analyzer.queryProcesses(filter);
-    ASSERT_TRUE(result);
-    EXPECT_EQ(pids(*result), std::vector{kPidAlphaA});
-    inotify_event event{};
-    EXPECT_EQ(::read(events.get(), &event, sizeof(event)), -1);
-    EXPECT_EQ(errno, EAGAIN);
+    bool leftAlone = false;
+    // A program that searches the temporary folder opens the folder of descriptors as well.
+    for (int attempts = 5; !leftAlone && attempts > 0; --attempts) {
+        const utils::ScopedFd events(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+        if (events.get() < 0) GTEST_SKIP() << "No inotify instance is free";
+        for (const auto& path : {target, analyzer.getProcPath() / "20/fd"}) {
+            ASSERT_GE(::inotify_add_watch(events.get(), path.c_str(), IN_OPEN), 0);
+        }
+
+        const auto result = analyzer.queryProcesses(filter);
+        ASSERT_TRUE(result);
+        EXPECT_EQ(pids(*result), std::vector{kPidAlphaA});
+        inotify_event event{};
+        leftAlone = ::read(events.get(), &event, sizeof(event)) == -1 && errno == EAGAIN;
+    }
+    EXPECT_TRUE(leftAlone) << "The target or the descriptors of another process were opened";
 }
 
 TEST_F(QueryProcessesTest, OpenFileSearchSkipsDescriptorsClosedMeanwhile) {
