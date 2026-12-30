@@ -77,7 +77,8 @@ TEST_F(GetSystemActivityStatsTest, ParsesInterruptsByNumber) {
 
 TEST_F(GetSystemActivityStatsTest, MissingStatReturnsError) {
     auto result = analyzer.getSystemActivityStats();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
 }
 
 TEST(SystemActivityRatesTest, ReturnsNonNegativeRates) {

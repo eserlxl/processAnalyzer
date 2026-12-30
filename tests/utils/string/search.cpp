@@ -31,6 +31,8 @@ TEST(StringSearchTest, CaseInsensitiveNonASCII) {
     // These functions are ASCII-only. They should match non-ASCII bytes exactly.
     // They should not lowercase non-ASCII chars.
     EXPECT_TRUE(utils::containsIgnoreCase("Grüße", "üß"));
+    EXPECT_FALSE(utils::containsIgnoreCase("Grüße", "Üß"));
+    EXPECT_FALSE(utils::containsIgnoreCase("job[1]", "job{1}"));
 }
 
 } // namespace

@@ -18,15 +18,16 @@ protected:
 };
 
 TEST_F(GetSystemBootTimeTest, ParsesBootTimeFromStatFile) {
+    // The time needs more than 32 signed bits.
     mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
         "ctxt 54321\n"
-        "btime 1700000000\n"
+        "btime 2147483648\n"
         "processes 678\n");
 
     auto result = analyzer.getSystemBootTimeUnix();
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result.value(), kBootTime);
+    EXPECT_EQ(result.value(), 2147483648LL);
 }
 
 TEST_F(GetSystemBootTimeTest, ParsesBootTimeAfterManyCpus) {

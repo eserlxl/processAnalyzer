@@ -950,6 +950,17 @@ TEST(ArgsTest, ParseNetStateUppercasesInput) {
     EXPECT_EQ(*parsed->networkState, "LISTEN");
 }
 
+TEST(ArgsTest, NetStateAndNetProtocolKeepEachOther) {
+    for (const auto& parsed : {
+             parseCommand({"list", "--net-state", "established", "--net-protocol", "tcp"}),
+             parseCommand({"list", "--net-protocol", "tcp", "--net-state", "established"}),
+         }) {
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->networkState, "ESTABLISHED");
+        EXPECT_EQ(parsed->networkProtocol, "TCP");
+    }
+}
+
 TEST(ArgsTest, ParseTopWithNameAndUserFilters) {
     const auto parsed = parseCommand({"top", "--name", "firefox", "--user", "root"});
     ASSERT_TRUE(parsed);
@@ -1500,8 +1511,10 @@ TEST_F(OptionValueTest, AcceptsUnsignedUidThroughKernelMaximum) {
         ASSERT_TRUE(parsed);
         EXPECT_EQ(parsed->uidFilter, expected);
     }
-    for (const char* input : {"4294967295", "4294967296", "3000000000x", "-1"}) {
-        expectRejection({"list", "--uid", input}, {"Invalid UID", input});
+    for (const std::string input : {"4294967295", "4294967296", "3000000000x", "-1", "", " "}) {
+        const auto message = "Invalid UID '" + input + "'";
+        expectRejection({"list", "--uid", input}, {message});
+        expectRejection({"list", "--uid=" + input}, {message});
     }
 }
 

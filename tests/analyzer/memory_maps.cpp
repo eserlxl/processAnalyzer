@@ -140,12 +140,13 @@ TEST(GetProcessMemoryMapsLiveTest, ReadsFirstAndLastMappedPages) {
 
     const auto maps = ProcessAnalyzer{}.getProcessMemoryMaps(::getpid());
     ASSERT_TRUE(maps.has_value());
-    const auto containsPage = [&maps, pageSize](const char* page) {
+    const auto containsPage = [&maps, pageSize](const char* page, char readPermission) {
         const auto pageStart = reinterpret_cast<std::uintptr_t>(page);
-        return std::ranges::any_of(*maps, [pageStart, pageSize](const MemoryMapInfo& map) {
-            return map.startAddress <= pageStart && pageStart + pageSize <= map.endAddress;
+        return std::ranges::any_of(*maps, [=](const MemoryMapInfo& map) {
+            return map.startAddress <= pageStart && pageStart + pageSize <= map.endAddress &&
+                   map.permissions.starts_with(readPermission);
         });
     };
-    EXPECT_TRUE(containsPage(start));
-    EXPECT_TRUE(containsPage(start + length - pageSize));
+    EXPECT_TRUE(containsPage(start, 'r'));
+    EXPECT_TRUE(containsPage(start + length - pageSize, '-'));
 }

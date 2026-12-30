@@ -26,8 +26,9 @@ protected:
     }
 };
 
-TEST_F(UtilsTest, CoreHeaderProvidesPathAndTimeFunctions) {
+TEST_F(UtilsTest, CoreHeaderProvidesPathStringAndTimeFunctions) {
     EXPECT_FALSE(utils::hasEmbeddedNul("logs/run.txt"));
+    EXPECT_EQ(utils::split("a,b", ',').size(), 2U);
     EXPECT_EQ(utils::formatElapsedTime(1), "1s");
 }
 

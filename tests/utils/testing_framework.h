@@ -241,7 +241,7 @@ public:
 
 private:
     fs::path targetPath;
-    fs::perms originalPerms = fs::perms::unknown;
+    fs::perms originalPerms;
 };
 
 // A child that only waits. Tests that signal or change a process use it and no other.

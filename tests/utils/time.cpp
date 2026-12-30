@@ -4,7 +4,10 @@
 #include "utils/time.h"
 #include <gtest/gtest.h>
 #include <chrono>
+#include <cstdlib>
+#include <ctime>
 #include <latch>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -208,6 +211,22 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
     auto formattedStrEmptyFormat = utils::formatTimestamp(specificTp, "");
     EXPECT_FALSE(formattedStrEmptyFormat.has_value());
     EXPECT_EQ(formattedStrEmptyFormat.error(), utils::make_error_code(utils::UtilsError::invalidArgument));
+}
+
+TEST(TimeUtilsTest, TimestampsStayUtcInAnotherTimeZone) {
+    const char* zone = std::getenv("TZ");
+    const auto previous = zone != nullptr ? std::optional<std::string>{zone} : std::nullopt;
+    // Nine hours east of UTC. This spelling needs no zone file.
+    ASSERT_EQ(::setenv("TZ", "TST-9", 1), 0);
+    ::tzset();
+
+    EXPECT_EQ(utils::formatTimestamp(unixEpochSeconds), "1970-01-01 00:00:00");
+    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::from_time_t(specificDateTimestamp), "%F %T"),
+              "2023-10-27 07:30:00");
+
+    if (previous) ::setenv("TZ", previous->c_str(), 1);
+    else ::unsetenv("TZ");
+    ::tzset();
 }
 
 // The header promises this. The buffer of gmtime() belongs to all threads.

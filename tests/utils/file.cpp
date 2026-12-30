@@ -74,6 +74,17 @@ TEST_F(FileResultTest, ForbiddenReadReturnsPermissionDenied) {
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
+TEST_F(FileResultTest, ReadsThroughDescriptorZeroAndClosesIt) {
+    const fs::path file = testDir / "report.txt";
+    writeFixtureFile(file, "sample");
+    EXPECT_EXIT({
+        ::close(STDIN_FILENO);
+        const auto text = utils::readTextFile(file);
+        const bool closed = ::fcntl(STDIN_FILENO, F_GETFD) == -1 && errno == EBADF;
+        ::_exit(text == "sample" && closed ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
+
 TEST_F(FileResultTest, EmbeddedNulPathIsRejected) {
     const fs::path prefixFile = testDir / "report";
     const std::string originalContent = "keep intact";

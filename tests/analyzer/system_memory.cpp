@@ -48,7 +48,8 @@ TEST_F(GetSystemMemoryInfoTest, ParsesMeminfoFields) {
 
 TEST_F(GetSystemMemoryInfoTest, MissingMeminfoReturnsError) {
     auto result = analyzer.getSystemMemoryInfo();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
 }
 
 TEST_F(GetSystemMemoryInfoTest, RequiresPositiveMemTotal) {

@@ -305,6 +305,14 @@ TEST_F(ScopedPermissionsGuardTest, NestedGuardsRestoreFilePermissions) {
     EXPECT_EQ(fs::status(path).permissions(), original);
 }
 
+TEST_F(ScopedPermissionsGuardTest, ThrowsWhenItCannotChangeThePermissions) {
+    // Not even root can change those of a file in /proc/PID.
+    for (const auto& path : {testDir / "missing", fs::path("/proc/self/stat")}) {
+        SCOPED_TRACE(path);
+        EXPECT_THROW(ScopedPermissionsGuard(path, fs::perms::none), fs::filesystem_error);
+    }
+}
+
 TEST(MockProcIsolationTest, WriteLinkOrFolderIntoImpossiblePathThrowsWithPath) {
     MockProc mock("impossible_path");
     mock.createFileAt("blocker", "regular file");

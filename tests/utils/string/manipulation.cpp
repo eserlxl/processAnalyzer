@@ -3,6 +3,9 @@
 
 #include "gtest/gtest.h"
 #include "utils/string.h"
+#include <clocale>
+#include <string>
+#include <vector>
 
 using namespace process_analyzer;
 
@@ -92,6 +95,21 @@ TEST(StringManipulationTest, ToUpperEmptyString) {
 
 TEST(StringManipulationTest, ToUpperNonASCII) {
     EXPECT_EQ(utils::toUpper("Grüße"), "GRüßE"); // 'ü' and 'ß' are not converted as they are non-ASCII. 
+}
+
+// A program that uses the library may set any locale of the C library.
+class LetterLocaleTest : public testing::Test {
+protected:
+    std::string previous = std::setlocale(LC_CTYPE, nullptr);
+
+    void TearDown() override { std::setlocale(LC_CTYPE, previous.c_str()); }
+};
+
+TEST_F(LetterLocaleTest, CaseStaysAsciiUnderTurkishLocale) {
+    if (std::setlocale(LC_CTYPE, "tr_TR.UTF-8") == nullptr) GTEST_SKIP() << "No Turkish locale is installed";
+    EXPECT_EQ(utils::toLower("INIT"), "init");
+    EXPECT_EQ(utils::toUpper("init"), "INIT");
+    EXPECT_TRUE(utils::containsIgnoreCase("INIT", "init"));
 }
 
 // --- replaceAll ---

@@ -30,7 +30,8 @@ TEST_F(GetSystemLoadAverageTest, ParsesLoadAverageFields) {
 
 TEST_F(GetSystemLoadAverageTest, MissingLoadavgReturnsError) {
     auto result = analyzer.getSystemLoadAverage();
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), utils::UtilsError::fileNotFound);
 }
 
 TEST_F(GetSystemLoadAverageTest, MalformedLoadavgReturnsError) {

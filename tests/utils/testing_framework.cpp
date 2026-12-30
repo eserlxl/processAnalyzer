@@ -653,16 +653,11 @@ void TempDirTest::TearDown() {
 }
 
 ScopedPermissionsGuard::ScopedPermissionsGuard(fs::path path, fs::perms temporaryPerms)
-    : targetPath(std::move(path)) {
-    std::error_code ec;
-    const auto currentPerms = fs::status(targetPath, ec).permissions();
-    if (ec) return;
-    fs::permissions(targetPath, temporaryPerms, fs::perm_options::replace, ec);
-    if (!ec) originalPerms = currentPerms;
+    : targetPath(std::move(path)), originalPerms(fs::status(targetPath).permissions()) {
+    fs::permissions(targetPath, temporaryPerms);
 }
 
 ScopedPermissionsGuard::~ScopedPermissionsGuard() {
-    if (originalPerms == fs::perms::unknown) return;
     std::error_code ec;
     fs::permissions(targetPath, originalPerms, fs::perm_options::replace, ec);
 }

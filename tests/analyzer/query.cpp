@@ -165,19 +165,26 @@ TEST_F(QueryProcessesTest, OpenFileSearchLeavesTargetsAndExcludedProcessesAlone)
 }
 
 TEST_F(QueryProcessesTest, OpenFileSearchSkipsDescriptorsClosedMeanwhile) {
-    mockProc->createFdDir(kPidAlphaA, {{3, "/tmp/a"}, {4, "/tmp/b"}, {5, "/tmp/c"}});
-    const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), kPidAlphaA);
-    ASSERT_TRUE(directory);
-    int targets = 0;
-    const auto found = directory->anyOpenFile(analyzer.getProcPath(), [&](const std::string&) {
-        // The search has listed all three names by now.
-        for (const auto* name : {"3", "4", "5"}) std::filesystem::remove(analyzer.getProcPath() / "10/fd" / name);
-        ++targets;
-        return false;
-    });
-    ASSERT_TRUE(found) << found.error().message();
-    EXPECT_FALSE(*found);
-    EXPECT_EQ(targets, 1);
+    // The order of the names is not known, so each of the two others is closed once and wanted once.
+    for (const auto& [pid, closesLower] : {std::pair{kPidAlphaA, true}, std::pair{kPidBravo, false}}) {
+        SCOPED_TRACE(pid);
+        mockProc->createFdDir(pid, {{3, "/tmp/3"}, {4, "/tmp/4"}, {5, "/tmp/5"}});
+        const auto directory = Internal::ProcessDirectory::open(analyzer.getProcPath(), pid);
+        ASSERT_TRUE(directory);
+        std::vector<std::string> others{"3", "4", "5"};
+        int targets = 0;
+        const auto found = directory->anyOpenFile(analyzer.getProcPath(), [&](const std::string& target) {
+            if (++targets > 1) return target == "/tmp/" + others.back();
+            // The search has listed all three names by now.
+            std::erase(others, target.substr(target.size() - 1));
+            if (!closesLower) std::ranges::reverse(others);
+            EXPECT_TRUE(std::filesystem::remove(analyzer.getProcPath() / std::to_string(pid) / "fd" / others.front()));
+            return false;
+        });
+        ASSERT_TRUE(found) << found.error().message();
+        EXPECT_TRUE(*found);
+        EXPECT_EQ(targets, 2);
+    }
 }
 
 TEST_F(QueryProcessesTest, FilterByPid) {
@@ -225,6 +232,7 @@ TEST_F(QueryProcessesTest, PidFilterStillAppliesOtherFilters) {
     auto result = analyzer.queryProcesses(filter);
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result->empty());
+    EXPECT_EQ(std::ranges::distance(analyzer.streamQueryProcesses(filter)), 0);
 }
 
 namespace {
@@ -720,7 +728,7 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsResourceErrorsAndSkipsVani
 
 TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft) {
     for (const bool sockets : {false, true}) {
-        for (const rlim_t free : {0, 1, 8}) {
+        for (const auto free : std::array<rlim_t, 3>{0, 1, RLIM_INFINITY}) {
             SCOPED_TRACE(std::format("sockets: {}, free descriptors: {}", sockets, free));
             ProcessFilter filter;
             filter.pidFilter = kNetPid;
@@ -730,7 +738,7 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft)
                 filter.openFileContains = "socket:";
             }
             // It runs between the record of the process and the search.
-            filter.customPredicate = [free](const ProcessInfo&) {
+            if (free != RLIM_INFINITY) filter.customPredicate = [free](const ProcessInfo&) {
                 const utils::ScopedFd next(::open("/dev/null", O_RDONLY | O_CLOEXEC));
                 const auto count = static_cast<rlim_t>(next.get()) + free;
                 const rlimit limit{.rlim_cur = count, .rlim_max = count};
@@ -739,7 +747,7 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft)
             };
             EXPECT_EXIT({
                 const auto result = analyzer.queryProcesses(filter);
-                if (free > 1) ::_exit(result && result->size() == 1 ? 0 : 1);
+                if (free == RLIM_INFINITY) ::_exit(result && result->size() == 1 ? 0 : 1);
                 ::_exit(!result && result.error() == std::errc::too_many_files_open ? 0 : 1);
             }, testing::ExitedWithCode(0), "");
         }

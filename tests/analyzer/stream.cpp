@@ -31,16 +31,19 @@ protected:
     }
 };
 
-TEST_F(StreamTest, StreamProcessesYieldsBuiltProcesses) {
+TEST_F(StreamTest, ProcessStreamsYieldBuiltProcesses) {
     constexpr int latePid = 30;
     auto processes = analyzer.streamProcesses();
+    auto queriedProcesses = analyzer.streamQueryProcesses();
     mockProc->buildProcess(latePid).withName("charlie").withParent(1).create();
 
-    std::vector<pid_t> pids;
-    for (const auto& info : processes) {
-        pids.push_back(info.pid);
+    for (auto* stream : {&processes, &queriedProcesses}) {
+        std::vector<pid_t> pids;
+        for (const auto& info : *stream) {
+            pids.push_back(info.pid);
+        }
+        EXPECT_EQ(pids, (std::vector<pid_t>{kPidA, kPidB, latePid}));
     }
-    EXPECT_EQ(pids, (std::vector<pid_t>{kPidA, kPidB, latePid}));
 }
 
 TEST_F(StreamTest, SkipsAProcessWithoutARecord) {

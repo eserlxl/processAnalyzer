@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 #include "utils/string.h"
 #include "utils/types.h" // For Result<T> and UtilsError
+#include <clocale>
 #include <string>
 #include <limits>
 
@@ -137,6 +138,22 @@ TEST(StringConversionTest, ToDoubleSpecialValues) {
     // Test for NaN
     EXPECT_TRUE(hasError(utils::toDouble("nan"), utils::UtilsError::invalidArgument));
     EXPECT_TRUE(hasError(utils::toDouble("NaN"), utils::UtilsError::invalidArgument));
+}
+
+// A program that uses the library may set any locale of the C library.
+class NumericLocaleTest : public testing::Test {
+protected:
+    std::string previous = std::setlocale(LC_NUMERIC, nullptr);
+
+    void TearDown() override { std::setlocale(LC_NUMERIC, previous.c_str()); }
+};
+
+TEST_F(NumericLocaleTest, ToDoubleReadsAPointUnderCommaLocale) {
+    if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8") == nullptr && std::setlocale(LC_NUMERIC, "fr_FR.UTF-8") == nullptr &&
+        std::setlocale(LC_NUMERIC, "tr_TR.UTF-8") == nullptr) {
+        GTEST_SKIP() << "No locale with a decimal comma is installed";
+    }
+    EXPECT_EQ(utils::toDouble("0.52"), 0.52);
 }
 
 } // namespace

@@ -486,6 +486,11 @@ TEST_F(UsageSamplingTest, DiskUsageReportsReadsAndWritesSeparately) {
     ASSERT_TRUE(cpu);
     ASSERT_EQ(cpu->size(), 1U);
     EXPECT_FALSE(cpu->front().ioAvailable); // This mode does not read the counters.
+
+    constexpr std::chrono::milliseconds longWait{20};
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_TRUE(analyzer.getProcessUsage({samplePid}, longWait, ProcessUsageMode::diskIo));
+    EXPECT_GE(std::chrono::steady_clock::now() - start, longWait);
 }
 
 TEST_F(UsageSamplingTest, IoReadableOnlyOnSecondReadIsUnavailable) {
