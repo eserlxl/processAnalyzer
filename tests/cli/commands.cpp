@@ -648,10 +648,13 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
     };
     constexpr auto cases = std::to_array<FilterCase>({
         {.option = "--pid", .value = "100", .pid = parentPid},
+        {.option = "--pid", .value = "100,999", .pid = parentPid},
+        {.option = "--subtree", .value = "200", .pid = workerPid},
         {.option = "--name", .value = "worker", .pid = workerPid},
         {.option = "--uid", .value = "42", .pid = workerPid},
         {.option = "--ppid", .value = "100", .pid = workerPid},
         {.option = "--state", .value = "S", .pid = parentPid},
+        {.option = "--state", .value = "S,T", .pid = parentPid},
         {.option = "--user", .value = "3999999999", .pid = parentPid},
         {.option = "--cmdline", .value = "batch", .pid = workerPid},
         {.option = "--exec-path", .value = "manager", .pid = parentPid},
@@ -687,8 +690,14 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         EXPECT_EQ(commandOutput(mockRootPath, *top),
                   std::format(R"([{{"pid": {}, "rss_kb": {}, "name": "{}"}}])" "\n", pid, isParent ? 120 : 300,
                               isParent ? "parent" : "worker"));
-        // Only then do the rankings by CPU and I/O use the filter. Trying both would take a second for each case.
-        EXPECT_TRUE(hasStaticProcessFilter(*top));
+        for (auto words : std::to_array<std::vector<std::string>>({{"top"}, {"top", "--io"}})) {
+            words.insert(words.end(), {option, value, "--sample", "1", "-o", "ndjson"});
+            const auto sampled = parseCommand(words);
+            ASSERT_TRUE(sampled);
+            const auto output = commandOutput(mockRootPath, *sampled);
+            EXPECT_EQ(std::ranges::count(output, '\n'), 1) << output;
+            EXPECT_TRUE(output.contains(std::format(R"("pid": {},)", pid))) << output;
+        }
     }
 }
 
