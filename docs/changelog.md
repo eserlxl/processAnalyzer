@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot.
 - `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 - `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
-- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
+- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line: one for each process of a `top` ranking, one for a whole report of `system` or `summary`. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
 - `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON.
 - `summary --watch [SECONDS]` repeats the counts and totals as text or NDJSON.
 - `--iterations N` ends `--watch` after N reports.
@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
 - For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. `top --mem --output json` needs less memory for large results.
 - Reading a saved process tree needs less memory when it holds command lines of more than 128 KiB.
-- The connection filters read only the socket tables that can hold a match and list the open files of fewer processes. This saves time on machines with many sockets.
+- The connection filters read only the socket tables that can hold a match. If no socket matches, they do not go through the open files of all processes. This saves time on machines with many sockets.
 
 ### Fixed
 
