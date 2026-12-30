@@ -4,9 +4,10 @@
 #include "analyzer/core.h"
 #include "analyzer/internal/helpers.h"
 #include "analyzer/internal/filter_helpers.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
-#include <ranges>
+#include <iterator>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -108,21 +109,27 @@ utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTre
 }
 
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
-    const auto tree = Internal::listProcessTree(*this, pid);
+    auto tree = Internal::listProcessTree(*this, pid);
     if (!tree) return std::unexpected(tree.error());
+    std::ranges::sort(*tree);
 
-    std::vector<ProcessInfo> descendants;
-    // When a parent ends meanwhile, a process outside the tree can adopt its children.
-    std::unordered_set<pid_t> kept{pid};
+    std::unordered_map<pid_t, std::vector<ProcessInfo>> childrenByParent;
     auto context = Internal::makeProcessRecordContext(*this);
-    for (const auto& [child, startTicks] : *tree | std::views::drop(1)) {
+    for (const auto& [child, startTicks] : *tree) {
+        if (child == pid) continue;
         auto process = Internal::readProcessDetails(procPath, child, context);
-        if (process && process->startTimeTicks == startTicks && kept.contains(process->ppid)) {
-            kept.insert(child);
-            descendants.push_back(std::move(*process));
+        if (process && process->startTimeTicks == startTicks) {
+            childrenByParent[process->ppid].push_back(std::move(*process));
         } else if (!process && Internal::isResourceExhaustion(process.error())) {
             return std::unexpected(process.error());
         }
+    }
+
+    // When a parent ends meanwhile, another process adopts its children. It can be in the tree or outside.
+    std::vector<ProcessInfo> descendants = std::move(childrenByParent[pid]);
+    for (std::size_t next = 0; next < descendants.size(); ++next) {
+        auto children = childrenByParent.extract(descendants[next].pid);
+        if (children) std::ranges::move(children.mapped(), std::back_inserter(descendants));
     }
     return descendants;
 }
