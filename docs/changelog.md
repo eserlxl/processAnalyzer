@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
 - For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. `top --mem --output json` needs less memory for large results.
 - Reading a saved process tree needs less memory when it holds command lines of more than 128 KiB.
-- `show PID --descendants` and `getAllDescendantProcesses()` read the full records of the descendants only. This saves time and memory on machines with many processes.
+- `show PID --descendants` and `getAllDescendantProcesses()` read the full records of the descendants only. This saves time and memory on machines with many processes. A child that started before its parent no longer counts, because it belongs to a former process with that PID.
 - The connection filters read only the socket tables that can hold a match. As soon as they know that no socket matches, they stop going through the open files of processes. This saves time on machines with many sockets.
 
 ### Fixed

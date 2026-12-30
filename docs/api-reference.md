@@ -37,6 +37,8 @@ Several threads may call any function of one analyzer at the same time. Function
 
 Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. `swapKB` comes only from `status` and is 0 when its line is missing or invalid, as for kernel threads and zombies. It counts private memory in swap, not shared memory. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
 
+`ProcessInfo::name` is the name of the main thread. Linux cuts it to 15 bytes, except for kernel threads, so look for a longer program name with `executablePathContains` or `cmdlineContains`. `state` is a state letter as in `ps`, such as `R`, `S`, `D`, `T`, `t` or `Z`, and `stateFilter` takes the same letter in the same case.
+
 `ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Filtering and sorting by command line use this same text.
 
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
@@ -46,7 +48,7 @@ Process and thread numbers are read as whole decimal fields regardless of the gl
 ### Process Hierarchy and Relationships
 -   `utils::Result<ProcessInfo> getParentProcess(int pid) const` looks up the parent, including PID `1`. A parent PID of `0` gives `analyzerProcessNotFound`.
 -   `utils::Result<std::vector<ProcessInfo>> getChildProcesses(int pid) const` reads each process once and returns the immediate children in ascending PID order.
--   `utils::Result<std::vector<ProcessInfo>> getAllDescendantProcesses(int pid) const` finds the descendants through the `stat` files of all processes and then reads their records. A process that left the tree in between is not included. The records come breadth first, with siblings in PID order. The result excludes the root and duplicate PIDs.
+-   `utils::Result<std::vector<ProcessInfo>> getAllDescendantProcesses(int pid) const` finds the descendants through the `stat` files of all processes and then reads their records. A process that left the tree in between is not included, nor is a child that started before its parent, because it belongs to a former process with that PID. The records come breadth first, with siblings in PID order. The result excludes the root and duplicate PIDs.
 
 With a readable proc directory, both child and descendant lookups return an empty list for an absent root process and `analyzerPermissionDenied` for denied access to it.
 
@@ -83,13 +85,13 @@ The three control calls can change real processes even with a mock proc tree and
 `setProcessNiceValue` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
 ### System-wide Information & Statistics
--   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
+-   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. `kernelVersion` is the first line of `/proc/version`. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
 -   `utils::Result<long long> getSystemBootTimeUnix() const` returns the system boot time in Unix seconds.
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
 -   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.
 -   `utils::Result<SystemLoadAverage> getSystemLoadAverage() const` reads the load averages over 1, 5 and 15 minutes.
 -   `utils::Result<std::vector<MountPointInfo>> getSystemDiskUsage() const` reads mount sources, mount points and filesystem types from `mounts` in the selected proc tree. It accepts an empty mount source and decodes octal escapes in all three fields. Only the last entry for each mount point counts, even if its type is excluded. The analyzer excludes `tmpfs`, `squashfs`, and kernel virtual/pseudo filesystems (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `cgroup2`, `devpts`, `hugetlbfs`, `mqueue`, `debugfs`, `tracefs`, `securityfs`, `pstore`, `bpf`, `autofs`, `fusectl`, `efivarfs`, `configfs`, `binfmt_misc`, `ramfs`). It includes `overlay` and FUSE filesystems (`fuse`, `fuseblk`, `fuse.*`). Even for a saved tree, `statvfs()` measures space at each path in the caller's live mount namespace. Entries where it fails or reports zero capacity are skipped. An unresponsive network mount can still block `statvfs()`, as with `df`.
--   `utils::Result<std::vector<DiskIoDeviceStats>> getSystemDiskIoStats() const` reads `/proc/diskstats` for each block device. Read and write counts accumulate from device creation until reset. `ioInProgress` counts operations currently in progress.
+-   `utils::Result<std::vector<DiskIoDeviceStats>> getSystemDiskIoStats() const` reads `/proc/diskstats` for each block device. Read and write counts accumulate from device creation until reset. A sector has 512 bytes. `ioInProgress` counts operations currently in progress.
 -   `utils::Result<std::vector<NetworkInterfaceStats>> getNetworkInterfaceStats() const` reads per-interface counters from `/proc/net/dev` and returns any file read error. The counters accumulate from interface creation until reset.
 -   `utils::Result<SystemActivityStats> getSystemActivityStats() const` reads interrupts, context switches and the number of processes and threads created since boot.
 -   `utils::Result<SystemCpuStats> getSystemCpuStats() const` reads aggregate CPU time counters (user, nice, system, idle, iowait, irq, softirq, steal, guest, guestNice) in clock ticks from the first `cpu` line in `/proc/stat`. The kernel counts `guest` in `user` too, and `guestNice` in `nice`.
@@ -102,7 +104,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 -   `utils::Result<SystemCpuUsage> getSystemCpuUsage(std::chrono::milliseconds duration) const` reports aggregate CPU usage in `cpuPercentage`, from 0 to 100. Only `idle` and `iowait` are idle time, so `steal` counts as used. `ioWaitPercentage` and `stealPercentage` hold the shares of these two.
 -   `utils::Result<PerCpuUsage> getPerCpuUsage(std::chrono::milliseconds duration) const` reports one `SingleCpuUsage{cpuId, cpuPercentage}` per logical CPU in `cpuUsages`. Each percentage ranges from 0 to 100.
 -   `utils::Result<std::vector<NetworkInterfaceRates>> getNetworkInterfaceRates(std::chrono::milliseconds duration) const` reports `rxBytesPerSec`, `txBytesPerSec`, `rxPacketsPerSec` and `txPacketsPerSec` for each `interfaceName`.
--   `utils::Result<std::vector<DiskIoDeviceRates>> getSystemDiskIoRates(std::chrono::milliseconds duration) const` reports `readsPerSec`, `writesPerSec`, `sectorsReadPerSec` and `sectorsWrittenPerSec` for each `deviceName`.
+-   `utils::Result<std::vector<DiskIoDeviceRates>> getSystemDiskIoRates(std::chrono::milliseconds duration) const` reports `readsPerSec`, `writesPerSec`, `sectorsReadPerSec` and `sectorsWrittenPerSec` for each `deviceName`. A sector has 512 bytes.
 -   `utils::Result<SystemActivityRates> getSystemActivityRates(std::chrono::milliseconds duration) const` reports `contextSwitchesPerSec`, `interruptsPerSec` and `processForkRate`. The last counts both processes and threads created per second.
 
 ### Process Query & Filtering
@@ -133,7 +135,7 @@ The open file filters search the same link targets that `getProcessOpenFileDetai
 
 Both query methods check the process record and `customPredicate` before searching descriptors. They skip processes that disappear or deny access and check the PID's start time again after a match. If the search runs out of file descriptors or memory, `queryProcesses` reports the error.
 
-Set only `socketType` to match both address families, or only `addressFamily` to match both TCP and UDP. An empty `NetworkFilterCriteria` in `networkConnectionFilter` still requires at least one TCP or UDP socket.
+Set only `socketType` to match both address families, or only `addressFamily` to match both TCP and UDP. An empty `NetworkFilterCriteria` in `networkConnectionFilter` still requires at least one TCP or UDP socket. Its `state` must be one of these names in capital letters: `ESTABLISHED`, `SYN_SENT`, `SYN_RECV`, `FIN_WAIT1`, `FIN_WAIT2`, `TIME_WAIT`, `CLOSE`, `CLOSE_WAIT`, `LAST_ACK`, `LISTEN`, `CLOSING`, `UNKNOWN` or, for UDP, `UNCONN`. No connection matches any other text, such as `listen`.
 
 With `networkConnectionFilter`, both methods read only the socket tables that can hold a match for the protocol, address family, and state. They share them within a query for processes with the same `/proc/<pid>/ns/net` link target. In ascending PID order and without `pidFilter`, `streamQueryProcesses()` reads tables again that are older than 100 ms, because your code can take any time between two matches. `queryProcesses()` reads each of them once. If the link is unreadable, the tables are read for that process alone.
 

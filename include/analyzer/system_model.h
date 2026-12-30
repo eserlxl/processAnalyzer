@@ -53,11 +53,11 @@ struct DiskIoDeviceStats {
     std::string deviceName; // e.g., "sda", "nvme0n1"
     uint64_t readsCompleted;
     uint64_t readsMerged;
-    uint64_t sectorsRead;
+    uint64_t sectorsRead;      // 512 bytes each
     uint64_t readTimeMs;
     uint64_t writesCompleted;
     uint64_t writesMerged;
-    uint64_t sectorsWritten;
+    uint64_t sectorsWritten;   // 512 bytes each
     uint64_t writeTimeMs;
     uint64_t ioProgressMs;     // field 10: time spent doing I/Os (ms)
     uint64_t ioWeightedTimeMs; // field 11: weighted time spent doing I/Os (ms)
@@ -68,8 +68,8 @@ struct DiskIoDeviceRates {
     std::string deviceName;
     double readsPerSec;
     double writesPerSec;
-    double sectorsReadPerSec;
-    double sectorsWrittenPerSec;
+    double sectorsReadPerSec;    // 512 bytes each
+    double sectorsWrittenPerSec; // 512 bytes each
 };
 
 struct NetworkInterfaceStats {
@@ -123,7 +123,7 @@ struct MountPointInfo {
 
 struct SystemInfo {
     std::chrono::seconds uptime{0};   // System uptime
-    std::string kernelVersion;        // e.g., "Linux version 5.15.0-76-generic"
+    std::string kernelVersion;        // First line of /proc/version, e.g., "Linux version 5.15.0-76-generic (...) ..."
     std::string osName;               // e.g., "Ubuntu" (derived from /etc/os-release or similar)
     std::string hostname;             // System hostname
 };

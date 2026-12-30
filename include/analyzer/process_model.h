@@ -20,8 +20,8 @@ struct ProcessInfo {
     pid_t ppid = 0;
     uid_t uid = 0;
     std::string username = "Unknown";
-    std::string name = "Unknown";
-    std::string state = "?";
+    std::string name = "Unknown";   // Name of the main thread; Linux cuts it to 15 bytes, except for kernel threads
+    std::string state = "?";        // State letter as in ps, such as "R", "S" or "Z"
     long long residentMemoryKB = 0;
     long long virtualMemoryKB = 0;
     long long swapKB = 0;           // Private memory in swap, without shared memory
@@ -156,7 +156,7 @@ struct ProcessFilter {
         std::optional<std::regex> remoteAddressRegex = std::nullopt;    // Regex match
         std::optional<SocketType> socketType = std::nullopt;
         std::optional<AddressFamily> addressFamily = std::nullopt;
-        std::optional<std::string> state = std::nullopt;    // "LISTEN", "ESTABLISHED", etc.
+        std::optional<std::string> state = std::nullopt;    // Exact name in capital letters, such as "LISTEN" or "ESTABLISHED"
     };
     std::optional<NetworkFilterCriteria> networkConnectionFilter = std::nullopt;
 
