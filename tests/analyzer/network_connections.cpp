@@ -572,7 +572,9 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
         mockProc.createSymlinkAt(std::to_string(passedOnPid) + "/ns/net", "net:[4026531841]");
     }
     mockProc.createSymlinkAt("self", "100");
-    mockProc.createSocketTable(firstPid, "tcp6", "");
+    mockProc.createSocketTable(firstPid, "tcp6",
+        "header\n"
+        "0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0035 06 0 0 0 0 0 0\n");
     mockProc.createSocketTable(firstPid, "udp6", "");
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
@@ -669,6 +671,9 @@ TEST_F(SocketNamespaceTest, OpensEachSharedTableOncePerQuery) {
     criteria.addressFamily.reset();
     checkMiss({tcp, tcp6});
     criteria.state = "CLOSE";
+    checkMiss({tcp, tcp6});
+    criteria.localPort.reset();
+    criteria.state = "TIME_WAIT"; // Nobody holds the one in the table.
     checkMiss({tcp, tcp6});
     criteria.state = "UNCONN";
     checkMiss({udp, udp6});

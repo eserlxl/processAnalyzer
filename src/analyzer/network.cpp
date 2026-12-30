@@ -88,7 +88,7 @@ namespace {
         return isUdp == (filter.state == "UNCONN");
     }
 
-    // Passes the connections of a table to `use`: those with a wanted inode, or all.
+    // Passes the connections of a table to `use`: those with a wanted inode, or all that a program holds.
     void parseNetFile(std::string content, std::string_view protocolName,
                       const std::unordered_set<uint64_t>* wanted, const auto& use) {
         std::istringstream ss(std::move(content));
@@ -105,7 +105,8 @@ namespace {
             if (fields.size() <= inodeField) continue;
 
             const auto inode = utils::parseInteger<uint64_t>(fields[inodeField]);
-            if (!inode || (wanted && !wanted->contains(*inode))) continue;
+            // No program holds a socket without an inode, such as one in TIME_WAIT.
+            if (!inode || *inode == 0 || (wanted && !wanted->contains(*inode))) continue;
 
             auto local = parseIpPort(fields[1], isIpv6);
             auto remote = parseIpPort(fields[2], isIpv6);
@@ -241,7 +242,7 @@ utils::Result<bool> Internal::hasOpenSocket(const std::filesystem::path& procPat
     bool found = false;
     const auto readFile = [&](const char* path) { return utils::readTextFile(procPath / "self" / path); };
     const auto error = readTables(tables, readFile, &filter, nullptr, [&](const NetworkConnection& connection) {
-        found = found || (connection.inode != 0 && passesNetworkFilter(filter, {&connection, 1})); // 0: no program holds it
+        found = found || passesNetworkFilter(filter, {&connection, 1});
     });
     if (error && !found) return std::unexpected(error);
     return found;
