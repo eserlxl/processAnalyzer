@@ -56,8 +56,8 @@ add_library(processAnalyzerLib STATIC
 )
 target_include_directories(processAnalyzerLib PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
 target_compile_features(processAnalyzerLib PUBLIC cxx_std_23)
-# Without it, statvfs() fails for disks over 16 TiB in a 32-bit program.
-target_compile_definitions(processAnalyzerLib PRIVATE _FILE_OFFSET_BITS=64)
+# Without these, statvfs() fails for disks over 16 TiB and time_t ends in January 2038 in a 32-bit program.
+target_compile_definitions(processAnalyzerLib PRIVATE _FILE_OFFSET_BITS=64 _TIME_BITS=64)
 target_compile_options(processAnalyzerLib PRIVATE ${WARNING_OPTIONS})
 
 # Create a library for CLI logic

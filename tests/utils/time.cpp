@@ -127,10 +127,6 @@ TEST(TimeUtilsTest, FormatTimestampUnix) {
     EXPECT_EQ(resultMaxSigned.value(), "2038-01-19 03:14:07");
 
     // Test Year 2038 overflow case (value that exceeds 32-bit signed int)
-    // NOTE: The behavior of this test is platform-dependent. On systems where std::time_t is a
-    // 32-bit signed integer, this value will overflow, potentially leading to incorrect results
-    // or undefined behavior. On systems with a 64-bit time_t, it will be handled as expected.
-    // The utility function should ideally detect or mitigate this on 32-bit platforms.
     auto resultOverflow = utils::formatTimestamp(year2038OverflowTimestamp);
     ASSERT_TRUE(resultOverflow.has_value());
     // This value corresponds to 2038-01-19 03:14:08 UTC
