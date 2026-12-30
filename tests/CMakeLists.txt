@@ -61,8 +61,11 @@ add_test(NAME Program.EmbedsInAnotherProject
         --build-generator "${CMAKE_GENERATOR}" --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
         --build-target consumer --build-noclean --build-options ${THIS_COMPILER} -DCMAKE_BUILD_TYPE=
         --test-command ${CMAKE_CROSSCOMPILING_EMULATOR} ./consumer)
-# It compiles the core library again with four jobs, which takes minutes on a small machine.
-set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4 TIMEOUT 600 ENVIRONMENT "MAKEFLAGS=-j4")
+# It compiles the core library again, which takes minutes on a small machine: with Ninja in four jobs, with Make in one.
+set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES TIMEOUT 600)
+if(CMAKE_GENERATOR MATCHES "Ninja")
+    set_tests_properties(Program.EmbedsInAnotherProject PROPERTIES PROCESSORS 4)
+endif()
 
 function(add_build_type_test name given expected)
     set(build "${CMAKE_CURRENT_BINARY_DIR}/${name}")

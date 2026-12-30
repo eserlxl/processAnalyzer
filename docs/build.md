@@ -74,7 +74,7 @@ To verify the build, run the unit tests. Tests are built automatically unless `-
     ```
     For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
 
-    `Program.EmbedsInAnotherProject` builds a second project with four compiler jobs at a time and can be slow on a small machine. A package build can leave it out:
+    `Program.EmbedsInAnotherProject` builds a second project and can be slow on a small machine. Ninja runs four compiler jobs for it at a time, Make only one. A package build can leave it out:
     ```bash
     ctest --preset default -E EmbedsInAnotherProject --output-on-failure
     ```
