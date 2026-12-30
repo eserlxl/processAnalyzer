@@ -535,15 +535,8 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         {.args = {"pid", "1", "--columns", "pid", "-o", "tree"}, .option = "--columns", .conflict = "--output tree"},
         {.args = {"name", "worker", "-o", "tree", "--columns", "rss", "-o", "vertical"},
          .option = "--columns", .conflict = "--output vertical"},
-        {.args = {"show", "--pid", "1", "--threads", "--output", "json"}, .option = "--threads", .conflict = "--output json"},
         {.args = {"show", "1", "--threads", "--environment", "-o", "json"},
          .option = "--environment", .conflict = "--output json"},
-        {.args = {"show", "--pid", "1", "--output", "table", "--children"}, .option = "--children", .conflict = "--output table"},
-        {.args = {"show", "--pid", "1", "--perf", "100", "-o", "csv"}, .option = "--perf", .conflict = "--output csv"},
-        {.args = {"pid", "1", "--output", "ndjson", "--environment"}, .option = "--environment", .conflict = "--output ndjson"},
-        {.args = {"pid", "1", "--network", "--output", "tree"}, .option = "--network", .conflict = "--output tree"},
-        {.args = {"pid", "1", "--open-files", "--columns", "pid"}, .option = "--open-files", .conflict = "--columns"},
-        {.args = {"pid", "1", "--field", "pid", "--maps"}, .option = "--maps", .conflict = "--field"},
         {.args = {"list", "--columns", "pid,pid"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
         {.args = {"list", "--columns", "PID,name, pid ", "--output", "json"}, .option = "--columns", .conflict = "Duplicate column 'pid'"},
         {.args = {"top", "--columns", "user,user"}, .option = "--columns", .conflict = "Duplicate column 'user'"},
@@ -553,11 +546,16 @@ TEST_F(OptionScopeTest, ChecksConflictingOptions) {
         expectParse(args, {option, conflict, "'" + args.front() + "' command"});
     }
 
-    for (const auto* format : {"table", "json", "ndjson", "csv", "tree"}) {
-        expectParse({"show", "1", "--ancestors", "-o", format}, {"--ancestors", "--output", format});
+    for (const std::string option : {"--ancestors", "--children", "--descendants", "--threads", "--affinity", "--open-files",
+                                     "--network", "--env", "--environment", "--maps", "--limits", "--cgroup", "--perf"}) {
+        for (const std::string command : {"show", "pid"}) {
+            for (const std::string format : {"table", "json", "ndjson", "csv", "tree"}) {
+                expectParse({command, "1", option, "-o", format}, {std::format("{} cannot be combined with --output {}", option, format)});
+            }
+            expectParse({command, "1", option, "--field", "pid"}, {option + " cannot be combined with --field"});
+            expectParse({command, "1", "--columns", "name", option}, {option + " cannot be combined with --columns"});
+        }
     }
-    expectParse({"pid", "1", "--ancestors", "--field", "pid"}, {"--ancestors", "--field"});
-    expectParse({"show", "1", "--columns", "name", "--ancestors"}, {"--ancestors", "--columns"});
     expectParse({"pid", "1", "--ancestors", "--threads", "--output", "vertical"});
     expectParse({"list", "--brief", "--columns", "pid"});
     expectParse({"list", "--output", "tree", "--columns", "rss"});
@@ -1307,7 +1305,7 @@ TEST_F(OptionValueTest, SortKeysAreColumns) {
         expectRejection({"list", "--sort-by", "-" + key}, {hint});
 
         for (const auto& [order, expectedOrder] : std::to_array<std::pair<const char*, SortOrder>>({
-                 {"asc", SortOrder::asc}, {"desc", SortOrder::desc},
+                 {"asc", SortOrder::asc}, {"desc", SortOrder::desc}, {"Asc", SortOrder::asc}, {"DESC", SortOrder::desc},
              })) {
             SCOPED_TRACE(order);
             const auto ordered = parseCommand({"list", "--sort-by", key, "--sort-order", order});
@@ -1892,7 +1890,7 @@ TEST_F(OptionValueTest, RepeatedCpuRangesYieldSortedUniqueIndices) {
     const auto parsed = parseCommand({"affinity", "1", cpus});
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->affinityCpus, (std::vector<int>{0, 1, 2, 3, 4, 1023}));
-    for (const std::string outside : {"1024", "0-1024", "0,-1"}) {
+    for (const std::string outside : {"", "1024", "0-1024", "0,-1"}) {
         expectRejection({"affinity", "1", outside}, {"Invalid CPU list '" + outside, "at most 1023"});
     }
 }

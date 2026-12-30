@@ -495,6 +495,11 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
             }
         }
     };
+    // Two filters on the descriptors: one selects the first two processes, the other those with TCP.
+    const auto both = parseCommand({"list", "--open-file-regex", R"(^socket:\[1000[12]\]$)", "--net-protocol", "tcp,tcp6", "--field", "pid"});
+    ASSERT_TRUE(both);
+    EXPECT_EQ(commandOutput(mockRootPath, *both), std::to_string(parentPid) + "\n");
+
     check("--local-port", "8080", parentPid);
     check("--remote-port", "53", workerPid);
     check("--local-addr", "0.0.0", parentPid);
@@ -949,7 +954,9 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
          })) {
         SCOPED_TRACE(option);
         args.*member = value;
-        EXPECT_TRUE(note().contains(std::format("Note: '{}' was taken as the text of {}.\n", value, option))) << err.str();
+        const auto notes = note();
+        EXPECT_TRUE(notes.contains(std::format("Note: '{}' was taken as the text of {}.\n", value, option))) << notes;
+        EXPECT_EQ(notes.find("was taken"), notes.rfind("was taken")) << notes; // -u is another name of --user
         (args.*member).reset();
     }
 
@@ -1375,6 +1382,18 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
     args.singleField.reset();
     args.outputFormat = "csv";
     EXPECT_EQ(output(), "pid,user,name,state,rss_kb\n200,N/A,worker,R,300\n");
+    for (const char* format : {"table", "json", "ndjson", "tree"}) {
+        args.outputFormat = format;
+        args.command = "list";
+        args.briefMode = true;
+        const auto listed = output();
+        args.briefMode = false;
+        for (const char* command : {"show", "pid"}) {
+            SCOPED_TRACE(std::format("{} {}", command, format));
+            args.command = command;
+            EXPECT_EQ(output(), listed);
+        }
+    }
 }
 
 TEST_F(CliCommandsTest, OnlyListWithoutBriefPrintsAllDefaultColumns) {
@@ -1511,6 +1530,8 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     const utils::ScopedFd log(::open(logPath.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
     ASSERT_EQ(::ftruncate(log.get(), logSize), 0);
     ASSERT_TRUE(fs::remove(logPath));
+    const auto emptyPath = logPath.parent_path() / "empty.log";
+    const utils::ScopedFd empty(::open(emptyPath.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
     const utils::ScopedFd device(::open("/dev/null", O_RDONLY | O_CLOEXEC));
     ASSERT_GE(device.get(), 0);
     const ChildProcess child; // It has the descriptors of this process and does not change them.
@@ -1528,6 +1549,7 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     }
     EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {} (deleted), 6291456 B\n", log.get(), logPath.string())))
         << out.str();
+    EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {}, 0 B\n", empty.get(), emptyPath.string()))) << out.str();
     EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: /dev/null\n", device.get()))) << out.str();
 }
 
@@ -2044,7 +2066,7 @@ TEST_F(CliCommandsTest, SignalReachesTheProcess) {
 }
 
 TEST_F(CliCommandsTest, ReniceSetsTheNiceValue) {
-    constexpr int niceValue = 19; // An ordinary user can only raise it.
+    constexpr int niceValue = 18; // An ordinary user can only raise it, up to 19.
     const ChildProcess other;
     if (::setpriority(PRIO_PROCESS, static_cast<id_t>(other.pid()), niceValue) != 0) {
         GTEST_SKIP() << "setpriority() is not permitted here.";
@@ -2100,21 +2122,34 @@ TEST_F(CliCommandsTest, ControlCommandsExitNoMatchForAbsentPid) {
     }
 }
 
-TEST_F(CliCommandsTest, AffinityPrintsTheCpusOfTheKernel) {
+TEST_F(CliCommandsTest, AffinitySetsAndPrintsTheCpus) {
     const ChildProcess child;
     ProcessAnalyzer realProc("/proc");
     args.command = "affinity";
     args.pid = child.pid();
-    std::ranges::iota(args.affinityCpus.emplace(CPU_SETSIZE), 0); // more than this machine has
-    expectSuccess(realProc);
+    const auto cpusOfChild = [&] {
+        cpu_set_t mask;
+        EXPECT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
+        std::vector<int> cpus;
+        for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+            if (CPU_ISSET(static_cast<size_t>(cpu), &mask) != 0) cpus.push_back(cpu);
+        }
+        return cpus;
+    };
+    const std::vector lastOne{cpusOfChild().back()};
+    std::vector<int> tooMany(CPU_SETSIZE); // The kernel leaves out those that this machine does not have.
+    std::ranges::iota(tooMany, 0);
+    for (const auto& wanted : {lastOne, tooMany}) {
+        args.affinityCpus = wanted;
+        out.str("");
+        expectSuccess(realProc);
 
-    cpu_set_t mask;
-    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
-    std::string expected = "Set CPU affinity of the main thread of process " + std::to_string(child.pid()) + " to";
-    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
-        if (CPU_ISSET(static_cast<size_t>(cpu), &mask) != 0) expected += " " + std::to_string(cpu);
+        const auto cpus = cpusOfChild();
+        EXPECT_TRUE(wanted == tooMany || wanted == cpus);
+        std::string expected = "Set CPU affinity of the main thread of process " + std::to_string(child.pid()) + " to";
+        for (const int cpu : cpus) expected += " " + std::to_string(cpu);
+        EXPECT_EQ(out.str(), expected + ".\n");
     }
-    EXPECT_EQ(out.str(), expected + ".\n");
 }
 
 class TerminalTextTest : public CliCommandsTest {
