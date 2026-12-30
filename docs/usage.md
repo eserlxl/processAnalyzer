@@ -853,6 +853,7 @@ CSV, JSON, NDJSON, or tree output.
 | :--- | :--- |
 | `--help`, `-h` | Show the help message and exit. |
 | `--version`, `-V` | Show the program version and exit, even if `/proc` is missing. After a command other than `help` it prints only the version, and the command does not run, as with `--help`. |
+| `--sample MS` | Set the sample length of `top` (default 500 ms) and `system` (default 200 ms). Use whole milliseconds from 1 to 2147483647. Cannot be combined with `--mem`. |
 | `--watch [SECONDS]` | Repeat `top`, `system`, or `summary` as text or NDJSON. Use whole seconds from 1 to 2147483647 (default 2). |
 | `--iterations N` | Requires `--watch`. Stop after `N` reports, including empty ones. Use a whole number from 1 to 2147483647. By default there is no limit. |
 | `--pid <pid,...>`, `-p <pid,...>` | Select one positive PID for `show`. For `list`, `name`, `user`, `summary`, and every `top` mode, give one PID or a comma-separated list without spaces. |

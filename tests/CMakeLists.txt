@@ -97,5 +97,6 @@ set_tests_properties(Program.InstallsOnlyProgramAndManPage PROPERTIES TIMEOUT 12
 add_test(NAME Program.ManPageListsOptions
     COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"
         "-Dmanpage=${PROJECT_SOURCE_DIR}/docs/processAnalyzer.1"
+        "-Dguide=${PROJECT_SOURCE_DIR}/docs/usage.md"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cli/manpage.cmake")
 set_tests_properties(Program.ManPageListsOptions PROPERTIES TIMEOUT 120)
