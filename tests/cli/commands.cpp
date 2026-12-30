@@ -1014,6 +1014,11 @@ TEST_F(CliCommandsTest, EmptyListingTellsThatASocketMatches) {
         EXPECT_EQ(noteForInode("4711", {command, "--local-port", "8081"}), "");
         EXPECT_EQ(noteForInode("0", {command, "--local-port", "8080"}), ""); // closed, or not accepted yet
     }
+
+    mockProc.createFdDir(parentPid, {{3, "socket:[4711]"}});
+    mockProc.createSymlinkAt("100/net/tcp", "../../self/net/tcp");
+    EXPECT_EQ(noteForInode("4711", {"list", "--local-port", "8080", "--name", "worker"}), note);
+    EXPECT_EQ(runCommand(parseCommand({"list", "--local-port", "8080"}).value(), analyzer), ExitStatus::ok);
 }
 
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {
