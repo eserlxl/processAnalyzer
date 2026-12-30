@@ -268,10 +268,13 @@ std::string paddedName(std::string_view name, std::size_t width) {
 }
 
 // Escape a string for embedding in a JSON string literal (RFC 8259 §7):
-// the short escapes for the common control characters, \uXXXX for any
-// other control byte below 0x20, and \" / \\ for quote and backslash.
+// the short escapes for the common control characters, \uXXXX for all
+// others, and \" / \\ for quote and backslash.
+// Some terminals obey the control characters from U+0080 to U+009F as well. Some readers
+// end a line at U+0085, U+2028, and U+2029, and a record must stay on one line for them too.
 std::string jsonEscape(std::string_view value) {
     constexpr unsigned char firstPrintableChar = 0x20U; // chars below this are control chars
+    constexpr unsigned char delChar = 0x7FU;
     std::string out;
     out.reserve(value.size());
     while (!value.empty()) {
@@ -283,7 +286,17 @@ std::string jsonEscape(std::string_view value) {
                 out += "\xEF\xBF\xBD";
                 value.remove_prefix(1);
             } else {
-                out += value.substr(0, length);
+                const auto character = value.substr(0, length);
+                if (character >= "\u0080" && character <= "\u009f") {
+                    out += "\\u00";
+                    appendHexByte(out, static_cast<unsigned char>(character.back()));
+                } else if (character == "\u2028") {
+                    out += "\\u2028";
+                } else if (character == "\u2029") {
+                    out += "\\u2029";
+                } else {
+                    out += character;
+                }
                 value.remove_prefix(length);
             }
             continue;
@@ -298,7 +311,7 @@ std::string jsonEscape(std::string_view value) {
             case '\r': out += "\\r";  break;
             case '\t': out += "\\t";  break;
             default:
-                if (byte < firstPrintableChar) {
+                if (byte < firstPrintableChar || byte == delChar) {
                     out += "\\u00";
                     appendHexByte(out, byte);
                 } else {

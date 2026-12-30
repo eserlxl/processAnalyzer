@@ -254,7 +254,7 @@ TEST_F(MachineOutputTest, JsonAndNdjsonRepairProcessNames) {
         const char* name;
         const char* expected;
     };
-    constexpr const char* validUtf8 = "\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF\xEE\x80\x80\xEF\xBF\xBF"
+    constexpr const char* validUtf8 = "\xC2\xA0\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF\xEE\x80\x80\xEF\xBF\xBF"
                                       "\xF0\x90\x80\x80\xF4\x8F\xBF\xBF";
     constexpr std::array names{
         NameCase{.description = "valid UTF-8 boundaries", .name = validUtf8, .expected = validUtf8},

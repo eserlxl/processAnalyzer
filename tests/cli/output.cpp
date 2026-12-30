@@ -660,6 +660,12 @@ TEST(JsonEscapeTest, LowControlBytesUseUnicodeEscape) {
     EXPECT_EQ(jsonEscape(std::string(1, '\x1f')), "\\u001f");
 }
 
+TEST(JsonEscapeTest, ControlsAndLineEndsOutsideAsciiAreEscaped) {
+    EXPECT_EQ(jsonEscape("a\u0085b\u2028c\u2029d"), "a\\u0085b\\u2028c\\u2029d");
+    EXPECT_EQ(jsonEscape("~\x7f\u0080\u009b\u009f"), "~\\u007f\\u0080\\u009b\\u009f");
+    EXPECT_EQ(jsonEscape("\u00a0\u2027\u202a"), "\u00a0\u2027\u202a");
+}
+
 namespace {
 ProcessInfo makeNode(pid_t pid, pid_t ppid, std::string name) {
     ProcessInfo info;
