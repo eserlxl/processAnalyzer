@@ -127,7 +127,7 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
         EXPECT_EQ(::mkfifo(withLeft(left).c_str(), 0600), 0);
     }
     fs::rename(withLeft(reads), file);
-    return std::jthread([=, text = std::move(text)] {
+    return std::jthread([=, text = std::move(text), onLastRead = std::move(onLastRead)] {
         for (int left = reads - 1; left >= 0; --left) {
             std::ofstream fifo(file);
             fs::rename(withLeft(left), file);
@@ -172,8 +172,8 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
     mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
     const auto ticksPerSecond = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
-    const auto busyTicks = static_cast<unsigned long>(ticksPerSecond) * 10;
-    const double cpuSeconds = static_cast<double>(busyTicks) / ticksPerSecond;
+    constexpr unsigned long cpuSeconds = 10;
+    const auto busyTicks = static_cast<unsigned long>(ticksPerSecond) * cpuSeconds;
     auto args = parseCommand({"top", "--count", "1"});
     ASSERT_TRUE(args);
     for (const auto& [withSystemStat, expected] : {
@@ -192,8 +192,10 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
         ASSERT_TRUE(std::regex_match(output, match, std::regex(expected))) << output;
         const double percent = std::stod(match[1]);
         constexpr double rounding = 0.05; // The table shows one decimal.
-        EXPECT_GE(percent, 100 * cpuSeconds / elapsed.count() - rounding) << output;
-        EXPECT_LE(percent, 100 * cpuSeconds / 0.5 + rounding) << output;
+        const double minPercent = 100 * cpuSeconds / elapsed.count();
+        constexpr double maxPercent = 100 * cpuSeconds / 0.5;
+        EXPECT_GE(percent, minPercent - rounding) << output;
+        EXPECT_LE(percent, maxPercent + rounding) << output;
         args->outputFormat = "json";
     }
 }
@@ -483,7 +485,8 @@ TEST_F(UsageSamplingTest, TopByMemoryStreamsOneReportAndRejectsAnIncompleteFrame
     // Allow room for the command lines and a row at a time.
     rlim_t pages = 0;
     ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
-    const auto limit = pages * ::sysconf(_SC_PAGESIZE) + 2 * processes * length;
+    constexpr auto allowance = 2UZ * processes * length;
+    const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + allowance;
     const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
     const auto check = [&] {
         ASSERT_EQ(::setrlimit(RLIMIT_AS, &memory), 0);
@@ -624,7 +627,8 @@ TEST_F(CliCommandsTest, ReportTimeIsTakenBeforeReading) {
         if (args.command == "top") args.outputFormat = "ndjson";
         out.str("");
         const bool system = report == "system";
-        const auto file = analyzer.getProcPath() / (system ? "loadavg" : report == "top" ? "100/stat" : "100/status");
+        const auto processFile = report == "top" ? "100/stat" : "100/status";
+        const auto file = analyzer.getProcPath() / (system ? "loadavg" : processFile);
         sys_seconds reading;
         // Hold the read open until a timestamp taken at the end would differ.
         auto delay = serveFirstReads(file, system ? "0.25 0.5 1.5 1/2 200\n" : "", 1, [&] {
@@ -1086,7 +1090,7 @@ TEST_F(WatchFrameTest, TopFitsEveryRankingAfterSampling) {
         err.str("");
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
         ASSERT_TRUE(screen.str().starts_with(clear) && screen.str().ends_with(clear));
-        const auto frame = screen.str().substr(clear.size(), screen.str().size() - 2 * clear.size());
+        const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
         const int lines = rows - 1 - noteRows;
         EXPECT_EQ(std::ranges::count(frame, '\n'), lines) << frame;
         std::istringstream input(frame);

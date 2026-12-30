@@ -37,7 +37,7 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string
         }
         byState << "}";
         std::cout << "{";
-        if (!reportTime.empty()) std::cout << "\"report_time\": \"" << jsonEscape(reportTime) << "\", ";
+        if (!reportTime.empty()) std::cout << R"("report_time": ")" << jsonEscape(reportTime) << R"(", )";
         std::cout << "\"process_count\": " << summary.processCount
                   << ", \"by_state\": " << byState.str()
                   << ", \"zombie_count\": " << summary.zombieCount

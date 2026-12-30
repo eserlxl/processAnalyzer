@@ -7,8 +7,8 @@
 #include "utils/time.h"
 #include <iostream>
 #include <array>
+#include <clocale>
 #include <cwchar>
-#include <locale.h>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -210,7 +210,7 @@ namespace {
     TextSize fittingPrefix(std::string_view text, std::size_t width) {
         // A combining mark just past the limit still fits.
         const auto limit = std::min(text.size(), width);
-        if (isAscii(text.substr(0, limit + 1))) return {limit, limit};
+        if (isAscii(text.substr(0, limit + 1))) return {.bytes = limit, .columns = limit};
 
         static const auto utf8 = ::newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr);
         const auto previous = utf8 ? ::uselocale(utf8) : nullptr;
@@ -221,7 +221,7 @@ namespace {
             if (previous && length > 1) {
                 std::mbstate_t state{};
                 wchar_t ch{};
-                if (std::mbrtowc(&ch, text.data(), length, &state) == length) {
+                if (std::mbrtowc(&ch, text.data(), text.size(), &state) == length) {
                     const int measured = ::wcwidth(ch);
                     if (measured >= 0) columns = static_cast<std::size_t>(measured);
                 }

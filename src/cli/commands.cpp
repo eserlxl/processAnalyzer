@@ -782,7 +782,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         const auto beginObject = [&](std::size_t index, int pid) {
             if (asArray && index != 0) out << ", ";
             out << '{';
-            if (!reportTime.empty()) out << "\"report_time\": \"" << reportTime << "\", ";
+            if (!reportTime.empty()) out << R"("report_time": ")" << reportTime << R"(", )";
             out << "\"pid\": " << pid;
         };
         const auto objectEnd = ndjson ? "}\n" : "}";
@@ -968,7 +968,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             pollfd output{.fd = STDOUT_FILENO, .events = 0, .revents = 0};
             if (::poll(&output, 1, 0) > 0) {
                 std::cout.setstate(std::ios::badbit);
-                errno = (output.revents & POLLNVAL) != 0 ? EBADF : EPIPE;
+                errno = output.revents == POLLNVAL ? EBADF : EPIPE;
                 return ExitStatus::error;
             }
         }

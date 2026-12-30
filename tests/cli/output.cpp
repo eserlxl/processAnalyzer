@@ -13,10 +13,10 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <clocale>
 #include <format>
 #include <iostream>
 #include <limits>
-#include <locale.h>
 #include <map>
 #include <sstream>
 #include <string>
@@ -292,7 +292,7 @@ TEST(OutputTest, StartTicksDoNotNeedBootTime) {
     mockProc.buildProcess(parentPid).withStat({.comm = "first", .starttime = 0}).create();
     mockProc.buildProcess(workerPid).withStat({.comm = "worker", .starttime = ticks}).create();
 
-    const auto check = [&](std::vector<std::string> words, std::string_view expected) {
+    const auto check = [&](const std::vector<std::string>& words, std::string_view expected) {
         const auto parsed = parseCommand(words);
         ASSERT_TRUE(parsed) << testing::PrintToString(words);
         EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
@@ -413,7 +413,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
     constexpr int niceValue = -4;
     constexpr unsigned long long bootTime = 1234567800;
     constexpr unsigned long long startOffsetSeconds = 90;
-    const auto startTicks = startOffsetSeconds * static_cast<unsigned long long>(ticksPerSecond) + 1;
+    const auto startTicks = (startOffsetSeconds * static_cast<unsigned long long>(ticksPerSecond)) + 1;
     constexpr auto startTime = static_cast<long long>(bootTime + startOffsetSeconds);
     constexpr unsigned long long userTicks = 4;
     constexpr unsigned long long kernelTicks = 2;

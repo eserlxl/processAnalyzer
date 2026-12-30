@@ -249,8 +249,8 @@ protected:
         {"--remote-addr-regex", R"(^10\.)"}, {"--net-protocol", "tcp"}, {"--net-state", "listen"},
     });
 
-    void expectParse(std::vector<std::string> args,
-                     std::initializer_list<std::string_view> diagnostics = {}) {
+    static void expectParse(std::vector<std::string> args,
+                            std::initializer_list<std::string_view> diagnostics = {}) {
         SCOPED_TRACE(testing::PrintToString(args));
         testing::internal::CaptureStderr();
         const auto parsed = parseCommand(std::move(args));
@@ -1703,7 +1703,7 @@ TEST_F(OptionValueTest, ReportCommandsSuggestJsonAndNdjson) {
     for (const std::string command : {"top", "system", "summary"}) {
         for (const std::string format : {"table", "csv", "vertical", "tree", "text"}) {
             expectRejection({command, "-o", format},
-                            {"-o " + format + " cannot be used with the '" + command + "' command.", hint});
+                            {std::format("-o {} cannot be used with the '{}' command.", format, command), hint});
         }
     }
     expectRejection({"summary", "--watch", "-o", "ndjson"}, {"--watch cannot be used with the 'summary' command."});
