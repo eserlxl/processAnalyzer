@@ -1291,6 +1291,8 @@ TEST(OutputTest, FitReportCutsOnlyWhenTextIsLost) {
               "Top\nPID  CMDLINE\n1    task.py\n2\n3    task.p~\n");
     EXPECT_EQ(fitReport("System    \nOS:  Linux   \nHostname:    \n", 3, 9),
               "System\nOS: Linux\nHostname:\n");
+    // The number of hidden lines stays when the heading is too long.
+    EXPECT_EQ(fitReport("=== System Information ===\nOS:  Linux\nHostname:  example\n", 1, 24), "=== System I (+2 lines)~\n");
 }
 
 TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {

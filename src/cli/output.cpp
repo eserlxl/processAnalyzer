@@ -736,7 +736,7 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
         if (hidden > 0) {
             auto& heading = part.lines.front();
             auto note = std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");
-            if (processTable && columns > note.size() && displayWidth(heading) + note.size() > columns) {
+            if (columns > note.size() && displayWidth(heading) + note.size() > columns) {
                 heading.resize(fittingPrefix(heading, columns - note.size() - 1).bytes);
                 note += '~';
             }
