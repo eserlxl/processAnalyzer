@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.
 - On older kernels, such as Linux 7.0, `show PID --env` and `getProcessEnvironment()` report an empty environment for a zombie instead of denied access.
+- A program that is compiled with `-Wextra` can name single filters, as in `ProcessFilter{.nameContains = "bash"}`, without a warning for every other member.
 - On 32-bit systems with glibc 2.34 or newer, `formatTimestamp()` accepts times before December 1901 and after January 2038.
 - With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
 

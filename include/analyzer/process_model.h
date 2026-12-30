@@ -118,49 +118,50 @@ struct OpenFileDescriptorInfo {
 // Predicate for filtering processes
 using ProcessPredicate = std::function<bool(const ProcessInfo&)>;
 
+// Every member has a default value, so a program with -Wextra can name single filters: ProcessFilter{.nameContains = "bash"}.
 struct ProcessFilter {
-    std::optional<std::string> nameContains;
-    std::optional<std::regex> nameRegex;
-    std::optional<std::string> userFilter;
-    std::optional<char> stateFilter;
+    std::optional<std::string> nameContains = std::nullopt;
+    std::optional<std::regex> nameRegex = std::nullopt;
+    std::optional<std::string> userFilter = std::nullopt;
+    std::optional<char> stateFilter = std::nullopt;
 
-    std::optional<long> minThreads;
-    std::optional<long> maxThreads;
-    std::optional<long long> minResidentMemoryKB;
-    std::optional<long long> maxResidentMemoryKB;
-    std::optional<long long> minVirtualMemoryKB;
-    std::optional<long long> maxVirtualMemoryKB;
+    std::optional<long> minThreads = std::nullopt;
+    std::optional<long> maxThreads = std::nullopt;
+    std::optional<long long> minResidentMemoryKB = std::nullopt;
+    std::optional<long long> maxResidentMemoryKB = std::nullopt;
+    std::optional<long long> minVirtualMemoryKB = std::nullopt;
+    std::optional<long long> maxVirtualMemoryKB = std::nullopt;
 
-    std::optional<std::string> cmdlineContains;
-    std::optional<std::regex> cmdlineRegex;
-    std::optional<std::string> executablePathContains;
-    std::optional<std::regex> executablePathRegex;
-    std::optional<std::string> currentWorkingDirectoryContains;
-    std::optional<std::regex> currentWorkingDirectoryRegex;
-    std::optional<std::string> openFileContains;
-    std::optional<std::regex> openFileRegex;
+    std::optional<std::string> cmdlineContains = std::nullopt;
+    std::optional<std::regex> cmdlineRegex = std::nullopt;
+    std::optional<std::string> executablePathContains = std::nullopt;
+    std::optional<std::regex> executablePathRegex = std::nullopt;
+    std::optional<std::string> currentWorkingDirectoryContains = std::nullopt;
+    std::optional<std::regex> currentWorkingDirectoryRegex = std::nullopt;
+    std::optional<std::string> openFileContains = std::nullopt;
+    std::optional<std::regex> openFileRegex = std::nullopt;
 
-    std::optional<uint32_t> uidFilter;
-    std::optional<int> minPriority;
-    std::optional<int> maxPriority;
-    std::optional<pid_t> ppidFilter;
+    std::optional<uint32_t> uidFilter = std::nullopt;
+    std::optional<int> minPriority = std::nullopt;
+    std::optional<int> maxPriority = std::nullopt;
+    std::optional<pid_t> ppidFilter = std::nullopt;
 
     // One connection of the process must match all of these.
     struct NetworkFilterCriteria {
-        std::optional<uint16_t> localPort;
-        std::optional<uint16_t> remotePort;
-        std::optional<std::string> localAddressContains;
-        std::optional<std::regex> localAddressRegex;
-        std::optional<std::string> remoteAddressContains; // Substring match
-        std::optional<std::regex> remoteAddressRegex;    // Regex match
-        std::optional<SocketType> socketType;
-        std::optional<AddressFamily> addressFamily;
-        std::optional<std::string> state;    // "LISTEN", "ESTABLISHED", etc.
+        std::optional<uint16_t> localPort = std::nullopt;
+        std::optional<uint16_t> remotePort = std::nullopt;
+        std::optional<std::string> localAddressContains = std::nullopt;
+        std::optional<std::regex> localAddressRegex = std::nullopt;
+        std::optional<std::string> remoteAddressContains = std::nullopt; // Substring match
+        std::optional<std::regex> remoteAddressRegex = std::nullopt;    // Regex match
+        std::optional<SocketType> socketType = std::nullopt;
+        std::optional<AddressFamily> addressFamily = std::nullopt;
+        std::optional<std::string> state = std::nullopt;    // "LISTEN", "ESTABLISHED", etc.
     };
-    std::optional<NetworkFilterCriteria> networkConnectionFilter;
+    std::optional<NetworkFilterCriteria> networkConnectionFilter = std::nullopt;
 
-    std::optional<ProcessPredicate> customPredicate;
-    std::optional<pid_t> pidFilter;
+    std::optional<ProcessPredicate> customPredicate = std::nullopt;
+    std::optional<pid_t> pidFilter = std::nullopt;
 };
 
 enum class ProcessSortField : std::uint8_t {
