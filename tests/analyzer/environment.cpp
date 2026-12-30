@@ -70,6 +70,9 @@ TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {
     std::filesystem::permissions(environPath, std::filesystem::perms::none, std::filesystem::perm_options::replace);
 
     auto result = analyzer.getProcessEnvironment(kPid);
+    // Older kernels lock this file of a zombie, which has no environment any more.
+    mockProc->createStat(kPid, {.pid = kPid, .comm = "zombie", .state = 'Z'});
+    const auto zombie = analyzer.getProcessEnvironment(kPid);
 
     std::filesystem::permissions(environPath,
                                  std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
@@ -77,6 +80,7 @@ TEST_F(GetProcessEnvironmentTest, UnreadableEnvironReturnsPermissionDenied) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::permissionDenied));
+    EXPECT_EQ(zombie, std::vector<std::string>{});
 }
 
 TEST(GetProcessEnvironmentEdgeCases, EntryWithEqualsInValuePreserved) {

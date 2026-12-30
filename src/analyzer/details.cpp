@@ -316,6 +316,8 @@ utils::Result<std::vector<std::string>> ProcessAnalyzer::getProcessEnvironment(i
     if (!content) {
         // Only a raw ESRCH with a readable stat means the process has no address space.
         if (content.error() == std::make_error_code(std::errc::no_such_process)) return {};
+        // A zombie has none either, but on older kernels, such as 7.0, its file belongs to root.
+        if (const auto process = getProcessDetails(pid); process && process->state == "Z") return {};
         return std::unexpected(content.error());
     }
 
