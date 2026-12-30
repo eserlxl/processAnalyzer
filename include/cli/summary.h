@@ -24,7 +24,7 @@ struct ProcessSummary {
     long long totalThreads = 0;
     long long totalResidentMemoryKB = 0;
     long long totalVirtualMemoryKB = 0;
-    std::optional<bool> socketFound; // whether any socket matches a connection filter, for JSON only
+    std::optional<bool> socketFound; // whether a socket of our own network passes the connection filter, for JSON only
 };
 
 // Pure, deterministic rollup over a process set. Totals equal the sum over the

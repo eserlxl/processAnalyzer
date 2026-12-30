@@ -458,12 +458,15 @@ A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
 hold it. A note on standard error then says that a socket matches. It covers the
 network namespace of `processAnalyzer` and leaves out connections that no program
-holds, such as those in `TIME_WAIT` or `SYN_RECV`. For scripts, `summary` gives
-the same answer as `socket_found` in JSON and NDJSON. The exit status is still 1
-when no process was found, which can end a script with `set -e` or `pipefail`:
+holds, such as those in `TIME_WAIT` or `SYN_RECV`.
+
+For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON,
+also if it finds a process. It is false for a process that listens only inside a
+container with its own network. The exit status is still 1 when no process was
+found, which ends a script that uses `set -e`:
 
 ```bash
-# Does anybody listen on port 5432? Prints true or false, or null if the socket tables cannot be read.
+# Does anybody listen on port 5432 here? Prints true or false, or null if the socket tables cannot be read.
 report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
 jq .socket_found <<< "$report"
 ```
@@ -723,7 +726,7 @@ reports under `--watch`. No value is `null`.
 | `total_threads` | integer | Sum of thread counts. |
 | `total_rss_kb` | integer (KB) | Sum of resident memory in KB (shared pages can be counted more than once). |
 | `total_vm_kb` | integer (KB) | Sum of virtual memory in KB. |
-| `socket_found` | boolean | Only with a [connection filter](#filtering-options): whether a socket matches, even if no process was found that holds it. The key is missing if the socket tables cannot be read. |
+| `socket_found` | boolean | Only with a [connection filter](#filtering-options): whether a socket in the network namespace of `processAnalyzer` matches, whoever holds it. The key is missing if the socket tables cannot be read. |
 
 #### `system` JSON
 

@@ -571,7 +571,7 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
           "\"cpu_percent\": 0, \"name\": \"worker\"}]\n");
     check({"top", "--mem"}, "[{\"pid\": 200, \"rss_kb\": 300, \"name\": \"worker\"}]\n");
     check({"summary"}, "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
-                       "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000, \"socket_found\": true}\n");
+                       "\"total_threads\": 1, \"total_rss_kb\": 300, \"total_vm_kb\": 3000}\n");
 }
 
 TEST_F(CliCommandsTest, OpenFileFiltersMatchOneDescriptor) {
@@ -1017,8 +1017,11 @@ TEST_F(CliCommandsTest, EmptyListingTellsThatASocketMatches) {
     EXPECT_EQ(runCommand(parseCommand({"list", "--local-port", "8080"}).value(), analyzer), ExitStatus::ok);
 }
 
+// Port 8080 with the inode 4711.
+constexpr const char* listenerTable =
+    "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 4711\n";
+
 TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
-    const std::string table = "header\n0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 4711\n";
     const auto check = [&](const std::string& port, std::string_view end, int status = ExitStatus::noMatch) {
         for (auto words : std::to_array<std::vector<std::string>>({
                  {"json"}, {"ndjson"}, {"ndjson", "--watch", "1", "--iterations", "1"}})) {
@@ -1030,20 +1033,21 @@ TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
             EXPECT_TRUE(out.str().ends_with(end)) << out.str();
         }
     };
-    mockProc.createFileAt("self/net/tcp", table);
+    mockProc.createFileAt("self/net/tcp", listenerTable);
     check("8080", R"("total_vm_kb": 0, "socket_found": true})" "\n");
     check("8081", R"("total_vm_kb": 0})" "\n"); // The UDP table is missing, so nobody knows.
     mockProc.createFileAt("self/net/udp", "header\n");
     check("8081", R"("total_vm_kb": 0, "socket_found": false})" "\n");
 
     mockProc.createFdDir(parentPid, {{3, "socket:[4711]"}});
-    mockProc.createFileAt("100/net/tcp", table);
-    mockProc.createFileAt("self/net/tcp", "header\n");
+    mockProc.createFileAt("100/net/tcp", listenerTable);
     check("8080", R"("total_vm_kb": 1200, "socket_found": true})" "\n", ExitStatus::ok);
+    mockProc.createFileAt("self/net/tcp", "header\n"); // The process listens in another network.
+    check("8080", R"("total_vm_kb": 1200, "socket_found": false})" "\n", ExitStatus::ok);
 }
 
 TEST_F(CliCommandsTest, SummaryLooksAtTheSocketsOnce) {
-    mockProc.createFileAt("self/net/tcp", "header\n");
+    mockProc.createFileAt("self/net/tcp", listenerTable);
     mockProc.createFileAt("self/net/udp", "header\n");
     const auto parsed = parseCommand({"summary", "--local-port", "8080", "--output", "json"});
     ASSERT_TRUE(parsed);
@@ -1059,6 +1063,8 @@ TEST_F(CliCommandsTest, SummaryLooksAtTheSocketsOnce) {
         once = ::read(events.get(), seen.data(), sizeof(seen)) == 2 * sizeof(inotify_event);
     }
     EXPECT_TRUE(once) << "The note and the JSON report can contradict each other";
+    EXPECT_TRUE(out.str().contains(R"("socket_found": true)")) << out.str();
+    EXPECT_TRUE(err.str().contains("a socket matches")) << err.str();
 }
 
 TEST_F(CliCommandsTest, EmptyListingNamesSkippedProcesses) {

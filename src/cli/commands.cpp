@@ -227,8 +227,14 @@ utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, cons
     return filter;
 }
 
-// An empty search does not prove that there is no such process.
-// Returns whether a socket passes the connection filter, if there is one and the socket tables are readable.
+// Whether a socket of our own network namespace passes the connection filter, if there is one and the tables are readable.
+std::optional<bool> findSocket(const ProcessFilter& filter, const ProcessAnalyzer& analyzer) {
+    if (!filter.networkConnectionFilter) return std::nullopt;
+    const auto found = Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter);
+    return found ? std::optional(*found) : std::nullopt;
+}
+
+// An empty search does not prove that there is no such process. Returns the result of findSocket().
 std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter,
                                    const ProcessAnalyzer& analyzer, std::ostream& notes = std::cerr) {
     for (const auto& [option, text] : std::to_array<std::pair<std::string_view, const std::optional<std::string>*>>({
@@ -269,12 +275,8 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
                          "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
-    std::optional<bool> socketFound;
-    if (filter.networkConnectionFilter) {
-        const auto found = Internal::hasOpenSocket(analyzer.getProcPath(), *filter.networkConnectionFilter);
-        if (found) socketFound = *found;
-        if (socketFound == true) notes << "Note: a socket matches, but this search found no process that holds it.\n";
-    }
+    const auto socketFound = findSocket(filter, analyzer);
+    if (socketFound == true) notes << "Note: a socket matches, but this search found no process that holds it.\n";
     const bool executable = filter.executablePathContains || filter.executablePathRegex;
     const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;
     const bool descriptors = filter.networkConnectionFilter || filter.openFileContains || filter.openFileRegex;
@@ -844,7 +846,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
         auto summary = summarizeProcesses(*processes);
         if (processes->empty()) summary.socketFound = explainNoMatch(args, filter, analyzer, notes);
-        else if (filter.networkConnectionFilter) summary.socketFound = true;
+        else if (asJson) summary.socketFound = findSocket(filter, analyzer);
         printProcessSummary(summary, asJson, reportTime, out);
         return processes->empty() ? ExitStatus::noMatch : ExitStatus::ok;
     });
