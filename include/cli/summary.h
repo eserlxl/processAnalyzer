@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "analyzer/process_model.h"
 
@@ -29,7 +30,7 @@ struct ProcessSummary {
 
 // Render the summary: a labelled human report, or a single-line JSON object
 // when asJson is true (for piping into automation).
-void printProcessSummary(const ProcessSummary& summary, bool asJson);
+void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string_view reportTime = {});
 
 } // namespace process_analyzer
 

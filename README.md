@@ -7,7 +7,7 @@
 [![License: GPL v3 or later](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 [![Maintenance](https://img.shields.io/badge/Maintained-Yes-green.svg)](https://github.com/eserlxl/processAnalyzer/pulse)
 
-**processAnalyzer** is a Linux command-line tool and C++23 library for inspecting processes and system metrics through `/proc`. It lists, filters, and ranks processes, shows one process in detail, and reports system figures as text or JSON. It can also send a signal to a process and set its nice value and CPU affinity.
+**processAnalyzer** is a Linux command-line tool and C++23 library for inspecting processes and system metrics through `/proc`. It lists, filters, and ranks processes, shows one process in detail, and reports system figures as text, JSON, or NDJSON. It can also send a signal to a process and set its nice value and CPU affinity.
 
 ## Contents
 
@@ -55,7 +55,7 @@ processAnalyzer summary                                 # counts by state, threa
 processAnalyzer summary --net-state established         # processes with established connections
 ```
 
-For scripts, each of these commands accepts `--output json`, but not together with `--watch` or with the sections of `show` such as `--open-files`. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, these commands accept `--output json` and `--output ndjson`. The extra sections of `show`, such as `--open-files`, require text output. With `top --watch` or `system --watch`, use `--output ndjson` to record one JSON object per process or per system report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 

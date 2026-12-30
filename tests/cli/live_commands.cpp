@@ -15,12 +15,14 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <initializer_list>
 #include <iostream>
 #include <new>
@@ -34,6 +36,8 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <unistd.h>
@@ -116,7 +120,7 @@ TEST_F(CliCommandsTest, PerfFailsWhenThePidIsReusedAfterTheRecordWasRead) {
 }
 
 // The first reads of the file get another text. None of them can finish before the file for the next one is in place.
-std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1, void (*onLastRead)() = nullptr) {
+std::jthread serveFirstReads(const fs::path& file, std::string text, int reads = 1, std::function<void()> onLastRead = {}) {
     const auto withLeft = [file](int left) { return file.string() + "." + std::to_string(left); };
     fs::rename(file, withLeft(0));
     for (int left = 1; left <= reads; ++left) {
@@ -127,7 +131,7 @@ std::jthread serveFirstReads(const fs::path& file, std::string text, int reads =
         for (int left = reads - 1; left >= 0; --left) {
             std::ofstream fifo(file);
             fs::rename(withLeft(left), file);
-            if (left == 0 && onLastRead != nullptr) onLastRead();
+            if (left == 0 && onLastRead) onLastRead();
             fifo << text;
         }
     });
@@ -602,8 +606,40 @@ TEST_F(CliCommandsTest, SystemJson) {
 
     EXPECT_EQ(runCommand(args, analyzer), 0);
 
-    EXPECT_EQ(out.str(), "{\n  \"load_average\": {\"one\": 0.25, \"five\": 0.5, \"fifteen\": 1.5}\n}\n");
+    EXPECT_TRUE(std::regex_match(out.str(), std::regex(
+        R"(\{\n  "report_time": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",\n)"
+        R"(  "load_average": \{"one": 0\.25, "five": 0\.5, "fifteen": 1\.5\}\n\}\n)"))) << out.str();
     EXPECT_NE(err.str().find("Error reading memory:"), std::string::npos);
+}
+
+TEST_F(CliCommandsTest, ReportTimeIsTakenBeforeReading) {
+    using namespace std::chrono;
+    const auto now = [] { return floor<seconds>(system_clock::now()); };
+    args.outputFormat = "json";
+    mockProc.createFileAt("loadavg", "");
+    for (const std::string report : {"system", "summary", "top --mem", "top"}) {
+        SCOPED_TRACE(report);
+        args.command = report.substr(0, report.find(' '));
+        args.topByMem = report == "top --mem";
+        if (args.command == "top") args.outputFormat = "ndjson";
+        out.str("");
+        const bool system = report == "system";
+        const auto file = analyzer.getProcPath() / (system ? "loadavg" : report == "top" ? "100/stat" : "100/status");
+        sys_seconds reading;
+        // Hold the read open until a timestamp taken at the end would differ.
+        auto delay = serveFirstReads(file, system ? "0.25 0.5 1.5 1/2 200\n" : "", 1, [&] {
+            reading = now();
+            std::this_thread::sleep_until(reading + seconds(1));
+        });
+        const auto before = now();
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::ok);
+        delay.join();
+        const auto output = out.str();
+        std::smatch match;
+        ASSERT_TRUE(std::regex_search(output, match, std::regex(R"re("report_time": "([^"]+)")re"))) << output;
+        EXPECT_GE(match[1].str(), std::format("{:%FT%TZ}", before));
+        EXPECT_LE(match[1].str(), std::format("{:%FT%TZ}", reading));
+    }
 }
 
 #ifndef SYS_clone3
@@ -714,15 +750,15 @@ TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
     EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
     EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
 
-    out.str("");
-    out.clear();
-    err.str("");
-    err.clear();
-    args.outputFormat = "json";
-    EXPECT_EQ(runCommand(args, emptyAnalyzer), ExitStatus::error);
-    EXPECT_TRUE(out.str().empty());
-    EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
-    EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+    for (const auto* format : {"json", "ndjson"}) {
+        out.str("");
+        err.str("");
+        args.outputFormat = format;
+        EXPECT_EQ(runCommand(args, emptyAnalyzer), ExitStatus::error);
+        EXPECT_TRUE(out.str().empty());
+        EXPECT_NE(err.str().find("Error reading memory: "), std::string::npos);
+        EXPECT_NE(err.str().find("Error reading load average: "), std::string::npos);
+    }
 }
 
 TEST_F(CliCommandsTest, WatchFramesAreEqual) {
@@ -814,6 +850,132 @@ protected:
         return runCommand(args, analyzer);
     }
 };
+
+TEST_F(UsageSamplingTest, NdjsonWatchStopsWhenThePipeCloses) {
+    mockProc->createFileAt("mounts", "");
+    mockProc->buildProcess(parentPid).withName("parent").withStatusField("VmRSS", "120 kB").create();
+    ProcessAnalyzer analyzer(mockRootPath);
+    for (const auto* command : {"top", "system"}) {
+        SCOPED_TRACE(command);
+        auto args = parseCommand({command, "--watch", "1", "-o", "ndjson"});
+        ASSERT_TRUE(args);
+        args->topByMem = args->command == "top";
+        std::array<int, 2> pipe{};
+        ASSERT_EQ(::pipe(pipe.data()), 0);
+        utils::ScopedFd reader(pipe[0]);
+        utils::ScopedFd writer(pipe[1]);
+        std::cout.flush();
+        const auto child = ::fork();
+        ASSERT_GE(child, 0);
+        if (child == 0) {
+            reader.close();
+            if (::dup2(writer.get(), STDOUT_FILENO) < 0) ::_exit(2);
+            writer.close();
+            std::ostringstream errors;
+            std::cerr.rdbuf(errors.rdbuf());
+            ::_exit(runCommand(*args, analyzer));
+        }
+        writer.close();
+        std::string reports;
+        int lines = 0;
+        char ch = 0;
+        while (lines < 2 && ::read(reader.get(), &ch, 1) == 1) {
+            reports += ch;
+            if (ch == '\n') ++lines;
+        }
+        reader.close();
+        int status = 0;
+        ASSERT_EQ(::waitpid(child, &status, 0), child);
+        EXPECT_TRUE((WIFSIGNALED(status) && WTERMSIG(status) == SIGPIPE) ||
+                    (WIFEXITED(status) && WEXITSTATUS(status) == ExitStatus::error));
+        const std::string row = args->topByMem ? R"("pid": 100, "rss_kb": 120, "name": "parent")"
+                                               : R"("disk_usage": \[\])";
+        const std::regex pair(R"((\{"report_time": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", )" + row + R"(\}\n){2})");
+        EXPECT_TRUE(std::regex_match(reports, pair)) << reports;
+    }
+}
+
+TEST_F(CliCommandsTest, EmptyNdjsonRankingNoticesAClosedPipe) {
+    class Frames : public std::stringbuf {
+    public:
+        int flushes = 0;
+        int sync() override { return ++flushes < 2 ? 0 : -1; }
+    } frames;
+    args.command = "top";
+    args.topByMem = true;
+    args.name = "absent";
+    args.outputFormat = "ndjson";
+    args.watchIntervalSeconds = 0;
+    std::array<int, 2> pipe{};
+    ASSERT_EQ(::pipe(pipe.data()), 0);
+    const utils::ScopedFd writer(pipe[1]);
+    ASSERT_EQ(::close(pipe[0]), 0);
+    {
+        const StdoutFdCapture captureFd;
+        ASSERT_EQ(::dup2(writer.get(), STDOUT_FILENO), STDOUT_FILENO);
+        const ScopedCoutBuf redirect(&frames);
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+    }
+    EXPECT_LT(frames.flushes, 2);
+    EXPECT_EQ(frames.str(), "");
+    EXPECT_TRUE(err.str().contains(std::generic_category().message(EPIPE))) << err.str();
+}
+
+TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
+    class Frames : public std::stringbuf {
+    public:
+        std::string first;
+        int flushes = 0;
+        int sync() override {
+            if (++flushes == 2) return -1;
+            first = str();
+            str("");
+            using namespace std::chrono;
+            if (!first.empty()) std::this_thread::sleep_until(floor<seconds>(system_clock::now()) + seconds(1));
+            return 0;
+        }
+    };
+    setWindow(2, 8);
+    args.outputFormat = "ndjson";
+    mockProc.createFileAt("mounts", "");
+    args.topCount = 1;
+    for (const auto& [command, byIo, noMatch] : {
+             std::tuple{"top", true, false}, {"system", false, false}, {"top", false, true},
+         }) {
+        SCOPED_TRACE(command);
+        args.command = command;
+        args.topByIo = byIo;
+        if (noMatch) args.name = "sixteen-letters!";
+        err.str("");
+        Frames frames;
+        const ScopedCoutBuf redirect(&frames);
+        auto* savedTie = std::cerr.tie(nullptr); // Count only the flush at the end of a report.
+        const int result = runOnTerminal();
+        std::cerr.tie(savedTie);
+        EXPECT_EQ(result, ExitStatus::error);
+        EXPECT_EQ(frames.flushes, 2);
+        if (byIo || noMatch) {
+            EXPECT_TRUE(err.str().starts_with("Note: ")) << err.str();
+            EXPECT_EQ(std::ranges::count(err.str(), '\n'), 2) << err.str(); // One note and the write error.
+        }
+        if (noMatch) {
+            EXPECT_EQ(frames.first, "");
+            EXPECT_EQ(frames.str(), "");
+            continue;
+        }
+        const auto fields = byIo
+            ? R"("pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "name": "parent")"
+            : R"("disk_usage": \[\])";
+        const std::regex row(std::string(R"re(\{"report_time": "(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", )re")
+                             + fields + R"(\}\n)");
+        const std::string second = frames.str();
+        std::smatch firstTime;
+        std::smatch secondTime;
+        ASSERT_TRUE(std::regex_match(frames.first, firstTime, row)) << frames.first;
+        ASSERT_TRUE(std::regex_match(second, secondTime, row)) << second;
+        EXPECT_LT(firstTime[1].str(), secondTime[1].str());
+    }
+}
 
 TEST_F(WatchFrameTest, SamplesBeforeClearingTheTerminal) {
     // An early clear would take the sampled entry away from the sample still to come.
@@ -1572,6 +1734,12 @@ TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
         EXPECT_EQ(out.str(), expected);
         EXPECT_TRUE(err.str().empty()) << err.str();
+        if (asJson) {
+            args.outputFormat = "ndjson";
+            out.str("");
+            EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+            EXPECT_TRUE(out.str().empty()) << out.str();
+        }
     }
 }
 

@@ -34,7 +34,7 @@ Send a signal (name or number, e.g. TERM, KILL, 9, or 0 to probe) to a process.
 Set the nice value (\-20..19; lower is higher priority) of a process's main thread.
 .IP "\fBaffinity\fR \fIpid cpus\fR"
 Set the CPU affinity of a process's main thread using indices and ranges (e.g. 0,2\-3).
-.IP "\fBsummary\fR [\fB\-\-output json\fR]"
+.IP "\fBsummary\fR"
 Count readable processes by state and threads, and sum RSS and VM (RSS may count shared pages more than once).
 .IP "\fBhelp\fR"
 Show the help text and exit with status 0.
@@ -52,6 +52,9 @@ Rank by combined disk read and write byte rates instead of CPU. Excludes \fB\-\-
 Rank by resident memory with no sampling delay. Excludes \fB\-\-io\fR and \fB\-\-sample\fR.
 .IP "\fB\-\-output json\fR"
 Emit the ranking as a JSON array instead of a table.
+.IP "\fB\-\-output ndjson\fR"
+Write one JSON object per process per line, in rank order.
+An empty ranking produces no lines.
 .SS General options
 .IP "\fB\-h\fR, \fB\-\-help\fR"
 Show the help text and exit with status 0.
@@ -64,10 +67,12 @@ CPU time counts in clock ticks (usually 10 ms each), so very short samples give 
 .IP "\fB\-\-watch\fR [\fISECONDS\fR]"
 Refresh \fBsystem\fR or \fBtop\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
 If a sample takes longer, the next report starts immediately after the last one.
-Both commands fit each frame to the terminal window when its size is known.
+Both commands fit each text frame to the terminal window when its size is known.
 \fBtop\fR keeps the highest-ranked processes in view.
 Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.
-Cannot be combined with \fB\-\-output json\fR.
+Use \fB\-\-output ndjson\fR to flush each complete report without blank lines or screen controls, even on a terminal.
+The watch continues after an empty ranking.
+\fB\-\-watch\fR cannot be combined with \fB\-\-output json\fR.
 .IP "\fB\-p\fR, \fB\-\-pid\fR \fIpid\fR"
 Select a positive PID for \fBshow\fR, or restrict \fBlist\fR, \fBname\fR, \fBuser\fR, \fBtop\fR, and \fBsummary\fR to that PID.
 .SS Listing options (list, name, user)
@@ -91,7 +96,8 @@ Searches and sorts use the same recorded text.
 .IP "\fB\-o\fR, \fB\-\-output\fR \fIformat\fR"
 Select \fBtable\fR, \fBvertical\fR, \fBcsv\fR, \fBjson\fR, \fBndjson\fR, or \fBtree\fR.
 Each value must name one of these formats.
-For \fBtop\fR, \fBsystem\fR, and \fBsummary\fR, the last format must be \fBjson\fR.
+For \fBtop\fR, \fBsystem\fR, and \fBsummary\fR, the last format must be \fBjson\fR or \fBndjson\fR.
+With \fBndjson\fR, \fBsystem\fR and \fBsummary\fR write one JSON object per report on a single line.
 .IP "\fB\-\-field\fR \fINAME\fR"
 Print one raw column per process without a header or quoting. Cannot be combined with \fB\-\-output\fR or \fB\-\-columns\fR.
 .SS Inspection options (show, pid)
@@ -179,6 +185,8 @@ The \fBstart\-ticks\fR column (\fBstart_ticks\fR) gives the number of clock tick
 Use it with \fBpid\fR to identify a process across reports from one boot and the same PID and time namespaces.
 The \fBstart\-time\fR column gives UTC ISO 8601 strings ending in \fBZ\fR.
 Elapsed times are whole seconds and CPU times are seconds with two decimals.
+In JSON and NDJSON, \fBsystem\fR and \fBsummary\fR give the start of each report as \fBreport_time\fR in UTC to whole seconds.
+\fBtop\fR adds this key only in NDJSON, with the same time for every process in a report.
 Unknown values appear as \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and \fB\-\-field\fR.
 Examples include unreadable owners, UTC start times, executable paths, working directories, and I/O counters.
 The tick count is available even when the UTC start time is unknown.

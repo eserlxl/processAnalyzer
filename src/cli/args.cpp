@@ -416,7 +416,7 @@ namespace {
         }
         if (args.watchIntervalSeconds && args.outputFormat == "json") {
             std::cerr << "Error: --watch cannot be combined with --output json for the '"
-                      << args.command << "' command.\n";
+                      << args.command << "' command. Use --output ndjson instead.\n";
             return false;
         }
         if (args.singleField && (args.outputFormat || !args.selectedColumns.empty())) {
@@ -527,7 +527,7 @@ void printUsage() {
               << "  signal <pid> <signal>    Send a signal to a process (name or number, e.g. TERM, KILL, 9)\n"
               << "  renice <pid> <nice>      Set the main thread's nice value (-20..19; lower is higher priority)\n"
               << "  affinity <pid> <cpus>    Set the main thread's CPU affinity (indices/ranges, e.g. 0,2-3)\n"
-              << "  summary [--output json]  Count readable processes by state and report zombie and thread totals\n"
+              << "  summary                  Count readable processes by state and report zombie and thread totals\n"
               << "                           Sum RSS and VM. RSS can count shared pages more than once.\n"
               << "  help                     Show this help message\n"
               << "\nA long option can also take its value as --option=VALUE.\n"
@@ -535,14 +535,15 @@ void printUsage() {
               << "  --count <N>              Limit the ranking to the top N processes (default 15)\n"
               << "  --io                     Rank by disk I/O instead of CPU\n"
               << "  --mem                    Rank by resident memory (no sampling delay; excludes --io)\n"
-              << "  --output json            Emit the ranking as JSON\n"
+              << "  --output json            Emit the ranking as a JSON array\n"
+              << "  --output ndjson          Write one JSON object per process with report_time in UTC.\n"
               << "\nGeneral options:\n"
               << "  -h, --help               Show this help message\n"
               << "  -V, --version            Show the program version\n"
               << "  --sample <MS>            Sample for MS milliseconds (default 500 for top, 200 for system)\n"
               << "                           Use whole milliseconds from 1 to 2147483647. Excludes --mem.\n"
               << "  --watch [SECONDS]        Continuously refresh the system or top command output (default 2s)\n"
-              << "                           Cannot be combined with --output json.\n"
+              << "                           Use --output ndjson for a stream. Cannot use --output json.\n"
               << "  -p, --pid <pid>          Select a positive PID for show or filter list, name, user, top and summary\n"
               << "\nListing options for list, name and user:\n";
     printNames("  --sort-by <field>        Sort processes by a specific field (",
@@ -561,7 +562,8 @@ void printUsage() {
               << "\nOutput options for list, name, user, show and pid:\n"
               << "  -o, --output <format>    Output format (table, vertical, csv, json, ndjson, tree)\n"
               << "                           Each value must name a listed format. The last value counts.\n"
-              << "                           For top, system, and summary, the last format must be json.\n"
+              << "                           For top, system, and summary, use json or ndjson.\n"
+              << "                           system and summary write one object per report with report_time.\n"
               << "  --field <NAME>           Print one raw column without a header or quoting.\n"
               << "                           Use without --output or --columns. Text can contain line breaks.\n"
               << "                           Use --output ndjson for one record per process.\n"
@@ -616,17 +618,16 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
 
     // Match a whole command name in the space-delimited scope lists.
     const std::string paddedCommand = " " + args.command + " ";
-    const bool jsonOnly = !processOutputCommands.contains(paddedCommand);
+    const bool reportCommand = !processOutputCommands.contains(paddedCommand);
     // Keep the original spelling for errors about the final format.
     std::string_view outputOption;
     std::string_view outputValue;
     const auto rejectOutput = [&] {
-        if (jsonOnly) {
+        if (reportCommand) {
             std::cerr << "Error: " << outputOption << ' ' << (outputValue.empty() ? "''" : outputValue)
-                      << " cannot be used with the '" << args.command << "' command. "
-                      << (args.command == "summary"
-                              ? "Use --output json or leave --output out.\n"
-                              : "Omit --output for text. Use --output json for a single report without --watch.\n");
+                      << " cannot be used with the '" << args.command << "' command. Omit --output for text. "
+                      << "Use --output json or --output ndjson."
+                      << (args.command == "summary" ? "\n" : " Only ndjson works with --watch.\n");
         } else {
             std::cerr << "Error: Invalid output format '" << outputValue
                       << "'. Use 'csv', 'json', 'ndjson', 'table', 'vertical', or 'tree'.\n";
@@ -897,7 +898,9 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
         }
     }
 
-    if (jsonOnly && args.outputFormat && args.outputFormat != "json") return rejectOutput();
+    if (reportCommand && args.outputFormat && args.outputFormat != "json" && args.outputFormat != "ndjson") {
+        return rejectOutput();
+    }
     if (args.showHelp || args.showVersion) return args;
     if (!validateOptions(args, inspectionOption)) return std::nullopt;
     return args;

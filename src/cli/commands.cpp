@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <optional>
+#include <poll.h>
 #include <pwd.h>
 #include <ranges>
 #include <set>
@@ -344,6 +345,10 @@ auto startSample(const auto& takeSample) {
     }
 }
 
+std::string currentReportTime() {
+    return utils::formatTimestamp(std::chrono::system_clock::now(), "%Y-%m-%dT%H:%M:%SZ").value_or("");
+}
+
 SystemReport readSystemReport(const ProcessAnalyzer& analyzer, int sampleMs) {
     const auto sample = std::chrono::milliseconds(sampleMs);
     auto cpuUsage = startSample([&] { return analyzer.getSystemCpuUsage(sample); });
@@ -369,11 +374,12 @@ SystemReport readSystemReport(const ProcessAnalyzer& analyzer, int sampleMs) {
     };
 }
 
-int printSystemJson(const SystemReport& report) {
+int printSystemJson(const SystemReport& report, std::string_view reportTime = {}, bool oneLine = false) {
     std::vector<std::string> members;
     auto quote = [](std::string_view s) { return "\"" + jsonEscape(s) + "\""; };
     SectionCheck check;
 
+    if (!reportTime.empty()) members.push_back("\"report_time\": " + quote(reportTime));
     if (const auto& r = report.info; check(r, "system information")) {
         std::ostringstream s;
         s << R"("system_info": {"hostname": )" << quote(r->hostname)
@@ -514,7 +520,8 @@ int printSystemJson(const SystemReport& report) {
     if (!check.anySucceeded) {
         return ExitStatus::error;
     }
-    std::cout << "{\n  " << utils::join(members, ",\n  ") << "\n}\n";
+    if (oneLine) std::cout << "{" << utils::join(members, ", ") << "}\n";
+    else std::cout << "{\n  " << utils::join(members, ",\n  ") << "\n}\n";
     return ExitStatus::ok;
 }
 
@@ -694,13 +701,10 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
 
 int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const int sampleMs = args.sampleDurationMs.value_or(kDefaultSystemSampleMs);
-    // Machine-readable JSON output for automation/diagnostics tooling.
-    if (args.outputFormat == "json") {
-        return printSystemReport(readSystemReport(analyzer, sampleMs), /*asJson=*/true);
-    }
-
     return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
+        const auto reportTime = args.outputFormat ? currentReportTime() : "";
         const auto report = readSystemReport(analyzer, sampleMs);
+        if (args.outputFormat) return printSystemJson(report, reportTime, args.outputFormat == "ndjson");
         if (const auto size = args.watchIntervalSeconds ? beginWatchFrame(firstFrame) : std::nullopt) {
             std::ostringstream text;
             std::ostringstream errors;
@@ -717,6 +721,8 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     // Aggregate the selected processes into one-glance triage numbers
     // (count, by-state breakdown, zombies, total threads/memory) that
     // neither `system` (system metrics) nor `top` (ranking) reports.
+    const bool asJson = args.outputFormat.has_value();
+    const auto reportTime = asJson ? currentReportTime() : "";
     const ProcessFilter filter = makeProcessFilter(args, analyzer);
     const auto processes = analyzer.queryProcesses(filter);
     if (!processes) {
@@ -726,7 +732,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (processes->empty() && reportEmptyProc(analyzer, "reading process snapshot")) {
         return ExitStatus::error;
     }
-    printProcessSummary(summarizeProcesses(*processes), args.outputFormat == "json");
+    printProcessSummary(summarizeProcesses(*processes), asJson, reportTime);
     if (processes->empty()) {
         explainNoMatch(args, filter, analyzer);
         return ExitStatus::noMatch;
@@ -745,9 +751,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     constexpr int separatorWidth = 3; // space after PID and two spaces before the extra columns
     const auto sample = std::chrono::milliseconds(args.sampleDurationMs.value_or(kDefaultTopSampleMs));
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
-    const bool asJson = (args.outputFormat == "json");
+    const bool asArray = args.outputFormat == "json";
+    const bool ndjson = args.outputFormat == "ndjson";
+    const bool asJson = asArray || ndjson;
     const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter;
-    const bool watchMode = !asJson && args.watchIntervalSeconds.has_value();
+    const bool watchText = !asJson && args.watchIntervalSeconds.has_value();
+    const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     auto columns = args.selectedColumns;
     if (columns.empty()) columns.emplace_back("name");
     std::erase(columns, "pid");
@@ -769,6 +778,14 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     std::set<std::string> notesShown;
 
     const auto runTopOnce = [&](std::ostream& out, std::string& messages) {
+        const auto reportTime = ndjson ? currentReportTime() : "";
+        const auto beginObject = [&](std::size_t index, int pid) {
+            if (asArray && index != 0) out << ", ";
+            out << '{';
+            if (!reportTime.empty()) out << "\"report_time\": \"" << reportTime << "\", ";
+            out << "\"pid\": " << pid;
+        };
+        const auto objectEnd = ndjson ? "}\n" : "}";
         if (args.topByMem) {
             const auto query = analyzer.queryProcesses(filter, ProcessSortField::rss, SortOrder::desc);
             if (!query) {
@@ -781,15 +798,11 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             const std::size_t count = std::min(topCount, procs.size());
             if (asJson) {
-                out << "[";
                 for (std::size_t i = 0; i < count; ++i) {
                     const auto& p = procs[i];
-                    if (i != 0) { out << ", "; }
-                    out << R"({"pid": )" << p.pid
-                        << R"(, "rss_kb": )" << p.residentMemoryKB
-                        << fields(p) << '}';
+                    beginObject(i, p.pid);
+                    out << R"(, "rss_kb": )" << p.residentMemoryKB << fields(p) << objectEnd;
                 }
-                out << "]\n";
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
             out << "=== Top processes by resident memory ===\n"
@@ -873,9 +886,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return info;
         };
 
-        if (asJson) {
-            out << "[";
-        } else {
+        if (!asJson) {
             out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
                 << " (" << sample.count() << " ms sample) ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
@@ -899,15 +910,14 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 return u.ioAvailable ? std::to_string(rate) : unknownRate;
             };
             if (asJson) {
-                if (shown != 0) out << ", ";
-                out << R"({"pid": )" << u.pid;
+                beginObject(shown, u.pid);
                 if (args.topByIo) {
                     out << R"(, "read_bytes_per_sec": )" << rateText(u.readBytesPerSec)
                         << R"(, "write_bytes_per_sec": )" << rateText(u.writeBytesPerSec);
                 } else {
                     out << R"(, "cpu_percent": )" << u.cpuPercentage;
                 }
-                out << fields(*info) << '}';
+                out << fields(*info) << objectEnd;
             } else {
                 out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
                 if (args.topByIo) {
@@ -920,9 +930,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             }
             ++shown;
         }
-        if (asJson) out << "]\n";
-        // On a terminal, the next frame clears the note as well.
-        if (args.topByIo && (!noteShown || ::isatty(STDOUT_FILENO) != 0)
+        // The next text frame clears the note as well.
+        if (args.topByIo && (!noteShown || repeatNotes)
             && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
             noteShown = true;
             messages = "Note: some processes come last because their disk I/O cannot be read. "
@@ -931,27 +940,38 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
 
-    return repeatFrames(watchMode ? args.watchIntervalSeconds : std::nullopt, [&](bool firstFrame) {
+    return repeatFrames(args.watchIntervalSeconds, [&](bool firstFrame) {
         std::ostringstream out;
         out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
         std::string messages;
-        // A single table by memory needs no sample, and it can list every process with its whole command line.
-        const int rc = runTopOnce(args.topByMem && !watchMode && !asJson ? std::cout : out, messages);
+        if (asArray) out << '[';
+        // A single report by memory needs no sample, and it can list every process with its whole command line.
+        const int rc = runTopOnce(args.topByMem && !asArray && !args.watchIntervalSeconds ? std::cout : out, messages);
         if (rc == ExitStatus::error) return rc;
+        if (asArray) out << "]\n";
         if (rc == ExitStatus::noMatch) {
             std::stringstream notes;
             explainNoMatch(args, filter, analyzer, notes);
             for (std::string note; std::getline(notes, note);) {
-                if (notesShown.insert(note).second || ::isatty(STDOUT_FILENO) != 0) messages += note + '\n';
+                if (notesShown.insert(note).second || repeatNotes) messages += note + '\n';
             }
         }
-        const auto size = watchMode ? beginWatchFrame(firstFrame) : std::nullopt;
+        const auto size = watchText ? beginWatchFrame(firstFrame) : std::nullopt;
         if (size && !args.noTruncateCmdline) {
             std::cout << fitReport(out.view(), availableRows(*size, messages), size->ws_col, /*processTable=*/true);
         } else {
             std::cout << out.view();
         }
         if (!messages.empty()) std::cerr << messages;
+        if (ndjson && args.watchIntervalSeconds && rc == ExitStatus::noMatch) {
+            // An empty ranking writes no bytes, so a flush cannot detect a closed pipe.
+            pollfd output{.fd = STDOUT_FILENO, .events = 0, .revents = 0};
+            if (::poll(&output, 1, 0) > 0) {
+                std::cout.setstate(std::ios::badbit);
+                errno = (output.revents & POLLNVAL) != 0 ? EBADF : EPIPE;
+                return ExitStatus::error;
+            }
+        }
         return rc;
     });
 }

@@ -17,7 +17,7 @@ This page states what stays the same across all `1.x` releases of `processAnalyz
 
 - New commands, options, columns, keys, and enum or output values may be added. Scripts should ignore JSON/NDJSON keys they do not know and read CSV columns by header name.
 - The order of keys in JSON and NDJSON objects.
-- Everything meant for people: tables, vertical reports, trees, `system` text output, `--watch` frames, `--help` text, and the wording of messages and notes on standard error.
+- Everything meant for people: tables, vertical reports, trees, `system` text output, `--watch` text frames, `--help` text, and the wording of messages and notes on standard error.
 
 ## C++ library
 

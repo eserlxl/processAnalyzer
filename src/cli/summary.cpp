@@ -25,7 +25,7 @@ ProcessSummary summarizeProcesses(const std::vector<ProcessInfo>& processes) {
     return summary;
 }
 
-void printProcessSummary(const ProcessSummary& summary, bool asJson) {
+void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string_view reportTime) {
     if (asJson) {
         std::ostringstream byState;
         byState << "{";
@@ -36,7 +36,9 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson) {
             byState << "\"" << jsonEscape(state) << "\": " << count;
         }
         byState << "}";
-        std::cout << "{\"process_count\": " << summary.processCount
+        std::cout << "{";
+        if (!reportTime.empty()) std::cout << "\"report_time\": \"" << jsonEscape(reportTime) << "\", ";
+        std::cout << "\"process_count\": " << summary.processCount
                   << ", \"by_state\": " << byState.str()
                   << ", \"zombie_count\": " << summary.zombieCount
                   << ", \"total_threads\": " << summary.totalThreads

@@ -19,10 +19,12 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <numeric>
 #include <optional>
 #include <pwd.h>
+#include <regex>
 #include <sched.h>
 #include <sstream>
 #include <string>
@@ -359,6 +361,16 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     expectPid("--net-state", "listen", parentPid);
 }
 
+std::string withoutReportTime(const std::string& line) {
+    static const std::regex prefix(R"(^\{"report_time": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", )");
+    std::smatch match;
+    if (!std::regex_search(line, match, prefix)) {
+        ADD_FAILURE() << line;
+        return line;
+    }
+    return "{" + match.suffix().str();
+}
+
 TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
     mockProc.createIo(workerPid, {});
     mockProc.createFdDir(workerPid, {{3, "socket:[10001]"}});
@@ -376,13 +388,14 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
         out.str("");
         err.str("");
         expectSuccess();
-        EXPECT_EQ(out.view(), expected);
+        const auto report = [&] { return args.command == "top" ? out.str() : withoutReportTime(out.str()); };
+        EXPECT_EQ(report(), expected);
 
         out.str("");
         args.networkProtocol = "TCP";
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
         EXPECT_TRUE(err.view().contains("--net-protocol TCP6")) << err.str();
-        EXPECT_EQ(out.view(), args.command == "top" ? "[]\n" :
+        EXPECT_EQ(report(), args.command == "top" ? "[]\n" :
                   "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
                   "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
     };
@@ -437,7 +450,7 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         const bool isParent = pid == parentPid;
         const auto summary = parseCommand({"summary", option, value, "--output", "json"});
         ASSERT_TRUE(summary);
-        EXPECT_EQ(commandOutput(mockRootPath, *summary),
+        EXPECT_EQ(withoutReportTime(commandOutput(mockRootPath, *summary)),
                   isParent ? "{\"process_count\": 1, \"by_state\": {\"S\": 1}, \"zombie_count\": 0, "
                              "\"total_threads\": 1, \"total_rss_kb\": 120, \"total_vm_kb\": 3000}\n"
                            : "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
@@ -513,7 +526,7 @@ TEST_F(CommandLineFilterTest, SummaryCountsTheSelectedProcesses) {
     const auto args = parseCommand({"summary", "--name", "work", "-o", "json"});
     ASSERT_TRUE(args);
     const auto output = commandOutput(mockRootPath, *args);
-    EXPECT_TRUE(output.starts_with("{\"process_count\": 1, ")) << output;
+    EXPECT_TRUE(withoutReportTime(output).starts_with("{\"process_count\": 1, ")) << output;
     EXPECT_TRUE(output.contains("\"total_threads\": 4,")) << output;
 }
 
@@ -614,7 +627,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.topByIo = false;
     args.command = "summary";
     EXPECT_TRUE(note().contains("15 bytes")) << err.str();
-    EXPECT_TRUE(out.str().starts_with("{\"process_count\": 0, ")) << out.str();
+    EXPECT_TRUE(withoutReportTime(out.str()).starts_with("{\"process_count\": 0, ")) << out.str();
     args.outputFormat.reset();
     args.command = "list";
     // The kernel gives its own threads longer names.
@@ -1359,15 +1372,67 @@ TEST_F(CliCommandsTest, SummaryJson) {
 
     expectSuccess();
 
-    EXPECT_EQ(out.str(), "{\"process_count\": 2, \"by_state\": {\"R\": 2}, \"zombie_count\": 0, "
-                         "\"total_threads\": 2, \"total_rss_kb\": 420, \"total_vm_kb\": 4200}\n");
+    EXPECT_EQ(withoutReportTime(out.str()),
+              "{\"process_count\": 2, \"by_state\": {\"R\": 2}, \"zombie_count\": 0, "
+              "\"total_threads\": 2, \"total_rss_kb\": 420, \"total_vm_kb\": 4200}\n");
 
     out.str("");
     args.name = "absent";
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
     EXPECT_TRUE(err.str().empty()) << err.str();
-    EXPECT_EQ(out.str(), "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
-                         "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
+    EXPECT_EQ(withoutReportTime(out.str()),
+              "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
+              "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
+}
+
+TEST_F(MachineOutputTest, NdjsonWritesOneObjectPerLine) {
+    args.outputFormat = "ndjson";
+    const auto check = [&](std::initializer_list<std::string_view> objects, int status = ExitStatus::ok) {
+        SCOPED_TRACE(args.command);
+        out.str("");
+        err.str("");
+        EXPECT_EQ(runCommand(args, analyzer), status);
+        std::istringstream lines(out.str());
+        std::string line;
+        std::string first;
+        for (const auto& object : objects) {
+            ASSERT_TRUE(std::getline(lines, line)) << out.str();
+            EXPECT_FALSE(lines.eof()) << "Missing final newline";
+            EXPECT_EQ(withoutReportTime(line), object);
+            const auto time = line.substr(0, line.find(','));
+            if (first.empty()) first = time;
+            EXPECT_EQ(time, first);
+        }
+        EXPECT_FALSE(std::getline(lines, line)) << line;
+    };
+
+    args.command = "summary";
+    check({R"({"process_count": 2, "by_state": {"R": 2}, "zombie_count": 0, )"
+           R"("total_threads": 2, "total_rss_kb": 420, "total_vm_kb": 4200})"});
+    args.name = "absent";
+    check({R"({"process_count": 0, "by_state": {}, "zombie_count": 0, )"
+           R"("total_threads": 0, "total_rss_kb": 0, "total_vm_kb": 0})"}, ExitStatus::noMatch);
+    args.name.reset();
+
+    args.command = "system";
+    mockProc.createFileAt("loadavg", "0.25 0.5 1.5 1/2 200\n");
+    mockProc.createFileAt("mounts", "");
+    check({R"({"load_average": {"one": 0.25, "five": 0.5, "fifteen": 1.5}, "disk_usage": []})"});
+    EXPECT_TRUE(err.str().contains("Error reading memory: ")) << err.str();
+
+    args.command = "top";
+    args.selectedColumns = {"pid", "rss", "name"};
+    args.topByMem = true;
+    check({R"({"pid": 200, "rss_kb": 300, "name": "worker"})",
+           R"({"pid": 100, "rss_kb": 120, "name": "parent"})"});
+    args.topByMem = false;
+    check({R"({"pid": 100, "cpu_percent": 0, "rss_kb": 120, "name": "parent"})",
+           R"({"pid": 200, "cpu_percent": 0, "rss_kb": 300, "name": "worker"})"});
+    mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
+    args.topByIo = true;
+    check({R"({"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "rss_kb": 300, "name": "worker"})",
+           R"({"pid": 100, "read_bytes_per_sec": null, "write_bytes_per_sec": null, "rss_kb": 120, "name": "parent"})"});
+    EXPECT_TRUE(err.str().starts_with("Note: some processes come last")) << err.str();
 }
 
 TEST_F(MachineOutputTest, SystemJsonRepairsNetworkInterfaceNames) {
