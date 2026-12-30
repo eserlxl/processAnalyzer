@@ -901,7 +901,7 @@ TEST_F(WatchFrameTest, TopFitsEveryRankingAfterSampling) {
         if (cols == 80) { EXPECT_TRUE(line.contains("task:  busy")) << frame; }
         do {
             EXPECT_LE(line.size(), cols) << line;
-            if (cols == 40) { EXPECT_TRUE(line.ends_with('~')) << line; }
+            if (cols == 40) { EXPECT_EQ(line.ends_with('~'), args.topByIo) << line; }
         } while (std::getline(input, line));
     };
 

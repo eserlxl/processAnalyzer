@@ -657,7 +657,8 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
     std::vector<Part> parts;
     bool inPart = false;
     for (const auto range : report | std::views::split('\n')) {
-        const std::string_view line(range);
+        std::string_view line(range);
+        while (line.ends_with(' ')) line.remove_suffix(1);
         if (line.empty()) {
             inPart = false;
             continue;
@@ -680,8 +681,9 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
         } else if (part.isTable || colon == std::string_view::npos) {
             part.lines.emplace_back(line);
         } else {
-            const auto value = std::min(line.find_first_not_of(' ', colon + 1), line.size());
-            auto pair = std::format("{} {}", line.substr(0, colon + 1), line.substr(value));
+            const auto value = line.find_first_not_of(' ', colon + 1);
+            auto pair = std::string(line.substr(0, colon + 1));
+            if (value != std::string_view::npos) pair.append(" ").append(line.substr(value));
             auto joined = part.lines.back() + "  " + pair;
             if (part.lines.size() > 1 && displayWidth(joined) <= columns) {
                 part.lines.back() = std::move(joined);
@@ -708,7 +710,8 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
 
     std::string out;
     for (auto& part : parts) {
-        const std::size_t hidden = part.lines.size() - part.shown - (part.isTable && part.shown == 1 ? 1 : 0);
+        std::size_t hidden = part.lines.size() - part.shown;
+        if (hidden > 0 && part.shown == 1 && (part.isTable || processTable)) --hidden;
         if (hidden > 0) {
             auto& heading = part.lines.front();
             auto note = std::format(" (+{} line{})", hidden, hidden == 1 ? "" : "s");

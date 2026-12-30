@@ -1194,6 +1194,19 @@ TEST(OutputTest, FitReportKeepsProcessRowsSeparate) {
               "Top (+1 line)\nPID  CMDLINE\n1    a:  b\n2    :abc\n");
     EXPECT_EQ(fitReport(table, 2, 80, /*processTable=*/true), "Top (+3 lines)\n");
     EXPECT_EQ(fitReport(table, 0, 80, /*processTable=*/true), "");
+
+    const std::string empty = "Top\nPID  CMDLINE\n";
+    EXPECT_EQ(fitReport(empty, 2, 80, /*processTable=*/true), empty);
+    EXPECT_EQ(fitReport(empty, 1, 80, /*processTable=*/true), "Top\n");
+    EXPECT_EQ(fitReport(empty + "1    job\n", 1, 80, /*processTable=*/true), "Top (+1 line)\n");
+}
+
+TEST(OutputTest, FitReportCutsOnlyWhenTextIsLost) {
+    const std::string table = "Top\nPID  CMDLINE   \n1    task.py   \n2              \n3    task.pyc  \n";
+    EXPECT_EQ(fitReport(table, 5, 12, /*processTable=*/true),
+              "Top\nPID  CMDLINE\n1    task.py\n2\n3    task.p~\n");
+    EXPECT_EQ(fitReport("System    \nOS:  Linux   \nHostname:    \n", 3, 9),
+              "System\nOS: Linux\nHostname:\n");
 }
 
 TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
