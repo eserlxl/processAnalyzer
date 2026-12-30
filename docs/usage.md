@@ -533,7 +533,7 @@ Only the last format has to work with the command. For example,
 | `--output <format>`, `-o <format>` | Choose `table`, `csv`, `json`, `ndjson`, `vertical`, or `tree`. Listings default to a table. `show` and `pid` default to a vertical report. `-o tree` groups processes by parent PID after filtering, sorting, and applying `--count`. A process whose parent is absent becomes a root. Use `list -o tree` for the whole tree or `list --subtree PID -o tree` for part of it. |
 | `--columns <c1,c2...>` | Select distinct columns for table, CSV, JSON, or NDJSON output. `list`, `name`, and `user` also accept columns with `-o tree`. Vertical reports have fixed fields. Without an explicit format, `--columns` selects a table even for `show` and `pid`. |
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
-| `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column. In trees, append it after each name. |
+| `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column. Put this column last, because a long command line moves the columns after it. In trees, append it after each name. |
 | `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`) for `list`; `name` and `user` use it already. |
 
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
