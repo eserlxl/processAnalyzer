@@ -327,8 +327,9 @@ TEST_F(DescriptorAccessTest, SearchGoesOnBehindAPathThatIsTooLong) {
 
     ProcessFilter filter;
     filter.pidFilter = ::getpid();
-    filter.openFileContains = (testDir / "last").string();
-    const utils::ScopedFd last(::open(filter.openFileContains->c_str(), O_CREAT | O_RDONLY | O_CLOEXEC, 0600));
+    // The kernel gives a path without links and dots, whatever TMPDIR says.
+    filter.openFileContains = (testDir.filename() / "last").string();
+    const utils::ScopedFd last(::open((testDir / "last").c_str(), O_CREAT | O_RDONLY | O_CLOEXEC, 0600));
     ASSERT_GT(last.get(), folders.back().get());
 
     const auto matches = ProcessAnalyzer{}.queryProcesses(filter);

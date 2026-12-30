@@ -2,13 +2,16 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "testing_framework.h"
+#include "utils/scoped_fd.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -682,6 +685,12 @@ bool canRefuseSystemCalls() {
 
 ChildProcess::ChildProcess() {
     const pid_t parentPid = ::getpid();
+    std::array<int, 2> ends{};
+    if (::pipe2(ends.data(), O_CLOEXEC) != 0) {
+        throw std::system_error(errno, std::generic_category(), "ChildProcess: pipe2");
+    }
+    process_analyzer::utils::ScopedFd ready(ends[0]);
+    process_analyzer::utils::ScopedFd starting(ends[1]);
     childPid = ::fork();
     if (childPid < 0) {
         throw std::system_error(errno, std::generic_category(), "ChildProcess: fork");
@@ -691,9 +700,15 @@ ChildProcess::ChildProcess() {
         if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() != parentPid) {
             ::_exit(EXIT_FAILURE);
         }
+        ready.close();
+        starting.close();
         ::pause();
         ::_exit(0);
     }
+    // fork() blocks every signal until it returns in the child. This read ends when the child is past that.
+    starting.close();
+    char none = 0;
+    static_cast<void>(::read(ready.get(), &none, sizeof none));
 }
 
 ChildProcess::~ChildProcess() {
