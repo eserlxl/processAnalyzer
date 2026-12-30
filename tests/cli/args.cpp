@@ -614,6 +614,7 @@ TEST_F(OptionScopeTest, ParsesUsageExamples) {
         {"list", "--remote-addr", "10.0.0"},
         {"list", "--remote-addr-regex", R"(^(::ffff:)?192\.168\.)"},
         {"list", "--net-protocol", "tcp"},
+        {"list", "--net-protocol", "tcp,tcp6", "--net-state", "listen"},
         {"list", "--net-state", "listen"},
         {"list", "--field", "pid"},
         {},
@@ -895,6 +896,16 @@ TEST(ArgsTest, ParseNetProtocolUppercasesInput) {
     ASSERT_TRUE(parsed);
     ASSERT_TRUE(parsed->networkProtocol);
     EXPECT_EQ(*parsed->networkProtocol, "TCP");
+
+    for (const auto& [input, expected] : std::to_array<std::pair<const char*, const char*>>({
+             {"tcp,TCP", "TCP"}, {"tcP6,TcP,TCP6", "TCP,TCP6"}, {"udp6,udp", "UDP,UDP6"},
+             {"udp,TCP", "TCP,UDP"}, {"uDp6,TCP6", "TCP6,UDP6"}, {"udp6,udp,tcp6,tcp,tcp", "TCP,TCP6,UDP,UDP6"},
+         })) {
+        SCOPED_TRACE(input);
+        const auto list = parseCommand({"top", "--net-protocol", input});
+        ASSERT_TRUE(list);
+        EXPECT_EQ(list->networkProtocol, expected);
+    }
 }
 
 TEST(ArgsTest, ParseNetStateUppercasesInput) {
@@ -931,6 +942,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
     EXPECT_TRUE(out.contains("In top, they take the place of the name."));
     EXPECT_TRUE(out.contains("-p, --pid <pid,...>"));
     EXPECT_TRUE(out.contains("-s, --state <char,...>"));
+    EXPECT_TRUE(out.contains("--net-protocol <proto,...>"));
     EXPECT_TRUE(out.contains("commas without spaces. For show, give one PID."));
     // The --watch line must name the top command, not only system.
     const std::string::size_type watchPos = out.find("--watch");
@@ -1574,6 +1586,12 @@ TEST_F(OptionValueTest, RejectsUnknownNetworkProtocolAndListsValidNames) {
     const auto parsed = parseCommand({"list", "--net-protocol=tCp6"});
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->networkProtocol, "TCP6");
+    for (const char* list : {"tcp,udp6", "tcp6,udp", "udp6,TCP,udp6", "tcp,udp,tcp6", "tcp,udp,udp6",
+                             "tcp,tcp6,udp6", "udp,tcp6,udp6", "tcp,foo", ",udp", "tcp,", "tcp,,tcp6",
+                             "tcp, tcp6", "udp ,udp6", "tcp,tcp6,udp,udp6,sctp"}) {
+        expectRejection({"summary", "--net-protocol", list},
+                        {list, "TCP,TCP6", "UDP,UDP6", "TCP,UDP", "TCP6,UDP6", "all four"});
+    }
 }
 
 TEST_F(OptionValueTest, RejectsUnknownNetworkStateAndListsValidNames) {

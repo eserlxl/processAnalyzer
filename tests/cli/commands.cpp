@@ -435,6 +435,23 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     check("--net-protocol", "tcp6", tcp6Pid);
     check("--net-protocol", "udp6", udp6Pid);
     check("--net-state", "listen", parentPid);
+
+    mockProc->buildProcess(500).withFd(3, "pipe:[10005]").create();
+    for (const auto& [protocols, pids] : std::to_array<std::pair<const char*, const char*>>({
+             {"tCp6,tcp,TCP", "100\n300\n"}, {"udp,UDP6", "200\n400\n"},
+             {"UDP,tcp", "100\n200\n"}, {"udp6,TCP6", "300\n400\n"},
+             {"tcp,udp,tcp6,udp6", "100\n200\n300\n400\n"},
+         })) {
+        SCOPED_TRACE(protocols);
+        const auto list = parseCommand({"list", "--net-protocol", protocols, "--field", "pid"});
+        ASSERT_TRUE(list);
+        EXPECT_EQ(commandOutput(mockRootPath, *list), pids);
+    }
+    const auto summary = parseCommand({"summary", "--net-protocol=tcp,tcp6", "--net-state", "syn_sent", "-o", "json"});
+    ASSERT_TRUE(summary);
+    const auto report = commandOutput(mockRootPath, *summary);
+    EXPECT_TRUE(report.contains(R"("process_count": 1,)")) << report;
+    EXPECT_TRUE(report.contains(R"("total_rss_kb": 300,)")) << report;
 }
 
 std::string withoutReportTime(const std::string& line) {
@@ -470,7 +487,7 @@ TEST_F(CliCommandsTest, ConnectionFiltersRestrictTopAndSummary) {
         out.str("");
         args.networkProtocol = "TCP";
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
-        EXPECT_TRUE(err.view().contains("--net-protocol TCP6")) << err.str();
+        EXPECT_TRUE(err.view().contains("--net-protocol TCP,TCP6")) << err.str();
         EXPECT_EQ(report(), args.command == "top" ? "[]\n" :
                   "{\"process_count\": 0, \"by_state\": {}, \"zombie_count\": 0, "
                   "\"total_threads\": 0, \"total_rss_kb\": 0, \"total_vm_kb\": 0}\n");
@@ -1058,8 +1075,9 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
     args.singleField = "pid";
 
     for (const auto& [name, protocol, state, advice] : std::to_array<std::array<const char*, 4>>({
-             {"server", "TCP", "LISTEN", "--net-protocol TCP6"},
-             {"server", "UDP", "UNCONN", "--net-protocol UDP6"},
+             {"server", "TCP", "LISTEN", "--net-protocol TCP,TCP6"},
+             {"server", "UDP", "UNCONN", "--net-protocol UDP,UDP6"},
+             {"server", "TCP,UDP", "LISTEN", ""},
              {"server", "UDP", "LISTEN", ""}, // No UDP socket has this state.
              {"server", "TCP6", "UNCONN", ""},
              {"parent", "TCP", "LISTEN", ""},

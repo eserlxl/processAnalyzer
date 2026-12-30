@@ -201,8 +201,10 @@ Filter by local address using a case-sensitive ECMAScript regular expression.
 Filter by remote address substring.
 .IP "\fB\-\-remote\-addr\-regex\fR \fIpattern\fR"
 Filter by remote address using a case-sensitive ECMAScript regular expression.
-.IP "\fB\-\-net\-protocol\fR \fIproto\fR"
-Filter by protocol: \fBTCP\fR, \fBUDP\fR, \fBTCP6\fR, or \fBUDP6\fR (case-insensitive). \fBTCP\fR does not match \fBTCP6\fR.
+.IP "\fB\-\-net\-protocol\fR \fIproto,...\fR"
+Match \fBTCP\fR or \fBUDP\fR over IPv4, or \fBTCP6\fR or \fBUDP6\fR over IPv6.
+Combine by type (\fBTCP,TCP6\fR or \fBUDP,UDP6\fR), by family (\fBTCP,UDP\fR or \fBTCP6,UDP6\fR), or give all four for any TCP or UDP socket.
+Use commas without spaces. Case, order, and repetitions do not matter.
 .IP "\fB\-\-net\-state\fR \fIstate\fR"
 Filter by state (case-insensitive): \fBESTABLISHED\fR, \fBSYN_SENT\fR, \fBSYN_RECV\fR, \fBFIN_WAIT1\fR, \fBFIN_WAIT2\fR, \fBTIME_WAIT\fR, \fBCLOSE\fR, \fBCLOSE_WAIT\fR, \fBLAST_ACK\fR, \fBLISTEN\fR, \fBCLOSING\fR, \fBUNKNOWN\fR, or \fBUNCONN\fR.
 .SH OUTPUT FORMATS

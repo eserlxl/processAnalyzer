@@ -18,6 +18,7 @@
 `name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
 Use `--pid 241,270` to select several processes in one report. Separate positive PIDs with commas and no spaces.
 Use `--state R,D` for the states that contribute to the load average or `-s T,t` for both kinds of stop.
+Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protocol tcp,udp` for both IPv4 protocols.
 
 | Match | Options |
 | :--- | :--- |

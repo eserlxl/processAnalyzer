@@ -195,8 +195,20 @@ ProcessFilter makeProcessFilter(const ParsedArguments& args, const ProcessAnalyz
         if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
         if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);
         if (args.networkProtocol) {
-            netCrit.socketType = args.networkProtocol->starts_with("UDP") ? SocketType::udp : SocketType::tcp;
-            netCrit.addressFamily = args.networkProtocol->ends_with('6') ? AddressFamily::iPv6 : AddressFamily::iPv4;
+            const auto& protocol = *args.networkProtocol;
+            if (protocol == "TCP,TCP6") {
+                netCrit.socketType = SocketType::tcp;
+            } else if (protocol == "UDP,UDP6") {
+                netCrit.socketType = SocketType::udp;
+            } else if (protocol == "TCP,UDP") {
+                netCrit.addressFamily = AddressFamily::iPv4;
+            } else if (protocol == "TCP6,UDP6") {
+                netCrit.addressFamily = AddressFamily::iPv6;
+            } else if (!protocol.contains(',')) {
+                netCrit.socketType = protocol.starts_with("UDP") ? SocketType::udp : SocketType::tcp;
+                netCrit.addressFamily = protocol.ends_with('6') ? AddressFamily::iPv6 : AddressFamily::iPv4;
+            }
+            // With all four, an empty criterion still requires a socket.
         }
         netCrit.state = args.networkState;
         filter.networkConnectionFilter = netCrit;
@@ -232,13 +244,13 @@ void explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter, co
         notes << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
     if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
-        const std::string protocol = *args.networkProtocol + "6";
+        const auto& protocol = *args.networkProtocol;
         ProcessFilter ipv6 = filter;
         ipv6.networkConnectionFilter->addressFamily = AddressFamily::iPv6;
         const auto matches = analyzer.queryProcesses(ipv6);
         if (matches && !matches->empty()) {
-            notes << "Note: " << *args.networkProtocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
-                         "Look for it with --net-protocol " << protocol << ".\n";
+            notes << "Note: " << protocol << " stands for IPv4 sockets, but an IPv6 socket matches. "
+                         "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
     if (!filter.networkConnectionFilter && !filter.executablePathContains && !filter.executablePathRegex) return;

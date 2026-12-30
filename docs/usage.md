@@ -388,7 +388,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--local-addr-regex <pattern>` | Match the local address with a regular expression. | `--local-addr-regex '^::$'` |
 | `--remote-addr <pattern>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
-| `--net-protocol <proto>` | Filter by connection protocol (case-insensitive: TCP, UDP, TCP6, UDP6). TCP does not include TCP6, the protocol of a server that listens on `[::]` for IPv6 and IPv4 clients. | `--net-protocol tcp` |
+| `--net-protocol <proto,...>` | Match TCP or UDP over IPv4, or TCP6 or UDP6 over IPv6. Separate names with commas and no spaces. Case, order, and repetitions do not matter. | `--net-protocol tcp,tcp6` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. A UDP socket that waits for data is UNCONN, not LISTEN. | `--net-state listen` |
 
 Use `list --state R,D` to see running or runnable processes and those in
@@ -409,6 +409,16 @@ which systemd or a container engine can pass a socket on to a program in another
 namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
 sockets that are only bound, so neither can match a process. A UDP socket with a
 fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
+
+With `--net-protocol`, give one protocol, a pair with the same type
+(`tcp,tcp6` or `udp,udp6`) or the same family (`tcp,udp` or `tcp6,udp6`),
+or all four for any TCP or UDP socket. Other combinations are rejected.
+A server listening on `[::]` uses TCP6 even if it accepts IPv4 clients.
+List TCP listeners on both families with one command.
+
+```bash
+./processAnalyzer list --net-protocol tcp,tcp6 --net-state listen
+```
 
 List processes that listen on all IPv4 addresses (`0.0.0.0`) or all IPv6
 addresses (`::`). The anchors exclude loopback addresses such as `::1`.
@@ -508,7 +518,9 @@ when nothing matches. They add a note on standard error if the text of a
 filter was one of the program's own options, if an account name was not found,
 if the searched name was longer than 15 bytes, if only an IPv6 socket matches a
 search for `tcp` or `udp`, or if a filter for executable paths or connections
-had to skip processes that only root can inspect. With `top --watch` or
+had to skip processes that only root can inspect. The IPv6 note suggests
+`--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6` for both families.
+With `top --watch` or
 `summary --watch`, notes still go to standard error. Each note appears once
 when text is redirected or you use NDJSON. On a text terminal, it appears
 below every frame where it applies.

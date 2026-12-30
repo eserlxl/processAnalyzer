@@ -636,7 +636,9 @@ void printUsage() {
               << "  --local-addr-regex <pattern> Filter by local address (regular expression)\n"
               << "  --remote-addr <pattern>  Filter by remote address (substring)\n"
               << "  --remote-addr-regex <pattern> Filter by remote address (regular expression)\n"
-              << "  --net-protocol <proto>   Filter by protocol (IPv4: TCP, UDP; IPv6: TCP6, UDP6)\n"
+              << "  --net-protocol <proto,...>  TCP or UDP (IPv4), TCP6 or UDP6 (IPv6).\n"
+              << "                           Combine by type (TCP,TCP6 or UDP,UDP6), by family\n"
+              << "                           (TCP,UDP or TCP6,UDP6) or give all four.\n"
               << "  --net-state <state>      Filter by connection state (e.g. LISTEN, ESTABLISHED)\n"
               << std::endl;
 }
@@ -911,7 +913,20 @@ std::optional<ParsedArguments> parseCommandLine(int argc, std::span<char* const>
             const auto validValues = isProtocol ? std::span<const std::string_view>{networkProtocols}
                                                 : std::span<const std::string_view>{networkStates};
             auto normalized = utils::toUpper(*value);
-            if (std::ranges::find(validValues, normalized) == validValues.end()) {
+            if (isProtocol && value->contains(',')) {
+                const auto parts = utils::split(normalized, ',');
+                const std::set<std::string> protocols(parts.begin(), parts.end());
+                normalized = utils::join({protocols.begin(), protocols.end()}, ",");
+                constexpr auto lists = std::to_array<std::string_view>({
+                    "TCP,TCP6", "UDP,UDP6", "TCP,UDP", "TCP6,UDP6", "TCP,TCP6,UDP,UDP6",
+                });
+                if (!std::ranges::contains(lists, normalized) && !std::ranges::contains(networkProtocols, normalized)) {
+                    std::cerr << "Error: Invalid value for --net-protocol '" << *value
+                              << "'. Combine TCP,TCP6 or UDP,UDP6 (same type), TCP,UDP or TCP6,UDP6 (same family),"
+                                 " or all four. Use commas without spaces.\n";
+                    return std::nullopt;
+                }
+            } else if (!std::ranges::contains(validValues, normalized)) {
                 std::cerr << "Error: Invalid value for " << arg << " '" << *value << "'. Valid values:";
                 for (const auto valid : validValues) {
                     std::cerr << ' ' << valid;
