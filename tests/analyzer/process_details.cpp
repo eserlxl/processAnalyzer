@@ -1073,11 +1073,11 @@ TEST_F(HierarchyScanTest, DescendantsReportDescriptorExhaustionBehindTheTree) {
     const auto boot = mockRootPath / "stat";
     ASSERT_EQ(::mkfifo(boot.c_str(), 0600), 0);
     EXPECT_EXIT({
-        const std::jthread limit([&] {
+        std::thread([&] {
             const std::ofstream writer(boot);
             const rlimit none{};
             if (::setrlimit(RLIMIT_NOFILE, &none) != 0) ::_exit(2);
-        });
+        }).detach(); // It would wait for ever if nothing read the file.
         const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(10);
         ::_exit(descendants == std::unexpected(std::errc::too_many_files_open) ? EXIT_SUCCESS : EXIT_FAILURE);
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
