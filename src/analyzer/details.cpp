@@ -209,16 +209,12 @@ utils::Result<ProcessInfo> Internal::readProcessDetails(const std::filesystem::p
         return std::unexpected(notFound);
     }
 
-    if (auto exe = directory->readLink("exe"); exe) {
-        info.executablePath = std::move(*exe);
-    } else if (exe.error() == std::errc::no_such_process) {
-        return std::unexpected(notFound);
-    }
-
-    if (auto cwd = directory->readLink("cwd"); cwd) {
-        info.currentWorkingDirectory = std::move(*cwd);
-    } else if (cwd.error() == std::errc::no_such_process) {
-        return std::unexpected(notFound);
+    for (const auto& [name, path] : {std::pair{"exe", &info.executablePath}, {"cwd", &info.currentWorkingDirectory}}) {
+        if (auto target = directory->readLink(name); target) {
+            *path = std::move(*target);
+        } else if (target.error() == std::errc::no_such_process) {
+            return std::unexpected(notFound);
+        }
     }
 
     if (const auto io = directory->readIo(info); !io) return std::unexpected(io.error());

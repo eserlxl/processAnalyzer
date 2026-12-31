@@ -62,7 +62,7 @@ static Result<::std::string> formatUtcTimestamp(long long unixTimestamp, const :
     ::std::stringstream ss;
     // Use std::put_time for formatting
     ss << ::std::put_time(&tmBuf, formatStr.c_str());
-    if (ss.fail() || ss.str().empty()) {
+    if (ss.fail() || ss.view().empty()) {
          return ::std::unexpected(make_error_code(UtilsError::unknownError));
     }
     return ss.str();

@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <exception>
-#include <filesystem>
 #include <iostream>
 #include <span>
 
@@ -18,7 +17,7 @@ int main(int argc, char* argv[]) {
             return ExitStatus::usage;
         }
 
-        ProcessAnalyzer analyzer(std::filesystem::path("/proc"));
+        ProcessAnalyzer analyzer;
         return runCommand(*argsOpt, analyzer);
     } catch (const std::exception& e) {
         std::cerr << "Unhandled exception: " << e.what() << "\n";
