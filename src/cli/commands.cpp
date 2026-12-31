@@ -831,8 +831,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (args.topByMem) metricWidth = ioWidth;
     else if (args.topByIo) metricWidth = (2 * (ioWidth + 1)) + cpuWidth;
     const auto widthOfFields = [&] {
-        // A frame ends at the edge of the window, so its command lines leave room there for the columns behind them.
-        const auto window = args.watchIntervalSeconds ? windowSize() : std::nullopt;
+        // A frame that is cut at the edge of the window leaves room there for the columns behind the command line.
+        const auto window = args.watchIntervalSeconds && !args.noTruncateCmdline ? windowSize() : std::nullopt;
         const int screenWidth = window ? window->ws_col : 80;
         return static_cast<std::size_t>(std::max(screenWidth - pidWidth - metricWidth - separatorWidth, 0));
     };

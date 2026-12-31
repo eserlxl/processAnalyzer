@@ -1156,17 +1156,21 @@ TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
     // The command line takes the room that the columns behind it leave in the window, but at most 40 columns.
     mockProc.createCmdline(workerPid, {std::string(100, 'x')});
     args.selectedColumns = {"cmdline", "name", "state"};
-    for (const auto& [windowWidth, byMemory, shown] : {
-             std::tuple{75, true, 11}, {75, false, 17}, {200, true, 39}, {200, false, 39},
+    const auto memory = std::format("{:>13}", 300);
+    const auto cpu = std::format("{:>7}", "0.0");
+    const auto disk = std::format("{0:>13} {0:>13} {1}", "N/A", cpu);
+    for (const auto& [windowWidth, metric, shown] : {
+             std::tuple{75, memory, 11}, {75, cpu, 17}, {100, disk, 14},
+             {200, memory, 39}, {200, cpu, 39}, {200, disk, 39},
          }) {
-        SCOPED_TRACE(std::format("{} columns, {}", windowWidth, byMemory ? "memory" : "CPU"));
-        args.topByMem = byMemory;
-        args.sampleDurationMs = byMemory ? std::nullopt : std::optional{1};
+        SCOPED_TRACE(std::format("{} columns, {}", windowWidth, metric));
+        args.topByMem = metric == memory;
+        args.topByIo = metric == disk;
+        args.sampleDurationMs = args.topByMem ? std::nullopt : std::optional{1};
         setWindow(24, static_cast<unsigned short>(windowWidth));
         StopOnSecondMarkerBuf screen("=== Top processes by ");
         const ScopedCoutBuf capture(&screen);
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
-        const auto metric = byMemory ? std::format("{:>13}", 300) : std::format("{:>7}", "0.0");
         const auto row = std::format("\n{:<8} {}  {}~ {:<25} R", workerPid, metric,
                                      std::string(static_cast<std::size_t>(shown), 'x'), "worker");
         EXPECT_TRUE(screen.str().contains(row)) << "Expected:" << row << "\nin:\n" << screen.str();
@@ -1262,9 +1266,10 @@ TEST_F(WatchFrameTest, TopKeepsFullTableOutsideSizedWatchAndWithWholeCommands) {
     mockProc.createCmdline(workerPid, {command});
     const std::string clear = "\033[2J\033[H";
     const std::string heading = "=== Top processes by resident memory ===\n";
-    const auto table = [&](const std::string& cmdline, int width = 40) {
-        return heading + std::format("PID           RSS (KB)  {:<{}}\n", "CMDLINE", width) +
-            std::format("200                300  {}\n100                120  {:<{}}\n", cmdline, "parent", width);
+    const auto table = [&](const std::string& cmdline) {
+        return heading + "PID           RSS (KB)  CMDLINE" + std::string(33, ' ') + "\n"
+            "200                300  " + cmdline + "\n"
+            "100                120  parent" + std::string(34, ' ') + "\n";
     };
     const auto full = table(std::string(39, 'x') + "~");
     args.watchIntervalSeconds.reset();
@@ -1290,7 +1295,7 @@ TEST_F(WatchFrameTest, TopKeepsFullTableOutsideSizedWatchAndWithWholeCommands) {
     StopOnSecondMarkerBuf screen(clear);
     const ScopedCoutBuf redirect(&screen);
     EXPECT_EQ(runOnTerminal(), ExitStatus::error);
-    EXPECT_EQ(screen.str(), clear + table(command, 7) + clear); // only the padding is narrower
+    EXPECT_EQ(screen.str(), clear + table(command) + clear);
 }
 
 TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
