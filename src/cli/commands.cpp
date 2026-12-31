@@ -321,15 +321,19 @@ private:
     std::streamsize savedWidth;
 };
 
+std::optional<winsize> windowSize() {
+    winsize size{};
+    if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0 && size.ws_col > 0) return size;
+    return std::nullopt;
+}
+
 std::optional<winsize> beginWatchFrame(bool firstFrame) {
     if (::isatty(STDOUT_FILENO) != 0) {
         // Clear the screen and go home now, before a message on stderr can appear.
         std::cout << "\033[2J\033[H" << std::flush;
-        winsize size{};
-        if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0 && size.ws_col > 0) return size;
-    } else if (!firstFrame) {
-        std::cout << "\n";
+        return windowSize();
     }
+    if (!firstFrame) std::cout << "\n";
     return std::nullopt;
 }
 
@@ -808,7 +812,6 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     constexpr int pidWidth = 8;
     constexpr int cpuWidth = 7;
     constexpr int ioWidth = 13;
-    constexpr int screenWidth = 80;
     constexpr int separatorWidth = 3; // space after PID and two spaces before the extra columns
     const auto sample = std::chrono::milliseconds(args.sampleDurationMs.value_or(kDefaultTopSampleMs));
     const auto topCount = static_cast<std::size_t>(args.topCount.value_or(kDefaultTopCount));
@@ -826,11 +829,11 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     int metricWidth = cpuWidth;
     if (args.topByMem) metricWidth = ioWidth;
     else if (args.topByIo) metricWidth = (2 * (ioWidth + 1)) + cpuWidth;
-    const auto fieldWidth = static_cast<std::size_t>(screenWidth - pidWidth - metricWidth - separatorWidth);
-    const auto header = asJson ? std::string{} : topTableFields(columns, fieldWidth);
-    const auto fields = [&](const ProcessInfo& info) {
-        return asJson ? topJsonFields(columns, info)
-                      : topTableFields(columns, fieldWidth, &info, args.noTruncateCmdline);
+    const auto widthOfFields = [&] {
+        // A frame ends at the edge of the window, so its command lines leave room there for the columns behind them.
+        const auto window = args.watchIntervalSeconds ? windowSize() : std::nullopt;
+        const int screenWidth = window ? window->ws_col : 80;
+        return static_cast<std::size_t>(std::max(screenWidth - pidWidth - metricWidth - separatorWidth, 0));
     };
 
     const auto runTopOnce = [&](const ProcessFilter& filter, std::string_view reportTime,
@@ -857,19 +860,20 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 for (std::size_t i = 0; i < count; ++i) {
                     const auto& p = procs[i];
                     beginObject(i, p.pid);
-                    out << R"(, "rss_kb": )" << p.residentMemoryKB << fields(p) << objectEnd;
+                    out << R"(, "rss_kb": )" << p.residentMemoryKB << topJsonFields(columns, p) << objectEnd;
                 }
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
+            const auto fieldWidth = widthOfFields();
             out << "=== Top processes by resident memory ===\n"
                 << std::left << std::setw(pidWidth) << "PID"
                 << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
-                << header << "\n";
+                << topTableFields(columns, fieldWidth) << "\n";
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& p = procs[i];
                 out << std::left << std::setw(pidWidth) << p.pid
                     << ' ' << std::right << std::setw(ioWidth) << p.residentMemoryKB
-                    << fields(p) << "\n";
+                    << topTableFields(columns, fieldWidth, &p, args.noTruncateCmdline) << "\n";
             }
             return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
         }
@@ -942,6 +946,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return info;
         };
 
+        const auto fieldWidth = asJson ? 0 : widthOfFields();
         if (!asJson) {
             out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
                 << " (" << sample.count() << " ms sample) ===\n"
@@ -949,7 +954,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             if (args.topByIo) {
                 out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s" << ' ';
             }
-            out << std::setw(cpuWidth) << "CPU%" << header << "\n";
+            out << std::setw(cpuWidth) << "CPU%" << topTableFields(columns, fieldWidth) << "\n";
         }
         const std::string unknownRate = asJson ? "null" : "N/A";
         std::size_t shown = 0;
@@ -969,7 +974,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                     out << R"(, "read_bytes_per_sec": )" << rateText(u.readBytesPerSec)
                         << R"(, "write_bytes_per_sec": )" << rateText(u.writeBytesPerSec);
                 }
-                out << R"(, "cpu_percent": )" << u.cpuPercentage << fields(*info) << objectEnd;
+                out << R"(, "cpu_percent": )" << u.cpuPercentage << topJsonFields(columns, *info) << objectEnd;
             } else {
                 out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
                 if (args.topByIo) {
@@ -977,7 +982,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                         << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec) << ' ';
                 }
                 out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage
-                    << fields(*info) << "\n";
+                    << topTableFields(columns, fieldWidth, &*info, args.noTruncateCmdline) << "\n";
             }
             ++shown;
         }
