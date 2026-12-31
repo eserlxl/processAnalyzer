@@ -437,18 +437,29 @@ their file status.
 
 A deleted file can still fill the disk while a process holds it open. The first
 command below finds such processes. Then `show PID --open-files` gives the size
-of each regular file that one of them holds. To find what keeps a mount busy,
-check open files and working directories separately. A shell may still have its
-working directory on the mount.
+of each regular file that one of them holds. Files under `/memfd:` and
+`/dev/shm/` are in memory and take no disk space. The second command leaves
+them out.
 
 ```bash
 ./processAnalyzer list --open-file '(deleted)'
-./processAnalyzer list --open-file /mnt/backup
-./processAnalyzer list --cwd /mnt/backup
+./processAnalyzer list --open-file-regex '^/(?!memfd:|dev/shm/).*\(deleted\)$'
 ```
 
-Use `--cwd-regex '^/mnt/backup(/.*)?$'` or `--open-file-regex '^/mnt/backup(/.*)?$'`
-to include subdirectories and exclude paths such as `/mnt/backup2`.
+To find what keeps a mount busy, check open files, working directories, and
+executable paths separately. A shell may still have its working directory on the
+mount, or a program may run from it without an open file there. These searches
+miss a file that is only mapped into memory, such as a shared library.
+`show PID --maps` lists it.
+
+```bash
+./processAnalyzer list --open-file /mnt/backup
+./processAnalyzer list --cwd /mnt/backup
+./processAnalyzer list --exec-path /mnt/backup
+```
+
+Use the pattern `'^/mnt/backup(/.*)?$'` with `--open-file-regex`, `--cwd-regex`, or
+`--exec-path-regex` to include subdirectories and exclude paths such as `/mnt/backup2`.
 
 Filters for executable paths, working directories, open files, and connections
 skip processes you cannot inspect. These include other users' processes and

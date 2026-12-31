@@ -31,7 +31,7 @@ Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protoco
 | Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
 
 Use `list --open-file '(deleted)'` to find processes that still hold deleted files open. `show <pid> --open-files` gives the size of each regular file.
-For a busy mount, check `list --open-file /mnt/backup` and `list --cwd /mnt/backup` separately.
+For a busy mount, check `list --open-file /mnt/backup`, `list --cwd /mnt/backup`, and `list --exec-path /mnt/backup` separately.
 
 `list`, `name`, and `user` also support the following options.
 
