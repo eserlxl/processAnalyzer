@@ -1006,14 +1006,16 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
     }
     EXPECT_EQ(opens, 1);
 
-    // A root that has ended needs no scan.
-    const utils::ScopedFd scan(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
-    ASSERT_GE(::inotify_add_watch(scan.get(), (mockRootPath / "60/stat").c_str(), IN_OPEN), 0);
-    descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(70);
-    ASSERT_TRUE(descendants.has_value());
-    EXPECT_TRUE(descendants->empty());
-    inotify_event event{};
-    EXPECT_EQ(::read(scan.get(), &event, sizeof(event)), -1);
+    // A root that has ended needs no scan, and an empty result no boot time.
+    for (const auto& [root, unneeded] : {std::pair{70, "60/stat"}, std::pair{70, "stat"}, std::pair{grandHigh, "stat"}}) {
+        const utils::ScopedFd watch(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+        ASSERT_GE(::inotify_add_watch(watch.get(), (mockRootPath / unneeded).c_str(), IN_OPEN), 0);
+        descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(root);
+        ASSERT_TRUE(descendants.has_value());
+        EXPECT_TRUE(descendants->empty());
+        inotify_event event{};
+        EXPECT_EQ(::read(watch.get(), &event, sizeof(event)), -1) << root << " opened " << unneeded;
+    }
 }
 
 TEST_F(HierarchyScanTest, DescendantsLeaveOutReusedPidsAndAdoptedChildren) {

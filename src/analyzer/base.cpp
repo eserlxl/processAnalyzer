@@ -116,6 +116,7 @@ utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTre
 utils::Result<std::vector<ProcessInfo>> ProcessAnalyzer::getAllDescendantProcesses(int pid) const {
     auto tree = Internal::listProcessTree(*this, pid);
     if (!tree) return std::unexpected(tree.error());
+    if (tree->size() < 2) return {}; // At most the process itself.
     std::ranges::sort(*tree);
 
     std::unordered_map<pid_t, std::vector<ProcessInfo>> childrenByParent;
