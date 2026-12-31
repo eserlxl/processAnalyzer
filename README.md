@@ -47,7 +47,7 @@ Without root, choose a folder of your own: `cmake --install build --prefix ~/.lo
 processAnalyzer                                         # list all readable processes
 processAnalyzer list --user www-data --sort-by rss --sort-order desc --count 5
 processAnalyzer list --local-port 443                   # processes with a socket on local port 443
-processAnalyzer show --pid 1234 --open-files --threads  # one process in detail
+processAnalyzer show --pid $$ --open-files --threads    # one process in detail, here your shell
 processAnalyzer top --watch                             # live ranking by CPU use, also --io or --mem
 processAnalyzer top --io --sample 100                   # disk I/O rates and CPU share over 100 ms
 processAnalyzer system                                  # load, CPU, memory, disks, and network
@@ -55,7 +55,7 @@ processAnalyzer summary                                 # counts by state, threa
 processAnalyzer summary --net-state established         # processes with established connections
 ```
 
-For scripts, these commands accept `--output json` and `--output ndjson`. The extra sections of `show`, such as `--open-files`, require text output. With `--watch --output ndjson`, `top` writes one JSON object per ranked process. `system` and `summary` write one per report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, these commands accept `--output json` and `--output ndjson`. The extra sections of `show`, such as `--open-files`, exist only in its default text report. With `--watch --output ndjson`, `top` writes one JSON object per ranked process. `system` and `summary` write one per report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 

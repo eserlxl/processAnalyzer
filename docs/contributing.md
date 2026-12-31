@@ -30,7 +30,7 @@ To get your development environment ready, follow the [Building from Source](bui
 
 Unit tests are a crucial part of `processAnalyzer` and are located in the `tests/` directory. We use Google Test as our testing framework.
 
-Tests of code that reads `/proc` use the `MockProc` class in `tests/utils/testing_framework.h`, which creates such a directory tree. It supplies files only: `sendSignal()`, `setProcessNiceValue()` and `setProcessCpuAffinity()` refuse a tree without a matching `self/status` and otherwise act on real processes, so their tests use a child that the test starts and waits for.
+Tests of code that reads `/proc` use the `MockProc` class in `tests/utils/testing_framework.h`, which creates such a directory tree. The fixture `MockProcTest` has one as `mockProc`, so write `TEST_F(MockProcTest, Name)`. It supplies files only: `sendSignal()`, `setProcessNiceValue()` and `setProcessCpuAffinity()` refuse a tree without a matching `self/status` and otherwise act on real processes, so their tests use a child that the test starts and waits for.
 
 ### Using the `MockProc` Utility
 

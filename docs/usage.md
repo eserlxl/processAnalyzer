@@ -2,6 +2,8 @@
 
 This document provides detailed instructions for using the `processAnalyzer` command-line interface (CLI). For C++ library usage, see the [Code Examples](code-examples.md).
 
+On GitHub, the branch `main` can describe more than your version has. Open this page at the tag of the version that `processAnalyzer --version` prints, for example [`v1.0.0`](https://github.com/eserlxl/processAnalyzer/blob/v1.0.0/docs/usage.md).
+
 ---
 
 ## 📑 Table of Contents
@@ -120,7 +122,10 @@ The default is 200 ms.
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second.
 
-The figures of `system` are those of the machine, not the limits of a container.
+In a container, uptime, load, CPU, memory, disk I/O, and activity are those of the
+whole machine, not the limits of the container, unless a tool such as LXCFS
+replaces these files of `/proc`. The hostname, the OS name, the filesystems, and
+the network interfaces are those that the container sees.
 In every format, `system` prints the sections it can read and reports failures
 on standard error. If no section can be read, it prints nothing and exits
 with status 3. When swap is disabled, the text report leaves it out.
@@ -275,7 +280,9 @@ These commands take a process ID (the main thread's ID) and report
 and typically require sufficient privileges (run with `sudo` when
 targeting a process you do not own). They refuse a `/proc` of another PID
 namespace, such as the `/proc` of the host inside a container, because the same
-PID can name a different process there.
+PID can name a different process there. `renice` and `affinity` always use the
+numeric PID. If Linux reuses the PID between the check and the operation, the
+new process can be affected.
 
 In these examples, replace `PID` with the number of the process you intend to control.
 
@@ -319,9 +326,6 @@ with `show --pid <PID> --affinity`.
 ./processAnalyzer affinity PID 0      # pin to a single CPU
 ```
 
-`renice` and `affinity` always use the numeric PID. If Linux reuses the PID
-between the check and the operation, the new process can be affected.
-
 ---
 
 ## ⚙️ Options Reference
@@ -355,8 +359,8 @@ can include `processAnalyzer`.
 Command line searches and sorting use the same recorded text, at most the
 first 128 KiB.
 To look for two strings in any order, use
-`--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a word,
-`'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
+`--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a text such as
+`debug`, use `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
 lines. A pattern with a back-reference (such as `\1`) can also take very long on
 some command lines, because the regular expression library has no fast way for
 it. A `.` matches no line break. If the command line can contain a script of
@@ -387,7 +391,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--max-vm <KB>` | Maximum virtual memory size in KB. | `--max-vm 524288` |
 | `--min-threads <N>` | Minimum thread count. | `--min-threads 4` |
 | `--max-threads <N>` | Maximum thread count. | `--max-threads 16` |
-| `--min-priority <N>` | Minimum kernel priority (signed; lower = higher priority). This is not the nice value. | `--min-priority 0` |
+| `--min-priority <N>` | Minimum [kernel priority](#column-reference) (signed; lower = higher priority). This is not the nice value. | `--min-priority 0` |
 | `--max-priority <N>` | Maximum kernel priority. | `--max-priority 19` |
 | `--local-port <port>` | Filter by local socket port (1–65535), including listening sockets. | `--local-port 8080` |
 | `--remote-port <port>` | Filter by remote port (1–65535). | `--remote-port 443` |
@@ -664,7 +668,7 @@ header use the machine key.
 | `cpu-kernel-time` | `cpu_kernel_time_seconds` | number (s) | Kernel CPU time, formatted with two decimals. |
 | `io-read` | `io_read_bytes` | integer (bytes) or `null` | Total bytes fetched from storage (excludes cached reads; includes ended children once collected). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
 | `io-write` | `io_write_bytes` | integer (bytes) or `null` | Bytes handed over for storage (`write_bytes`, including cancelled writes and ended children once collected). `null` (`N/A`) when `/proc/<pid>/io` cannot be read. |
-| `priority` | `priority` | integer | Kernel priority (lower values mean higher priority). |
+| `priority` | `priority` | integer | Kernel priority, like `PR` in `top(1)`, which shows -100 as `rt`: 20 plus the nice value, or negative for real-time processes. Lower values mean higher priority. |
 
 `uid`, `user`, and the filters `--uid` and `--user` refer to the real user of a
 process (`ps` shows the effective user, which differs for set-user-ID programs

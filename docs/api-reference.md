@@ -31,7 +31,7 @@ process_analyzer::ProcessAnalyzer analyzer;
 -   `ProcessAnalyzer()` reads `/proc`, and `explicit ProcessAnalyzer(std::filesystem::path procPath)` another proc directory. It follows links in that directory, so pass only a trusted path. Even for a saved tree, user names come from the caller's account database, and `elapsedSeconds` runs until now.
 -   `const std::filesystem::path& getProcPath() const` returns the configured proc directory.
 
-Several threads may call any function of one analyzer at the same time. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
+Several threads may call any `const` function of one analyzer at the same time. Functions that return a `Result` still let `std::bad_alloc` and the exceptions of your own predicate or regular expression through.
 
 ### Core Process Information
 
@@ -42,7 +42,7 @@ Process and thread numbers are read as whole decimal fields regardless of the gl
 `ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Filtering and sorting by command line use this same text.
 
 -   `utils::Result<std::vector<int>> getPids() const` lists positive PIDs in ascending order.
--   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads the process again on every call. `nice` is its nice value, `priority` is its kernel priority, and `pid` together with `startTimeTicks` identifies a process. With a readable proc directory, a missing process or a thread ID that differs from the process ID gives `analyzerProcessNotFound` (`std::errc::no_such_process`), whereas a query with `pidFilter` succeeds with an empty list.
+-   `utils::Result<ProcessInfo> getProcessDetails(int pid) const` reads the process again on every call. `nice` is its nice value, `priority` is its kernel priority, and `pid` together with `startTimeTicks` identifies a process within one boot and the same PID and time namespaces. With a readable proc directory, a missing process or a thread ID that differs from the process ID gives `analyzerProcessNotFound` (`std::errc::no_such_process`), whereas a query with `pidFilter` succeeds with an empty list.
 -   `utils::Result<std::vector<ProcessInfo>> snapshot() const` collects the PID list, reads each process in ascending PID order, and keeps the records in memory; the library writes no JSON.
 
 ### Process Hierarchy and Relationships
@@ -121,6 +121,8 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 | One socket must match all supplied criteria | `networkConnectionFilter` with `localPort`, `remotePort`, `localAddressContains`, `localAddressRegex`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily` or `state` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
+`userFilter` compares the whole `username` of a record, which is the account name if there is one. For a user ID, use `uidFilter`.
+
 An unknown executable path or working directory matches no condition on that field, even an empty substring or a pattern such as `.*`.
 
 The CLI uses `std::regex::ECMAScript | std::regex_constants::__polynomial` to avoid excessive backtracking and usually adds an anchored prefix to search all starting positions together. Back-references require the plain matcher, which can exhaust the stack on older `libstdc++`. `ProcessFilter` uses `std::regex_search` directly, so even with those flags it can retry a long search at each position. Use `^` when the match must start at the beginning.
@@ -135,7 +137,7 @@ The open file filters search the same link targets that `getProcessOpenFileDetai
 
 Both query methods check the process record and `customPredicate` before searching descriptors. They skip processes that disappear or deny access and check the PID's start time again after a match. If the search runs out of file descriptors or memory, `queryProcesses` reports the error.
 
-Set only `socketType` to match both address families, or only `addressFamily` to match both TCP and UDP. An empty `NetworkFilterCriteria` in `networkConnectionFilter` still requires at least one TCP or UDP socket. Its `state` must be one of these names in capital letters: `ESTABLISHED`, `SYN_SENT`, `SYN_RECV`, `FIN_WAIT1`, `FIN_WAIT2`, `TIME_WAIT`, `CLOSE`, `CLOSE_WAIT`, `LAST_ACK`, `LISTEN`, `CLOSING`, `UNKNOWN` or, for UDP, `UNCONN`. No connection matches any other text, such as `listen`.
+Set only `socketType` to match both address families, or only `addressFamily` to match both TCP and UDP. An empty `ProcessFilter::NetworkFilterCriteria` in `networkConnectionFilter` still requires at least one TCP or UDP socket. Its `state` must be one of these names in capital letters: `ESTABLISHED`, `SYN_SENT`, `SYN_RECV`, `FIN_WAIT1`, `FIN_WAIT2`, `TIME_WAIT`, `CLOSE`, `CLOSE_WAIT`, `LAST_ACK`, `LISTEN`, `CLOSING`, `UNKNOWN` or, for UDP, `UNCONN`. No connection matches any other text, such as `listen`.
 
 With `networkConnectionFilter`, both methods read only the socket tables that can hold a match for the protocol, address family, and state. They share them within a query for processes with the same `/proc/<pid>/ns/net` link target. In ascending PID order and without `pidFilter`, `streamQueryProcesses()` reads tables again that are older than 100 ms, because your code can take any time between two matches. `queryProcesses()` reads each of them once. If the link is unreadable, the tables are read for that process alone.
 
