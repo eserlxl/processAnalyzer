@@ -34,7 +34,7 @@ protected:
 
         MockProc::ProcMapEntry fileMap;
         fileMap.addressRange = "7f0000000000-7f0000010000";
-        fileMap.perms = "r-xp";
+        fileMap.perms = "r--s";
         fileMap.offset = kOffset;
         fileMap.dev = "08:01";
         fileMap.inode = kInode;
@@ -64,7 +64,7 @@ TEST_F(GetProcessMemoryMapsTest, ParsesMapEntries) {
     const MemoryMapInfo& fileMap = maps[0];
     EXPECT_EQ(fileMap.startAddress, kStart);
     EXPECT_EQ(fileMap.endAddress, kEnd);
-    EXPECT_EQ(fileMap.permissions, "r-xp");
+    EXPECT_EQ(fileMap.permissions, "r--s");
     EXPECT_EQ(fileMap.offset, kOffset);
     EXPECT_EQ(fileMap.device, "08:01");
     EXPECT_EQ(fileMap.inode, kInode);
