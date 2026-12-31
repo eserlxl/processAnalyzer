@@ -167,6 +167,7 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
     const auto ticksPerSecond = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
     const double cpuSeconds = static_cast<double>(hoursOfTicks) / ticksPerSecond;
     EXPECT_GE(std::stod(match[1]), 99.9 * cpuSeconds / elapsed.count()) << output;
+    EXPECT_LE(std::stod(match[1]), 100.1 * cpuSeconds * 1000 / args->perfDurationMs) << output;
     const auto expectRate = [&](unsigned long long rate, unsigned long long bytes) {
         EXPECT_GE(rate, static_cast<unsigned long long>(bytes / elapsed.count())) << output;
         EXPECT_LE(rate, 1000 * bytes / args->perfDurationMs) << output;
