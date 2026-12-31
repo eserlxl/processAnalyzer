@@ -197,11 +197,11 @@ and [compare `pid` and `start_ticks`](#output-control).
 
 Select `cmdline` only when it is safe to display arguments. They can include
 passwords. An empty or unreadable command line gives an empty field. The table
-cuts the command line to at most 40 terminal columns, unless you add
-`--no-truncate-cmdline`. It takes less when the other columns need the space. A
-frame of `--watch` on a terminal has the width of the window, and every other
-table 80 columns. A trailing `~` marks a cut. In a complete report, many columns
-or long command lines can still wrap.
+cuts the command line to at most 40 terminal columns, and to less when the other
+columns need the space. A frame of `--watch` on a terminal has the width of the
+window, and every other table 80 columns. A trailing `~` marks a cut. With
+`--no-truncate-cmdline`, nothing is cut, and a frame has the layout of every other
+table. In a complete report, many columns or long command lines can still wrap.
 
 **Watch frames**
 
