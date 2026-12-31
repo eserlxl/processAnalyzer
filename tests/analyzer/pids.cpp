@@ -75,11 +75,16 @@ TEST(PidsTest, ListsPositivePidDirectoriesInAscendingOrder) {
     mockProc.createDirectoryAt("999999999999999999999");
     mockProc.createFileAt("303", "x");
     mockProc.createSymlinkAt("404", "missing");
+    mockProc.createSymlinkAt("505", "101");
     ProcessAnalyzer analyzer(mockProc.getPath());
 
     auto result = analyzer.getPids();
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(*result, (std::vector<int>{kPidA, kPidB}));
+    EXPECT_EQ(*result, (std::vector<int>{kPidA, kPidB, 505}));
+
+    // An entry that cannot be examined is not left out in silence.
+    mockProc.createSymlinkAt("606", "606");
+    EXPECT_EQ(analyzer.getPids(), std::unexpected(std::errc::too_many_symbolic_link_levels));
 }
 
 TEST(LockedProcTest, ProcRootUnderLockedParentReturnsPermissionDenied) {

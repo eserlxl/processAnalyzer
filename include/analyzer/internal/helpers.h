@@ -97,6 +97,10 @@ utils::Result<bool> hasOpenSocket(const std::filesystem::path& procPath,
 
 std::error_code processDirectoryError(const std::filesystem::path& procPath, const std::error_code& ec);
 bool isResourceExhaustion(const std::error_code& ec);
+// Passes the name and the type (DT_...) of each entry to `visit` until that returns false.
+// `std::filesystem::directory_iterator` ends the program when it gets no memory for a name.
+utils::Result<void> visitEntries(const std::filesystem::path& path,
+                                 const std::function<bool(const char* name, unsigned char type)>& visit);
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkDirectory(const std::filesystem::path& path);

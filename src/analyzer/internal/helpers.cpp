@@ -9,8 +9,10 @@
 #include <array>
 #include <cerrno>
 #include <climits>
+#include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
+#include <memory>
 #include <pwd.h>
 #include <ranges>
 #include <string>
@@ -86,25 +88,25 @@ utils::Result<std::string> ProcessDirectory::readLink(const char* name) const {
 
 utils::Result<bool> ProcessDirectory::anyOpenFile(const fs::path& procPath,
                                                    const std::function<bool(const std::string&)>& match) const {
+    bool found = false;
     std::error_code ec;
-    fs::directory_iterator it(procPath / std::to_string(pid) / "fd", ec);
-    if (ec) return std::unexpected(processDirectoryError(procPath, ec));
-    for (; !ec && it != fs::directory_iterator{}; it.increment(ec)) {
-        const auto name = it->path().filename().string();
-        if (!utils::parseInteger<int>(name)) continue;
+    const auto visited = visitEntries(procPath / std::to_string(pid) / "fd", [&](const char* name, unsigned char /*type*/) {
+        if (!utils::parseInteger<int>(name)) return true;
         // Following the link could block on an unresponsive mount.
-        const auto target = readLink(("fd/" + name).c_str());
+        const auto target = readLink((std::string("fd/") + name).c_str());
         if (!target) {
             // A descriptor may have closed since the directory was listed.
             if (target.error() == std::errc::no_such_file_or_directory ||
-                target.error() == std::errc::filename_too_long) continue;
+                target.error() == std::errc::filename_too_long) return true;
             ec = target.error();
-            break;
+            return false;
         }
-        if (match(*target)) return true;
-    }
-    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::analyzerProcessNotFound));
-    return false;
+        found = match(*target);
+        return !found;
+    });
+    if (!visited) ec = visited.error();
+    if (ec) return std::unexpected(processDirectoryError(procPath, ec));
+    return found;
 }
 
 std::string ProcessRecordContext::userName(uid_t uid) {
@@ -140,27 +142,40 @@ bool isResourceExhaustion(const std::error_code& ec) {
         || ec == std::errc::not_enough_memory;
 }
 
+utils::Result<void> visitEntries(const fs::path& path, const std::function<bool(const char* name, unsigned char type)>& visit) {
+    struct Close {
+        void operator()(DIR* folder) const { ::closedir(folder); }
+    };
+    std::unique_ptr<DIR, Close> folder;
+    do {
+        folder.reset(::opendir(path.c_str()));
+    } while (!folder && errno == EINTR);
+    while (folder) {
+        errno = 0;
+        const auto* entry = ::readdir(folder.get());
+        if (entry == nullptr) break;
+        if (!visit(entry->d_name, entry->d_type)) return {};
+    }
+    if (errno != 0) return std::unexpected(std::error_code(errno, std::generic_category()));
+    return {};
+}
+
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(const fs::path& path) {
-    std::error_code ec;
-    fs::directory_iterator it(path, ec);
-    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::fileNotFound));
-
     std::vector<std::pair<int, std::string>> entries;
-    for (; !ec && it != fs::directory_iterator{}; it.increment(ec)) {
-        auto name = it->path().filename().string();
-        auto id = utils::parseInteger<int>(name);
-        if (!id || *id <= 0) continue;
+    std::error_code ec;
+    const auto visited = visitEntries(path, [&](const char* name, unsigned char type) {
+        const auto id = utils::parseInteger<int>(name);
+        if (!id || *id <= 0) return true;
 
-        std::error_code statusEc;
-        if (it->is_directory(statusEc)) {
-            entries.emplace_back(*id, std::move(name));
-        } else if (statusEc && statusEc != std::errc::no_such_file_or_directory) {
-            return std::unexpected(directoryError(statusEc, utils::UtilsError::fileNotFound));
+        // Some file systems do not give the type, and a link can lead to a folder.
+        if (type == DT_DIR || fs::is_directory(path / name, ec)) {
+            entries.emplace_back(*id, name);
         }
-    }
-    if (ec && ec != std::errc::no_such_file_or_directory) {
-        return std::unexpected(directoryError(ec, utils::UtilsError::fileNotFound));
-    }
+        if (ec == std::errc::no_such_file_or_directory) ec.clear();
+        return !ec;
+    });
+    if (!visited) ec = visited.error();
+    if (ec) return std::unexpected(directoryError(ec, utils::UtilsError::fileNotFound));
     std::ranges::sort(entries, {}, &std::pair<int, std::string>::first);
     return entries;
 }

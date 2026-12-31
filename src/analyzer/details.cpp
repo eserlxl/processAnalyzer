@@ -265,13 +265,12 @@ utils::Result<std::vector<ThreadInfo>> ProcessAnalyzer::getProcessThreads(int pi
 utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOpenFileDetails(int pid) const {
     const auto folder = procPath / std::to_string(pid) / "fd";
     std::vector<int> fds;
-    std::error_code ec;
     // When we inspect ourselves, the directory stream has its own entry until it closes.
-    for (std::filesystem::directory_iterator it(folder, ec);
-         !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
-        if (const auto fd = utils::parseInteger<int>(it->path().filename().string())) fds.push_back(*fd);
-    }
-    if (ec) return std::unexpected(Internal::processDirectoryError(procPath, ec));
+    const auto visited = Internal::visitEntries(folder, [&](const char* name, unsigned char /*type*/) {
+        if (const auto fd = utils::parseInteger<int>(name)) fds.push_back(*fd);
+        return true;
+    });
+    if (!visited) return std::unexpected(Internal::processDirectoryError(procPath, visited.error()));
 
     // In a saved proc tree a link can dangle. Below the real /proc it leads to its file until the descriptor is closed.
     struct statfs filesystem {};
@@ -281,6 +280,7 @@ utils::Result<std::vector<OpenFileDescriptorInfo>> ProcessAnalyzer::getProcessOp
     openFiles.reserve(fds.size());
     for (int fd : fds) {
         const auto entry = folder / std::to_string(fd);
+        std::error_code ec;
         OpenFileDescriptorInfo fdInfo;
         fdInfo.fd = fd;
         fdInfo.path = std::filesystem::read_symlink(entry, ec).string();
