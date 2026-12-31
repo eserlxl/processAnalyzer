@@ -940,7 +940,7 @@ TEST(PrintUsageTest, DocumentsTopOptions) {
         R"(\n  --output json +Emit the ranking as a JSON array\n  --output ndjson +Write one JSON object per process )")));
     EXPECT_TRUE(out.contains("--sample <MS>"));
     EXPECT_TRUE(out.contains("default 500 for top, 200 for system"));
-    EXPECT_TRUE(out.contains("In top, they take the place of the name."));
+    EXPECT_TRUE(out.contains("In top, the columns take the place of the name."));
     EXPECT_TRUE(out.contains("-p, --pid <pid,...>"));
     EXPECT_TRUE(out.contains("--subtree <pid>"));
     EXPECT_TRUE(out.contains("-s, --state <char,...>"));

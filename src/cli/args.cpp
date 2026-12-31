@@ -664,7 +664,7 @@ void printUsage() {
               << "                           Use distinct columns with table, csv, json, or ndjson.\n"
               << "                           For list, name and user, tree also accepts columns.\n"
               << "                           The indented name always comes last. Vertical uses fixed fields.\n"
-              << "                           In top, they take the place of the name.\n";
+              << "                           In top, the columns take the place of the name.\n";
     printNames("                           Valid: ", columnNames(), "\n");
     std::cout << "  --no-truncate-cmdline    Show the entire recorded command line (up to 128 KiB) in the\n"
               << "                           cmdline table column. In trees, append it after the name.\n"
