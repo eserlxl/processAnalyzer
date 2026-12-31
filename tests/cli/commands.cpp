@@ -47,9 +47,11 @@
 extern "C" struct passwd* getpwnam(const char* name) {
     static struct passwd account{};
     // Two accounts share a user ID, and one has a number as its name.
-    constexpr auto accounts = std::to_array<std::pair<std::string_view, uid_t>>({{"alice", 100}, {"backup", 100}, {"300", 100}});
+    constexpr auto accounts = std::to_array<std::pair<std::string_view, uid_t>>({{"alice", 100}, {"backup", 100}, {"300", 100}, {"latecomer", 100}});
     const auto* const found = std::ranges::find(accounts, name, &std::pair<std::string_view, uid_t>::first);
     if (found == accounts.end()) return nullptr;
+    static bool made = false; // This account exists at every second look only.
+    if (found->first == "latecomer" && !std::exchange(made, !made)) return nullptr;
     account.pw_uid = found->second;
     return &account;
 }

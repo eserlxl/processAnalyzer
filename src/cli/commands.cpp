@@ -738,13 +738,12 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 }
 
 int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& analyzer, const auto& writeReport) {
-    utils::Result<ProcessFilter> filter;
     const bool watchText = !args.outputFormat && args.watchIntervalSeconds;
     const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     std::set<std::string> notesShown;
     return repeatFrames(args, [&](bool firstFrame) {
         const auto reportTime = currentReportTime();
-        if (firstFrame || args.subtreePid) filter = makeProcessFilter(args, analyzer);
+        const auto filter = makeProcessFilter(args, analyzer);
         if (!filter) {
             std::cerr << "Error reading process snapshot: " << errorMessage(filter.error()) << "\n";
             return ExitStatus::error;

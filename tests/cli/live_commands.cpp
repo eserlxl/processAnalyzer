@@ -1451,6 +1451,18 @@ TEST_F(WatchFrameTest, RepeatsTheNoteOnUnreadableCountersOnlyOnATerminal) {
     }
 }
 
+TEST_F(WatchFrameTest, FindsAnAccountThatIsMadeBetweenTwoFrames) {
+    mockProc.buildProcess(300).withName("early").withStatusField("Uid", "100 100 100 100").create();
+    args.command = "top";
+    args.topByMem = true;
+    args.user = "latecomer";
+    args.iterations = 2;
+    EXPECT_EQ(runInFile(), ExitStatus::ok);
+    const std::string ranking = "=== Top processes by resident memory ===\nPID           RSS (KB)  NAME\n";
+    EXPECT_EQ(out.str(), ranking + "\n" + ranking + "300                  0  early\n");
+    EXPECT_EQ(err.str(), "Note: no account named 'latecomer' was found.\n");
+}
+
 TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     args.command = "top";
     args.topByMem = true;
