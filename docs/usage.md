@@ -468,9 +468,8 @@ executable paths separately. A shell may still have its working directory on the
 mount, or a program may run from it without an open file there. A file that is
 only mapped, such as a shared library, keeps the mount busy as well. So does
 another mount below it, which `findmnt -R /mnt/backup` lists. A process in a
-container shows the paths of its own mounts: the same path can belong to another
-mount there, and a file on this mount can have another path. `fuser -m /mnt/backup`
-compares the mounts themselves.
+container shows the paths of its own mounts, so the search can also find one that
+uses another mount at the same path. `fuser -m /mnt/backup` leaves it out.
 
 ```bash
 ./processAnalyzer list --open-file /mnt/backup
