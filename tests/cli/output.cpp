@@ -570,8 +570,6 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
     constexpr unsigned long long kib = 1024ULL;
     constexpr unsigned long long mib = 1024ULL * kib;
     constexpr unsigned long long gib = 1024ULL * mib;
-    constexpr unsigned long long aboveThresholdMib = 52;
-    constexpr unsigned long long belowThresholdMib = 51;
     constexpr unsigned long long halfMibKib = 512;
     const MountPointInfo root{
         .mountPoint = "/", .filesystemType = "ext4", .mountSource = "/dev/mapper/root",
@@ -583,8 +581,8 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
     };
     const MountPointInfo small{
         .mountPoint = "/boot/efi", .filesystemType = "vfat", .mountSource = "/dev/sda1",
-        .totalSpaceBytes = aboveThresholdMib * mib,
-        .freeSpaceBytes = belowThresholdMib * mib,
+        .totalSpaceBytes = 1023 * mib,
+        .freeSpaceBytes = 97 * mib,
         .availableSpaceBytes = halfMibKib * kib,
     };
 
@@ -595,7 +593,7 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
               "--------------------------------------------------------------------------------------\n"
               "   4.0 GiB    2.0 GiB    1.5 GiB /                            /dev/mapper/root\n"
               "1024.0 GiB    1.0 GiB    0.0 MiB /run/media/alice/Yedek\\n2026 /dev/disk/by-label/yedek\n"
-              "   0.1 GiB   51.0 MiB    0.5 MiB /boot/efi                    /dev/sda1\n");
+              "1023.0 MiB   97.0 MiB    0.5 MiB /boot/efi                    /dev/sda1\n");
 
     // A window that is too small for the names still shows every size.
     constexpr std::size_t rows = 5;
@@ -605,7 +603,7 @@ TEST(OutputTest, DiskTableShowsAvailableSpaceAndFitsLongNames) {
               "     Total       Free      Avail Mount ~\n"
               "   4.0 GiB    2.0 GiB    1.5 GiB /     ~\n"
               "1024.0 GiB    1.0 GiB    0.0 MiB /run/m~\n"
-              "   0.1 GiB   51.0 MiB    0.5 MiB /boot/~\n");
+              "1023.0 MiB   97.0 MiB    0.5 MiB /boot/~\n");
 
     auto external = backup;
     external.mountPoint = "/run/media/alice/Резервная-копия";

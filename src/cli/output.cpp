@@ -642,12 +642,9 @@ void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out
     const auto formatSize = [](unsigned long long bytes) {
         constexpr double bytesPerMib = 1024.0 * 1024;
         constexpr double bytesPerGib = bytesPerMib * 1024;
-        constexpr double minGib = 0.05;
-        const double gib = static_cast<double>(bytes) / bytesPerGib;
-        if (gib < minGib) {
-            return std::format("{:.1f} MiB", static_cast<double>(bytes) / bytesPerMib);
-        }
-        return std::format("{:.1f} GiB", gib);
+        const auto size = static_cast<double>(bytes);
+        return size < bytesPerGib ? std::format("{:.1f} MiB", size / bytesPerMib)
+            : std::format("{:.1f} GiB", size / bytesPerGib);
     };
     // The names come last, so that a small window cuts them and not the sizes.
     constexpr std::size_t minSizeWidth = 10;
