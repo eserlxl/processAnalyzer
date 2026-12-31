@@ -156,6 +156,7 @@ Match part of the process name (cut to 15 bytes by Linux), ignoring ASCII case. 
 Filter by account name or numeric user ID. Not for \fBuser\fR.
 .IP "\fB\-s\fR, \fB\-\-state\fR \fIchar,...\fR"
 Match any listed state (\fBR\fR, \fBS\fR, \fBD\fR, \fBT\fR, \fBt\fR, \fBZ\fR, \fBX\fR, \fBx\fR, \fBK\fR, \fBW\fR, \fBP\fR, or \fBI\fR).
+The state of a process is that of its main thread.
 Separate letters with commas and no spaces, as in \fBR,D\fR. Repeated states count once.
 Lowercase letters become uppercase except for \fBt\fR (tracing stop). Use \fBT,t\fR for both kinds of stop.
 .IP "\fB\-\-subtree\fR \fIpid\fR"

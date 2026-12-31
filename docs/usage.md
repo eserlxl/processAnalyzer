@@ -425,8 +425,11 @@ can appear. If the PID is reused between reports, the watch follows the new
 process.
 
 Use `list --state R,D` to see running or runnable processes and those in
-uninterruptible sleep. Both contribute to the load average. Use `list -s T,t`
-for stopped and traced processes.
+uninterruptible sleep, and `list -s T,t` for stopped and traced processes. The
+state is that of the main thread. The load average counts every thread in `R` or
+`D`, so a program can raise it and still show `S` when only its other threads are
+busy. `top` ranks it by the CPU time of all its threads, and
+`show PID --threads` lists the state of each.
 
 Open file searches use the link targets listed by `show PID --open-files`,
 including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`,
@@ -533,7 +536,7 @@ When sorting by `uid`, `user`, `swap`, `io-read`, or `io-write`, unknown values 
 | `uid` | Numeric user ID |
 | `user` | Username (string) |
 | `name` | Process name |
-| `state` | State character (R, S, D, Z, T, …) |
+| `state` | State character of the main thread (R, S, D, Z, T, …) |
 | `rss` | Resident set size (KB) |
 | `vm` | Virtual memory size |
 | `swap` | Private memory in swap (KB) |
@@ -673,7 +676,7 @@ header use the machine key.
 | `uid` | `uid` | integer or `null` | Real numeric user ID. `null` (`N/A`) when the owner could not be read. |
 | `user` | `user` | string or `null` | Real username, or numeric UID if no account matches or the lookup fails. `null` (`N/A`) when the owner could not be read. |
 | `name` | `name` | string | Process name (Linux cuts user process names to 15 bytes). |
-| `state` | `state` | string | State character (`R`, `S`, `D`, `Z`, `T`, `t`, …). |
+| `state` | `state` | string | State character of the main thread (`R`, `S`, `D`, `Z`, `T`, `t`, …). |
 | `rss` | `rss_kb` | integer (KB) | Resident set size in KB. |
 | `vm` | `vm_kb` | integer (KB) | Virtual memory size in KB. |
 | `swap` | `swap_kb` | integer (KB) or `null` | Private memory in swap in KB. Shared memory in swap is not included. `0` for kernel threads and zombies. `null` (`N/A`) when `/proc/<pid>/status` cannot be read. |

@@ -37,7 +37,7 @@ Several threads may call any `const` function of one analyzer at the same time. 
 
 Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. `swapKB` comes only from `status`. It counts private memory in swap, not shared memory, and is 0 for kernel threads and zombies, which have no line for it. An invalid owner, swap size or I/O counter leaves `uidKnown`, `swapKnown` or `ioAvailable` false.
 
-`ProcessInfo::name` is the name of the main thread. Linux cuts it to 15 bytes, except for kernel threads, so look for a longer program name with `executablePathContains` or `cmdlineContains`. `state` is a state letter as in `ps`, such as `R`, `S`, `D`, `T`, `t` or `Z`, and `stateFilter` takes the same letter in the same case.
+`ProcessInfo::name` is the name of the main thread. Linux cuts it to 15 bytes, except for kernel threads, so look for a longer program name with `executablePathContains` or `cmdlineContains`. `state` is the state letter of the main thread as in `ps`, such as `R`, `S`, `D`, `T`, `t` or `Z`, and `stateFilter` takes the same letter in the same case.
 
 `ProcessInfo::cmdline` holds at most the first 128 KiB of the command line, like `ps`. It drops all trailing NUL bytes and replaces each remaining NUL with one space. It preserves existing spaces, including trailing ones. It is empty for a process without a command line and also when `cmdline` cannot be read. Filtering and sorting by command line use this same text.
 
