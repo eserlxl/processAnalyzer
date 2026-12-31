@@ -349,8 +349,9 @@ std::optional<winsize> windowSize() {
 
 std::optional<winsize> beginWatchFrame(bool firstFrame) {
     if (::isatty(STDOUT_FILENO) != 0) {
-        // Clear the screen and go home now, before a message on stderr can appear.
-        std::cout << "\033[2J\033[H" << std::flush;
+        // Clear the screen and go home. Without a flush, this arrives together with the report, so the screen does not flicker.
+        // A message on stderr still comes behind it, because a write to cerr flushes cout first.
+        std::cout << "\033[2J\033[H";
         return windowSize();
     }
     if (!firstFrame) std::cout << "\n";
@@ -753,7 +754,7 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::ostringstream text;
             std::ostringstream errors;
             const int status = printSystemText(report, text, errors, sampleMs);
-            std::cerr << errors.view();
+            if (!errors.view().empty()) std::cerr << errors.view();
             std::cout << fitReport(text.view(), availableRows(*size, errors.view()), size->ws_col);
             return status;
         }

@@ -1325,7 +1325,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
         int flushes = 0;
         int sync() override {
             if (++flushes > maxFlushes) return -1;
-            if (!view().ends_with('\n')) return 0; // flush after clearing the screen
+            EXPECT_TRUE(view().ends_with('\n')) << "An empty screen appears before the report";
             if (!first.empty()) return -1; // stop after the second report
             first = str();
             str("");
@@ -1808,8 +1808,7 @@ TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {
     Clock::time_point start;
     int result = 0;
     {
-        // On a terminal every frame starts with a flush of its own.
-        const StdoutFdCapture captureFd;
+        const StdoutFdCapture captureFd; // Only outside a terminal an empty line separates the frames.
         const ScopedCoutBuf redirect(&buffer);
         start = Clock::now();
         result = runCommand(args, analyzer);
@@ -1886,7 +1885,7 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
         bool changed = false;
     };
     args.watchIntervalSeconds = 0;
-    const StdoutFdCapture captureFd; // On a terminal every frame starts with a flush of its own.
+    const StdoutFdCapture captureFd;
     for (const auto& [command, byMemory, name, value] : {
              std::tuple{"system", false, "", "87.65"}, {"top", false, "", "newcomer"},
              {"top", false, "newcomer", "newcomer"}, {"top", true, "newcomer", "newcomer"},
