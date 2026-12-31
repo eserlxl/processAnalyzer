@@ -757,8 +757,8 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             std::ostringstream text;
             std::ostringstream errors;
             const int status = printSystemText(report, text, errors, sampleMs);
-            if (!errors.view().empty()) std::cerr << errors.view();
             std::cout << fitReport(text.view(), availableRows(*size, errors.view()), size->ws_col);
+            if (!errors.view().empty()) std::cerr << errors.view();
             return status;
         }
         return printSystemText(report, std::cout, std::cerr, sampleMs);

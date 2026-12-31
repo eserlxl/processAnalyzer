@@ -1417,14 +1417,24 @@ TEST_F(WatchFrameTest, SystemReservesRowsForTerminalStderrErrors) {
     args.command = "system";
     setWindow(smallRows, smallCols);
 
+    class Screen : public StopOnSecondMarkerBuf {
+    public:
+        using StopOnSecondMarkerBuf::StopOnSecondMarkerBuf;
+        std::string firstWrite;
+        int sync() override {
+            if (firstWrite.empty()) firstWrite = str();
+            return 0;
+        }
+    };
     const std::string clear = "\033[2J\033[H";
     const auto checkRows = [&](int errorFd, int expected) {
         const ScopedStderrFd stderrFd(errorFd);
-        StopOnSecondMarkerBuf screen(clear);
+        Screen screen(clear);
         const ScopedCoutBuf redirect(&screen);
         EXPECT_EQ(runOnTerminal(), ExitStatus::error);
         const auto frame = screen.str().substr(clear.size(), screen.str().size() - (2 * clear.size()));
         EXPECT_EQ(std::ranges::count(frame, '\n'), expected) << frame;
+        EXPECT_EQ(screen.firstWrite, clear + frame) << "The messages divide the report";
     };
     checkRows(terminalFd(), 22);
     EXPECT_TRUE(err.str().starts_with("Error reading memory: ")) << err.str();
