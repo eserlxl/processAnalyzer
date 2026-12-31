@@ -2112,14 +2112,6 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
     }
 }
 
-TEST_F(CliCommandsTest, UnknownCommandReportsErrorAndUsage) {
-    args.command = "unknown";
-
-    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::usage);
-    EXPECT_EQ(err.str(), "Error: Unknown command 'unknown'.\n");
-    EXPECT_TRUE(out.str().starts_with("Usage: processAnalyzer"));
-}
-
 TEST_F(CliCommandsTest, SignalZeroReportsSuccessfulProbe) {
     const ChildProcess child;
     ProcessAnalyzer realProc("/proc");

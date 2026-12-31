@@ -1327,12 +1327,6 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return ExitStatus::ok;
 }
 
-int runUnknownCommand(const ParsedArguments& args) {
-    std::cerr << "Error: Unknown command '" << args.command << "'.\n";
-    printUsage();
-    return ExitStatus::usage;
-}
-
 int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (args.showHelp) {
         printUsage();
@@ -1366,7 +1360,7 @@ int dispatchCommand(const ParsedArguments& args, const ProcessAnalyzer& analyzer
     if (args.command == "pid" || args.command == "show") {
         return runShow(args, analyzer);
     }
-    return runUnknownCommand(args);
+    return ExitStatus::usage; // The parser lets no other command through.
 }
 
 } // namespace
