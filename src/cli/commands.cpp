@@ -570,6 +570,23 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
     return ExitStatus::ok;
 }
 
+// The first row holds the headings. A column grows with its longest number.
+void printCounterTable(std::ostream& out, const std::vector<std::vector<std::string>>& table,
+                       std::size_t nameWidth, std::size_t numberWidth) {
+    std::vector<std::size_t> widths(table.front().size(), numberWidth);
+    for (const auto& row : table) {
+        for (std::size_t i = 1; i < row.size(); ++i) widths[i] = std::max(widths[i], row[i].size());
+    }
+    std::size_t lineWidth = nameWidth;
+    for (std::size_t i = 1; i < widths.size(); ++i) lineWidth += widths[i] + 1;
+    for (const auto& row : table) {
+        out << paddedName(row.front(), nameWidth);
+        for (std::size_t i = 1; i < row.size(); ++i) out << std::format(" {:>{}}", row[i], widths[i]);
+        out << '\n';
+        if (&row == &table.front()) out << std::string(lineWidth, '-') << '\n';
+    }
+}
+
 int printSystemText(const SystemReport& report, std::ostream& out, std::ostream& errors,
                     int sampleMs = kDefaultSystemSampleMs) {
     const StreamFormatGuard formatGuard(out);
@@ -639,91 +656,47 @@ int printSystemText(const SystemReport& report, std::ostream& out, std::ostream&
         out << "\n=== Disk Usage ===\n";
         printDiskTable(*report.disks, out);
     }
+    constexpr std::size_t interfaceWidth = 15;
+    constexpr std::size_t deviceWidth = 14;
+    constexpr std::size_t counterWidth = 14;
+    constexpr std::size_t byteRateWidth = 16;
     // Network interface stats
     if (check(report.network, "network interfaces") && !report.network->empty()) {
-        constexpr int ifNameWidth = 15;
-        constexpr int minNumWidth = 14;
-        const auto widthOf = [&](auto counter) {
-            const auto largest = std::ranges::max(*report.network | std::views::transform(counter));
-            return std::max(minNumWidth, static_cast<int>(std::to_string(largest).size()));
-        };
-        const int rxBytes = widthOf(&NetworkInterfaceStats::rxBytes);
-        const int txBytes = widthOf(&NetworkInterfaceStats::txBytes);
-        const int rxPackets = widthOf(&NetworkInterfaceStats::rxPackets);
-        const int txPackets = widthOf(&NetworkInterfaceStats::txPackets);
-        out << "\n=== Network Interfaces ===\n";
-        out << std::left << std::setw(ifNameWidth) << "Interface"
-            << ' ' << std::right << std::setw(rxBytes) << "RX Bytes"
-            << ' ' << std::setw(txBytes) << "TX Bytes"
-            << ' ' << std::setw(rxPackets) << "RX Packets"
-            << ' ' << std::setw(txPackets) << "TX Packets"
-            << "\n";
-        out << std::string(ifNameWidth + rxBytes + txBytes + rxPackets + txPackets + 4, '-') << "\n";
-        for (const auto& iface : *report.network) {
-            out << paddedName(iface.interfaceName, ifNameWidth)
-                << ' ' << std::right << std::setw(rxBytes) << iface.rxBytes
-                << ' ' << std::setw(txBytes) << iface.txBytes
-                << ' ' << std::setw(rxPackets) << iface.rxPackets
-                << ' ' << std::setw(txPackets) << iface.txPackets
-                << "\n";
+        std::vector<std::vector<std::string>> table{{"Interface", "RX Bytes", "TX Bytes", "RX Packets", "TX Packets"}};
+        for (const auto& i : *report.network) {
+            table.push_back({i.interfaceName, std::to_string(i.rxBytes), std::to_string(i.txBytes),
+                             std::to_string(i.rxPackets), std::to_string(i.txPackets)});
         }
+        out << "\n=== Network Interfaces ===\n";
+        printCounterTable(out, table, interfaceWidth, counterWidth);
     }
     // Network interface rates
     if (check(report.networkRates, "network interface rates") && !report.networkRates->empty()) {
-        constexpr int ifNameWidth = 15;
-        constexpr int numWidth = 16;
-        out << "\n=== Network Interface Rates (" << sampleMs << " ms sample) ===\n";
-        out << std::left << std::setw(ifNameWidth) << "Interface"
-            << ' ' << std::right << std::setw(numWidth) << "RX bytes/s"
-            << ' ' << std::setw(numWidth) << "TX bytes/s"
-            << "\n";
-        out << std::string(ifNameWidth + (numWidth * 2) + 2, '-') << "\n";
-        for (const auto& iface : *report.networkRates) {
-            out << paddedName(iface.interfaceName, ifNameWidth)
-                << ' ' << std::right << std::fixed << std::setprecision(0)
-                << std::setw(numWidth) << iface.rxBytesPerSec
-                << ' ' << std::setw(numWidth) << iface.txBytesPerSec
-                << "\n";
+        std::vector<std::vector<std::string>> table{{"Interface", "RX bytes/s", "TX bytes/s"}};
+        for (const auto& i : *report.networkRates) {
+            table.push_back({i.interfaceName, std::format("{:.0f}", i.rxBytesPerSec), std::format("{:.0f}", i.txBytesPerSec)});
         }
+        out << "\n=== Network Interface Rates (" << sampleMs << " ms sample) ===\n";
+        printCounterTable(out, table, interfaceWidth, byteRateWidth);
     }
     // Disk I/O stats
     if (check(report.diskIo, "disk I/O stats") && !report.diskIo->empty()) {
-        constexpr int devWidth = 14;
-        constexpr int numWidth = 14;
-        out << "\n=== Disk I/O Stats ===\n";
-        out << std::left << std::setw(devWidth) << "Device"
-            << ' ' << std::right << std::setw(numWidth) << "Reads"
-            << ' ' << std::setw(numWidth) << "Writes"
-            << ' ' << std::setw(numWidth) << "Rd Sectors"
-            << ' ' << std::setw(numWidth) << "Wr Sectors"
-            << "\n";
-        out << std::string(devWidth + (numWidth * 4) + 4, '-') << "\n";
-        for (const auto& dev : *report.diskIo) {
-            out << paddedName(dev.deviceName, devWidth)
-                << ' ' << std::right << std::setw(numWidth) << dev.readsCompleted
-                << ' ' << std::setw(numWidth) << dev.writesCompleted
-                << ' ' << std::setw(numWidth) << dev.sectorsRead
-                << ' ' << std::setw(numWidth) << dev.sectorsWritten
-                << "\n";
+        std::vector<std::vector<std::string>> table{{"Device", "Reads", "Writes", "Rd Sectors", "Wr Sectors"}};
+        for (const auto& d : *report.diskIo) {
+            table.push_back({d.deviceName, std::to_string(d.readsCompleted), std::to_string(d.writesCompleted),
+                             std::to_string(d.sectorsRead), std::to_string(d.sectorsWritten)});
         }
+        out << "\n=== Disk I/O Stats ===\n";
+        printCounterTable(out, table, deviceWidth, counterWidth);
     }
     // Disk I/O rates
     if (check(report.diskIoRates, "disk I/O rates") && !report.diskIoRates->empty()) {
-        constexpr int devWidth = 14;
-        constexpr int numWidth = 14;
-        out << "\n=== Disk I/O Rates (" << sampleMs << " ms sample) ===\n";
-        out << std::left << std::setw(devWidth) << "Device"
-            << ' ' << std::right << std::setw(numWidth) << "Reads/s"
-            << ' ' << std::setw(numWidth) << "Writes/s"
-            << "\n";
-        out << std::string(devWidth + (numWidth * 2) + 2, '-') << "\n";
-        for (const auto& dev : *report.diskIoRates) {
-            out << paddedName(dev.deviceName, devWidth)
-                << ' ' << std::right << std::fixed << std::setprecision(1)
-                << std::setw(numWidth) << dev.readsPerSec
-                << ' ' << std::setw(numWidth) << dev.writesPerSec
-                << "\n";
+        std::vector<std::vector<std::string>> table{{"Device", "Reads/s", "Writes/s"}};
+        for (const auto& d : *report.diskIoRates) {
+            table.push_back({d.deviceName, std::format("{:.1f}", d.readsPerSec), std::format("{:.1f}", d.writesPerSec)});
         }
+        out << "\n=== Disk I/O Rates (" << sampleMs << " ms sample) ===\n";
+        printCounterTable(out, table, deviceWidth, counterWidth);
     }
     // System activity stats
     if (check(report.activity, "system activity")) {

@@ -222,7 +222,7 @@ TEST(SystemReportTest, PadsNamesByTerminalColumns) {
     EXPECT_TRUE(text.out.contains("\nसीता" + std::string(22, ' ') + "0.0 ")) << text.out;
 }
 
-TEST(SystemReportTest, AlignsLargeNetworkCounters) {
+TEST(SystemReportTest, AlignsLargeCounters) {
     auto report = unreadableReport();
     report.network = std::vector<NetworkInterfaceStats>{
         {.interfaceName = "eth0", .rxBytes = 1000000000000000, .rxPackets = 30, .rxErrors = 0, .rxDropped = 0,
@@ -248,6 +248,20 @@ TEST(SystemReportTest, AlignsLargeNetworkCounters) {
         "---------------------------------------------------------------------------------------\n"
         "eth0            1000000000000000 200000000000000                   30                40\n"
         "eth1                          50              60 18446744073709551615 80000000000000000\n");
+
+    report = unreadableReport();
+    auto& disks = report.diskIo.emplace();
+    disks.resize(2);
+    disks.front().deviceName = "sda";
+    disks.front().sectorsRead = 100000000000000;
+    disks.back().deviceName = "sdb";
+    disks.back().sectorsWritten = 7;
+    EXPECT_EQ(print(report, /*asJson=*/false).out,
+        "\n=== Disk I/O Stats ===\n"
+        "Device                  Reads         Writes      Rd Sectors     Wr Sectors\n"
+        "---------------------------------------------------------------------------\n"
+        "sda                         0              0 100000000000000              0\n"
+        "sdb                         0              0               0              7\n");
 }
 
 TEST(SystemReportTest, NamesUnreadableParts) {
