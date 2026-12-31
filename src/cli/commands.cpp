@@ -1090,10 +1090,11 @@ int runList(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 utils::Result<std::vector<ProcessInfo>> readAncestors(const ProcessAnalyzer& analyzer, const ProcessInfo& process) {
     std::vector<ProcessInfo> ancestors;
     std::set<pid_t> visited{process.pid};
+    auto context = Internal::makeProcessRecordContext(analyzer);
     for (;;) {
         const auto& child = ancestors.empty() ? process : ancestors.back();
         if (child.ppid == 0 || !visited.insert(child.ppid).second) break;
-        auto parent = analyzer.getProcessDetails(child.ppid);
+        auto parent = Internal::readProcessDetails(analyzer.getProcPath(), child.ppid, context);
         if (!parent) {
             const auto error = parent.error();
             if (error == std::errc::no_such_process || error == std::errc::permission_denied) break;
