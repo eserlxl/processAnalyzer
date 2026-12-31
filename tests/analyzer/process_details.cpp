@@ -778,6 +778,7 @@ TEST_F(ProcessRecordTest, TopLimitsUserLookupsPerFrame) {
     for (const bool byIo : {false, true}) {
         args.topByIo = byIo;
         if (byIo) args.uidFilter = mockUid;
+        args.filtered = byIo;
         for (const bool serviceDown : {false, true}) {
             mockServiceDown = serviceDown;
             mockLookups = 0;

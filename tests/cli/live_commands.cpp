@@ -236,6 +236,7 @@ TEST_F(CliCommandsTest, TopByIoShowsCpuOfBusyChild) {
         ::_exit(0);
     }
     parsed->pid = child;
+    parsed->filtered = true;
     const std::regex cpu(R"("write_bytes_per_sec": (?:\d+|null), "cpu_percent": ([0-9.]+), )");
     bool busy = false;
     // A busy host can leave the child without a full tick in one sample.
@@ -391,6 +392,7 @@ TEST_F(UsageSamplingTest, TopColumnsKeepRankingKeysOnceAndOnlyExposeArgumentsOnR
     mockProc->buildProcess(parentPid).withIoStats({}).create();
     timedJson.topByMem = false;
     timedJson.pid = parentPid;
+    timedJson.filtered = true;
     checkTimes();
     timedJson.topByIo = true;
     checkTimes();
@@ -476,6 +478,7 @@ TEST_F(UsageSamplingTest, TopReadsDetailsOnlyForDisplayedRows) {
     args.topByIo = true;
     checkReads();
     args.name = "worker";
+    args.filtered = true;
     checkReads();
     args.topByIo = false;
     checkReads();
@@ -500,6 +503,7 @@ TEST_F(CliCommandsTest, TopSkipsNonLeaderThreadId) {
     const std::jthread worker([&] {
         args.command = "top";
         args.pid = currentThreadId();
+        args.filtered = true;
         args.outputFormat = "json";
         for (const bool byIo : {false, true}) {
             args.topByIo = byIo;
@@ -609,6 +613,7 @@ TEST_F(UsageSamplingTest, TopDropsPidReusedBetweenFilterAndSample) {
     args.topByIo = true;
     args.topCount = 1;
     args.name = "worker";
+    args.filtered = true;
     args.outputFormat = "json";
     std::ostringstream out;
     const ScopedCoutBuf redirect(out.rdbuf());
@@ -633,6 +638,7 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
     ParsedArguments args;
     args.command = "top";
     args.pid = workerPid;
+    args.filtered = true;
     for (const bool byIo : {false, true}) {
         SCOPED_TRACE(byIo ? "I/O" : "CPU");
         args.topByIo = byIo;
@@ -761,7 +767,8 @@ TEST_F(CliCommandsTest, SampleSetsTheWaitAndHeadings) {
     args.command = "top";
     check({"Top processes by CPU"});
     args.topByIo = true;
-    args.pid = workerPid; // A single process is sampled without a query before it.
+    args.pid = workerPid; // The sample of a single process takes another path.
+    args.filtered = true;
     check({"Top processes by disk I/O"});
 }
 
@@ -1016,6 +1023,7 @@ TEST_F(WatchFrameTest, NdjsonFlushesWholeReportsOnATerminal) {
         // For summary the failing flush is the last one requested.
         args.iterations = args.command == "summary" ? std::optional{2} : std::nullopt;
         if (noMatch) args.name = "sixteen-letters!";
+        args.filtered = noMatch;
         err.str("");
         Frames frames;
         const ScopedCoutBuf redirect(&frames);
@@ -1854,6 +1862,7 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
         args.command = command;
         args.topByMem = byMemory;
         if (*name != '\0') args.name = name;
+        args.filtered = args.name.has_value();
         FrameBuffer frames(mockProc);
         const ScopedCoutBuf redirect(&frames);
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
@@ -2036,6 +2045,7 @@ TEST_F(CliCommandsTest, TopByIoBreaksTiesByPidNotCpu) {
 TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
     args.command = "top";
     args.name = "absent";
+    args.filtered = true;
     for (const auto& [byMem, byIo, asJson, expected] : {
              std::tuple{true, false, false, "=== Top processes by resident memory ===\nPID           RSS (KB)  NAME\n"},
              std::tuple{true, false, true, "[]\n"},

@@ -56,7 +56,7 @@ TEST(ArgsTest, ParseCommandLineWithPid) {
         ASSERT_TRUE(list);
         EXPECT_FALSE(list->pid);
         EXPECT_EQ(list->pids, (std::set<int>{241, 270, 2147483647}));
-        EXPECT_TRUE(hasStaticProcessFilter(*list));
+        EXPECT_TRUE(list->filtered);
     }
     for (const char* value : {" +241 ", "241,0241"}) {
         const auto single = parseCommand({"list", "--pid", value});
@@ -139,7 +139,7 @@ TEST(ArgsTest, ParseCommandLineWithStateFilter) {
     ASSERT_TRUE(list);
     EXPECT_FALSE(list->stateFilter);
     EXPECT_EQ(list->states, (std::set<char>{'D', 'R', 'T', 't'}));
-    EXPECT_TRUE(hasStaticProcessFilter(*list));
+    EXPECT_TRUE(list->filtered);
 
     const auto single = parseCommand({"list", "--state=r,R"});
     ASSERT_TRUE(single);
@@ -244,7 +244,7 @@ TEST(ArgsTest, ParseSubtreeWithOtherPids) {
     const auto parsed = parseCommand({"top", "--subtree", " +0100 "});
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed->subtreePid, 100);
-    EXPECT_TRUE(hasStaticProcessFilter(*parsed));
+    EXPECT_TRUE(parsed->filtered);
 
     const auto list = parseCommand({"list", "--pid", "1,2", "--subtree=2147483647", "--ppid", "0"});
     ASSERT_TRUE(list);
@@ -1088,16 +1088,16 @@ TEST(ArgsTest, ParseSummaryCommand) {
     EXPECT_EQ(interval->watchIntervalSeconds, 5);
 }
 
-TEST(HasStaticProcessFilterTest, DistinguishesZeroFromNoFilter) {
-    ParsedArguments args;
-    args.command = "top";
-    EXPECT_FALSE(hasStaticProcessFilter(args));
+TEST(ArgsTest, KnowsWhetherAFilterWasGiven) {
+    const auto plain = parseCommand({"top", "--io", "--count", "5", "--columns", "user"});
+    ASSERT_TRUE(plain);
+    EXPECT_FALSE(plain->filtered);
 
     for (const char* option : {"--uid", "--ppid"}) {
         SCOPED_TRACE(option);
         const auto parsed = parseCommand({"top", option, "0"});
         ASSERT_TRUE(parsed);
-        EXPECT_TRUE(hasStaticProcessFilter(*parsed));
+        EXPECT_TRUE(parsed->filtered);
     }
 }
 

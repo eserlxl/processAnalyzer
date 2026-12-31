@@ -883,9 +883,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         std::vector<std::pair<int, long long>> matches;
         std::vector<int> pids;
         Internal::ProcessRecordContext context{};
-        const bool topFiltering = hasStaticProcessFilter(args) || filter.networkConnectionFilter ||
-                                  filter.openFileContains || filter.openFileRegex;
-        if (topFiltering) {
+        if (args.filtered) {
             const auto query = Internal::queryProcesses(analyzer, filter, context,
                                                         ProcessSortField::pid, SortOrder::asc);
             if (!query) return samplingError(query.error());
@@ -925,12 +923,12 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
 
         // A filter has already read the boot time and looked up the owners for this frame.
-        if (needDetails && !topFiltering && !usages->empty()) {
+        if (needDetails && !args.filtered && !usages->empty()) {
             context = Internal::makeProcessRecordContext(analyzer);
         }
         const auto infoOf = [&](const ProcessUsage& usage) -> utils::Result<ProcessInfo> {
             const auto notFound = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
-            if (topFiltering && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
+            if (args.filtered && !std::ranges::binary_search(matches, std::pair{usage.pid, usage.startTimeTicks})) {
                 return notFound;
             }
             if (needDetails) {

@@ -39,6 +39,7 @@ struct ParsedArguments {
     bool showThreads = false;
     bool showHelp = false;
     bool showVersion = false;
+    bool filtered = false;                    // Any filter is set. Without this, `top` by CPU or I/O ignores them.
     std::optional<int> subtreePid;
     std::optional<int> ppidFilter;            // Stores the PPID value for the --ppid filter.
     bool showNetworkConnections = false;      // Flag to indicate if --network option was used.
@@ -105,11 +106,6 @@ struct SortFieldSpec {
 [[nodiscard]] std::span<const SortFieldSpec> sortFieldSpecs();
 
 void printUsage();
-
-// True when a filter on the process record is set.
-// Without filters, `top` needs only PIDs and stat/io for CPU and I/O sampling.
-// Selected columns can require full records afterward. Memory ranking always reads them.
-[[nodiscard]] bool hasStaticProcessFilter(const ParsedArguments& args);
 
 } // namespace process_analyzer
 

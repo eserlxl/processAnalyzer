@@ -895,6 +895,7 @@ TEST_F(CliCommandsTest, NameFiltersList) {
 
 TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     args.singleField = "pid";
+    args.filtered = true;
     const auto note = [&](int expectedStatus = ExitStatus::noMatch) {
         out.str("");
         err.str("");
@@ -2042,6 +2043,7 @@ TEST_F(MachineOutputTest, TopJsonRepairsProcessNames) {
         args.topByMem = byMem;
         args.topByIo = byIo;
         if (!byMem) args.pid = oddNamePid; // all rates are equal
+        args.filtered = !byMem;
         out.str("");
         EXPECT_EQ(runCommand(args, analyzer), 0);
         EXPECT_EQ(err.str().empty(), !byIo) << err.str(); // a note explains the unreadable counters

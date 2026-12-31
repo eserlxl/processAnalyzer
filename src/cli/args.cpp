@@ -967,18 +967,8 @@ std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv) {
     }
     if (args.showHelp || args.showVersion) return args;
     if (!validateOptions(args, inspectionOption)) return std::nullopt;
+    args.filtered = !seenFilters.empty();
     return args;
-}
-
-bool hasStaticProcessFilter(const ParsedArguments& args) {
-    // Keep in sync with makeProcessFilter so top applies every static criterion.
-    return args.pid || !args.pids.empty() || args.subtreePid || args.name || args.nameRegexPattern ||
-           args.cmdlineFilter || args.cmdlineRegexPattern || args.executablePathFilter ||
-           args.executablePathRegexPattern || args.cwdFilter || args.cwdRegexPattern ||
-           args.user || args.stateFilter || !args.states.empty() ||
-           args.uidFilter || args.ppidFilter || args.minRssKb || args.maxRssKb ||
-           args.minVmKb || args.maxVmKb || args.minThreads || args.maxThreads ||
-           args.minPriority || args.maxPriority;
 }
 
 } // namespace process_analyzer
