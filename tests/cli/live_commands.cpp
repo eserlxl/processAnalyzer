@@ -648,10 +648,10 @@ TEST_F(UsageSamplingTest, FilteredTopShowsTheNameAfterTheSample) {
         std::ostringstream out;
         const ScopedCoutBuf redirect(out.rdbuf());
         EXPECT_EQ(runCommand(args, analyzer), 0);
-        EXPECT_EQ(out.str(), byIo ? "=== Top processes by disk I/O (500 ms sample, filtered) ===\n"
+        EXPECT_EQ(out.str(), byIo ? "=== Top filtered processes by disk I/O (500 ms sample) ===\n"
                                     "PID           Read B/s     Write B/s    CPU%  NAME\n"
                                     "200                N/A           N/A     0.0  python3\n"
-                                  : "=== Top processes by CPU (500 ms sample, filtered) ===\n"
+                                  : "=== Top filtered processes by CPU (500 ms sample) ===\n"
                                     "PID         CPU%  NAME\n"
                                     "200          0.0  python3\n");
     }
@@ -759,8 +759,7 @@ TEST_F(CliCommandsTest, SampleSetsTheWaitAndHeadings) {
         expectSuccess();
         EXPECT_GE(std::chrono::steady_clock::now() - start, sample);
         for (const auto heading : headings) {
-            EXPECT_TRUE(out.view().contains(std::format("=== {} ({} ms sample{}) ===", heading, sample.count(),
-                                                        args.filtered ? ", filtered" : ""))) << out.str();
+            EXPECT_TRUE(out.view().contains(std::format("=== {} ({} ms sample) ===", heading, sample.count()))) << out.str();
         }
     };
     args.command = "system";
@@ -770,7 +769,7 @@ TEST_F(CliCommandsTest, SampleSetsTheWaitAndHeadings) {
     args.topByIo = true;
     args.pid = workerPid; // The sample of a single process takes another path.
     args.filtered = true;
-    check({"Top processes by disk I/O"});
+    check({"Top filtered processes by disk I/O"});
 }
 
 TEST_F(CliCommandsTest, SystemSamplesOverlap) {
@@ -1493,7 +1492,7 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
     args.user = "no such account";
     args.filtered = true;
     const std::string clear = "\033[2J\033[H";
-    const std::string ranking = "=== Top processes by resident memory (filtered) ===\nPID           RSS (KB)  NAME\n";
+    const std::string ranking = "=== Top filtered processes by resident memory ===\nPID           RSS (KB)  NAME\n";
     const std::string note = "Note: no account named 'no such account' was found.\n";
     const auto screen = [&](const char* betweenFrames, bool onTerminal) {
         StopOnSecondMarkerBuf text(betweenFrames);
@@ -1918,7 +1917,7 @@ TEST_F(CliCommandsTest, EveryFrameOfWatchMeasuresAgain) {
     FrameBuffer frames(mockProc);
     const ScopedCoutBuf redirect(&frames);
     EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
-    const std::string heading = "=== Top processes by CPU (1 ms sample, filtered) ===\nPID         CPU%  NAME\n";
+    const std::string heading = "=== Top filtered processes by CPU (1 ms sample) ===\nPID         CPU%  NAME\n";
     EXPECT_EQ(frames.str(), heading + "\n" + heading + "200          0.0  worker\n");
 }
 
@@ -2084,11 +2083,11 @@ TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
     args.name = "absent";
     args.filtered = true;
     for (const auto& [byMem, byIo, asJson, expected] : {
-             std::tuple{true, false, false, "=== Top processes by resident memory (filtered) ===\nPID           RSS (KB)  NAME\n"},
+             std::tuple{true, false, false, "=== Top filtered processes by resident memory ===\nPID           RSS (KB)  NAME\n"},
              std::tuple{true, false, true, "[]\n"},
-             std::tuple{false, false, false, "=== Top processes by CPU (500 ms sample, filtered) ===\nPID         CPU%  NAME\n"},
+             std::tuple{false, false, false, "=== Top filtered processes by CPU (500 ms sample) ===\nPID         CPU%  NAME\n"},
              std::tuple{false, false, true, "[]\n"},
-             std::tuple{false, true, false, "=== Top processes by disk I/O (500 ms sample, filtered) ===\n"
+             std::tuple{false, true, false, "=== Top filtered processes by disk I/O (500 ms sample) ===\n"
                                             "PID           Read B/s     Write B/s    CPU%  NAME\n"},
              std::tuple{false, true, true, "[]\n"},
          }) {

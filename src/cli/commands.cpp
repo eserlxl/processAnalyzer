@@ -828,6 +828,8 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     const bool needDetails = std::ranges::any_of(columns, [](const auto& column) {
         return column != "name" && column != "start-ticks";
     });
+    // The word stands in front, so that it stays readable when a narrow window cuts the heading.
+    const auto* title = args.filtered ? "=== Top filtered processes by " : "=== Top processes by ";
     int metricWidth = cpuWidth;
     if (args.topByMem) metricWidth = ioWidth;
     else if (args.topByIo) metricWidth = (2 * (ioWidth + 1)) + cpuWidth;
@@ -867,7 +869,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
             const auto fieldWidth = widthOfFields();
-            out << "=== Top processes by resident memory" << (args.filtered ? " (filtered)" : "") << " ===\n"
+            out << title << "resident memory ===\n"
                 << std::left << std::setw(pidWidth) << "PID"
                 << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
                 << topTableFields(columns, fieldWidth) << "\n";
@@ -950,8 +952,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
 
         const auto fieldWidth = asJson ? 0 : widthOfFields();
         if (!asJson) {
-            out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
-                << " (" << sample.count() << " ms sample" << (args.filtered ? ", filtered" : "") << ") ===\n"
+            out << title << (args.topByIo ? "disk I/O" : "CPU") << " (" << sample.count() << " ms sample) ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
             if (args.topByIo) {
                 out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s" << ' ';
