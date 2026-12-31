@@ -1120,13 +1120,12 @@ TEST(OutputTest, CutsMarksWithoutEndButKeepsFlags) {
     EXPECT_LT(frame.size(), enough);
     EXPECT_TRUE(frame.ends_with("\u0301~\n")) << frame;
 
-    // The flag of England takes two columns and 28 bytes.
+    // The flag of England takes 28 bytes and two columns, or three with musl, which counts its last character as well.
+    const std::string flag = "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F";
     std::string flags;
-    for (std::size_t column = 0; column < width; column += 2) {
-        flags += "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F";
-    }
+    for (std::size_t i = 0; i < width / displayWidth(flag); ++i) flags += flag;
     info.cmdline = flags;
-    EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + flags);
+    EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + flags + std::string(width - displayWidth(flags), ' '));
     EXPECT_EQ(fitReport("System\n" + flags + "\n", 2, width), "System\n" + flags + "\n");
 }
 
