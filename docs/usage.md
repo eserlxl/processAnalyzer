@@ -153,8 +153,10 @@ but shows the average since the start of the process. By contrast, `system`
 reports the whole machine from 0 to 100% and each CPU from 0 to 100%; on a
 four-CPU machine, 400% in `top` matches 100% total in `system`.
 For CPU and I/O rankings, `top` applies filters first, waits between scans
-(500 ms by default) and measures the time between reads for each process. Within a sample,
-it skips a PID if its directory in `/proc` disappears or its start time changes.
+(500 ms by default) and measures the time between reads for each process. The
+columns show each process after the wait, so `--state R` can list one that sleeps
+by then. Within a sample, `top` skips a PID if its directory in `/proc` disappears
+or its start time changes.
 A zombie can still appear until its parent collects it. In all three rankings,
 ties stay in ascending PID order.
 
