@@ -42,9 +42,9 @@ These shell lines need no test framework:
     processAnalyzer --version
     processAnalyzer --help
     processAnalyzer list --pid "$$" --output json
-    status=0
-    processAnalyzer show --pid 2147483647 >/dev/null || status=$?
-    test "$status" -eq 1
+    code=0
+    processAnalyzer show --pid 2147483647 >/dev/null || code=$?
+    test "$code" -eq 1
     processAnalyzer summary --output json
 )
 ```
