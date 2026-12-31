@@ -101,6 +101,10 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
         ASSERT_TRUE(second.startTimeKnown);
         ASSERT_EQ(second.startTimeUnix, firstStartTime);
         EXPECT_GT(second.elapsedSeconds, firstElapsedSeconds);
+        // A busy machine can take its time between the two readings.
+        const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        EXPECT_LE(second.startTimeUnix + second.elapsedSeconds, now);
+        EXPECT_GE(second.startTimeUnix + second.elapsedSeconds, now - 60);
     };
 
     checkElapsedTime("streamProcesses", analyzer.streamProcesses());

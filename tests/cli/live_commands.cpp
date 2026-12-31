@@ -532,11 +532,17 @@ TEST_F(UsageSamplingTest, TopUsesTheTimeOfEachRow) {
     const auto delay = serveFirstReads(mockRootPath / std::to_string(parentPid) / "status", "", 1, [] {
         std::this_thread::sleep_for(std::chrono::seconds(1));
     });
+    const auto now = [] { return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()); };
+    const auto before = now();
     const auto output = commandOutput(mockRootPath, *args);
+    const auto after = now();
     std::smatch times;
     ASSERT_TRUE(std::regex_search(output, times, std::regex(
         R"("elapsed_time_seconds": (\d+).*"elapsed_time_seconds": (\d+))"))) << output;
     EXPECT_GT(std::stoll(times[2]), std::stoll(times[1]));
+    // The machine of the test started at the epoch.
+    EXPECT_GE(std::stoll(times[1]), before);
+    EXPECT_LE(std::stoll(times[2]), after);
 }
 
 TEST_F(UsageSamplingTest, TopByMemoryStreamsOneReportAndRejectsAnIncompleteFrame) {
@@ -1193,7 +1199,7 @@ TEST_F(WatchFrameTest, NarrowDiskRankingShowsTheColumnsInsteadOfTheCpuShare) {
     const std::string row = std::format("{:<8} {:>13} {:>13}", workerPid, 0, 0);
     expectInWindow(61, std::format("{}    CPU%  NAME\n{}     0.0  {}\n", rates, row, longestName));
     for (const unsigned short windowWidth : {60, 53}) {
-        expectInWindow(windowWidth, std::format("{}  NAME\n{}  {}\n", rates, row, longestName));
+        expectInWindow(windowWidth, std::format("disk I/O (1 ms sample) ===\n{}  NAME\n{}  {}\n", rates, row, longestName));
     }
     // The state takes 12 of the 22 columns that are left.
     args.selectedColumns = {"cmdline", "state"};
@@ -1646,6 +1652,14 @@ TEST_F(WatchFrameTest, FailedTopSampleLeavesTheScreenIntact) {
     EXPECT_TRUE(out.str().empty()) << out.str();
 }
 
+TEST_F(WatchFrameTest, SystemEndsWhenItCanReadNoSection) {
+    args.command = "system";
+    args.sampleDurationMs = 1;
+    setWindow(24, 80);
+    ProcessAnalyzer missing(analyzer.getProcPath() / "absent");
+    EXPECT_EQ(runOnTerminal(missing), ExitStatus::error);
+}
+
 TEST_F(WatchFrameTest, EmptyProcFolderStopsWatchAndLeavesScreenIntact) {
     MockProc emptyProc{"empty_watch_proc"};
     ProcessAnalyzer empty(emptyProc.getPath());
@@ -1830,7 +1844,7 @@ TEST_F(CliCommandsTest, WatchTakesTheWholeSample) {
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
     }
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(2400));
-    EXPECT_TRUE(std::regex_match(frames.str(), std::regex(R"(.*"pid": 200,.*\n.*"pid": 100,.*\n)"))) << frames.str();
+    EXPECT_TRUE(std::regex_match(frames.str(), std::regex(R"(.*"pid": 200, "cpu_percent": 0\.\d\d.*\n.*"pid": 100,.*\n)"))) << frames.str();
 }
 
 TEST_F(CliCommandsTest, WatchFlushesAFrameBeforeThePause) {

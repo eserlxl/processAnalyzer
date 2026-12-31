@@ -681,14 +681,15 @@ TEST_F(CliCommandsTest, SystemNdjsonHoldsTheJsonObject) {
 }
 
 TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
+    // The numbers of the two processes differ by one, so each limit has to be exact.
     mockProc->buildProcess(parentPid).withName("parent").withStat({.comm = "parent", .state = 'S'})
         .withExe("/opt/bin/manager").withStatusField("Uid", "3999999999\t3999999999\t3999999999\t3999999999")
-        .withStatusField("VmRSS", "120 kB").withStatusField("VmSize", "3000 kB").create();
+        .withStatusField("VmRSS", "120 kB").withStatusField("VmSize", "1201 kB").create();
     mockProc->buildProcess(workerPid).withName("worker").withParent(parentPid)
-        .withStat({.comm = "worker", .priority = 4}).withCwd("/srv/work")
+        .withStat({.comm = "worker", .priority = 19}).withCwd("/srv/work")
         .withCmdline({"worker", "--batch"}).withStatusField("Uid", "42\t42\t42\t42")
-        .withStatusField("VmRSS", "300 kB").withStatusField("VmSize", "1200 kB")
-        .withStatusField("Threads", "4").create();
+        .withStatusField("VmRSS", "121 kB").withStatusField("VmSize", "1200 kB")
+        .withStatusField("Threads", "2").create();
 
     struct FilterCase {
         const char* option;
@@ -707,14 +708,14 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--user", .value = "3999999999", .pid = parentPid},
         {.option = "--cmdline", .value = "batch", .pid = workerPid},
         {.option = "--exec-path", .value = "manager", .pid = parentPid},
-        {.option = "--min-rss", .value = "300", .pid = workerPid},
+        {.option = "--min-rss", .value = "121", .pid = workerPid},
         {.option = "--max-rss", .value = "120", .pid = parentPid},
-        {.option = "--min-vm", .value = "3000", .pid = parentPid},
+        {.option = "--min-vm", .value = "1201", .pid = parentPid},
         {.option = "--max-vm", .value = "1200", .pid = workerPid},
-        {.option = "--min-threads", .value = "4", .pid = workerPid},
+        {.option = "--min-threads", .value = "2", .pid = workerPid},
         {.option = "--max-threads", .value = "1", .pid = parentPid},
         {.option = "--min-priority", .value = "20", .pid = parentPid},
-        {.option = "--max-priority", .value = "4", .pid = workerPid},
+        {.option = "--max-priority", .value = "19", .pid = workerPid},
         {.option = "--name-regex", .value = "^worker$", .pid = workerPid},
         {.option = "--cmdline-regex", .value = "batch$", .pid = workerPid},
         {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
@@ -730,14 +731,14 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         ASSERT_TRUE(summary);
         EXPECT_EQ(withoutReportTime(commandOutput(mockRootPath, *summary)),
                   isParent ? "{\"process_count\": 1, \"by_state\": {\"S\": 1}, \"zombie_count\": 0, "
-                             "\"total_threads\": 1, \"total_rss_kb\": 120, \"total_vm_kb\": 3000}\n"
+                             "\"total_threads\": 1, \"total_rss_kb\": 120, \"total_vm_kb\": 1201}\n"
                            : "{\"process_count\": 1, \"by_state\": {\"R\": 1}, \"zombie_count\": 0, "
-                             "\"total_threads\": 4, \"total_rss_kb\": 300, \"total_vm_kb\": 1200}\n");
+                             "\"total_threads\": 2, \"total_rss_kb\": 121, \"total_vm_kb\": 1200}\n");
 
         const auto top = parseCommand({"top", "--mem", option, value, "--output", "json"});
         ASSERT_TRUE(top);
         EXPECT_EQ(commandOutput(mockRootPath, *top),
-                  std::format(R"([{{"pid": {}, "rss_kb": {}, "name": "{}"}}])" "\n", pid, isParent ? 120 : 300,
+                  std::format(R"([{{"pid": {}, "rss_kb": {}, "name": "{}"}}])" "\n", pid, isParent ? 120 : 121,
                               isParent ? "parent" : "worker"));
         for (auto words : std::to_array<std::vector<std::string>>({{"top"}, {"top", "--io"}})) {
             words.insert(words.end(), {option, value, "--sample", "1", "-o", "ndjson"});
@@ -2270,12 +2271,12 @@ TEST_F(CliCommandsTest, ControlCommandsReportARefusedProcess) {
 TEST_F(CliCommandsTest, ControlCommandsExitNoMatchForAbsentPid) {
     mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
     args.pid = absentPid;
-    args.signalNumber = 0;
-    args.niceValue = 0;
+    args.signalNumber = 18;
+    args.niceValue = 5;
     args.affinityCpus = {0};
     for (const auto& [command, action] : {
-             std::pair{"signal", "sending signal 0 to"},
-             std::pair{"renice", "setting nice value 0 on"},
+             std::pair{"signal", "sending signal 18 to"},
+             std::pair{"renice", "setting nice value 5 on"},
              std::pair{"affinity", "setting CPU affinity on"},
          }) {
         SCOPED_TRACE(command);
