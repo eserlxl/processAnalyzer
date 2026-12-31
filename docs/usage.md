@@ -844,7 +844,7 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 | `network_interfaces[].tx_packets` | integer | Packets transmitted. |
 | `network_interfaces[].rx_errors` | integer | Receive errors. |
 | `network_interfaces[].tx_errors` | integer | Transmit errors. |
-| `network_interfaces[].rx_dropped` | integer | Received packets dropped. |
+| `network_interfaces[].rx_dropped` | integer | Received packets dropped. As in `/proc/net/dev`, they include those that the device had no room for, which `/sys/class/net/<interface>/statistics` counts apart as `rx_missed_errors`. |
 | `network_interfaces[].tx_dropped` | integer | Transmitted packets dropped. |
 | `network_interface_rates[].interface` | string | Network interface name. |
 | `network_interface_rates[].rx_bytes_per_sec` | number (bytes/s) | Receive byte rate over the sample. |
