@@ -770,7 +770,7 @@ int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& anal
     const bool repeatNotes = watchText && ::isatty(STDOUT_FILENO) != 0;
     std::set<std::string> notesShown;
     return repeatFrames(args, [&](bool firstFrame) {
-        const auto reportTime = currentReportTime();
+        const auto reportTime = args.outputFormat ? currentReportTime() : "";
         const auto filter = makeProcessFilter(args, analyzer);
         if (!filter) {
             std::cerr << "Error reading process snapshot: " << errorMessage(filter.error()) << "\n";
