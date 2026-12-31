@@ -710,6 +710,10 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
         }
     }
 
+    // A title alone tells nothing, so a short window shows only as many titles as can have a line below them.
+    while (parts.size() > std::max<std::size_t>(rows / 2, 1) && parts.back().lines.front().starts_with("===")) {
+        parts.pop_back();
+    }
     // Every part gets its heading, and then one more line in turn as long as there is room.
     if (parts.size() > rows) parts.resize(rows);
     std::size_t room = rows - parts.size();

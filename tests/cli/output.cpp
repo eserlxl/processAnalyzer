@@ -1336,9 +1336,9 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
         "sda          1\n"
         "sdb          2\n";
     EXPECT_EQ(fitReport(paired, 3, 40),
-              "=== System Information === (+1 line)\n"
+              "=== System Information ===\n"
               "Hostname: alpha\n"
-              "=== Disk I/O Stats === (+2 lines)\n");
+              "Kernel: " + std::string(30, 'x') + "\n");
     EXPECT_EQ(fitReport(paired, 4, 40),
               "=== System Information ===\n"
               "Hostname: alpha\n"
@@ -1356,13 +1356,15 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
     EXPECT_EQ(fitReport(pairs, 10, 10), "=== A ===\nK: 1  L: 2\nM: 3\n");
     EXPECT_EQ(fitReport(pairs, 10, 9), "=== A ===\nK: 1\nL: 2\nM: 3\n");
 
-    // Fewer rows than parts shows only the first headings.
+    // With fewer than two rows for each part, only the first parts appear.
     const std::string fiveParts =
         "=== A ===\nK:  1\n\n=== B ===\nK:  2\n\n=== C ===\nK:  3\n\n=== D ===\nK:  4\n\n=== E ===\nK:  5\n";
-    EXPECT_EQ(fitReport(fiveParts, 3, 40),
-              "=== A === (+1 line)\n"
-              "=== B === (+1 line)\n"
-              "=== C === (+1 line)\n");
+    const std::string firstTwo = "=== A ===\nK: 1\n=== B ===\nK: 2\n";
+    const std::string nextTwo = "=== C ===\nK: 3\n=== D ===\nK: 4\n";
+    EXPECT_EQ(fitReport(fiveParts, 10, 40), firstTwo + nextTwo + "=== E ===\nK: 5\n");
+    EXPECT_EQ(fitReport(fiveParts, 9, 40), firstTwo + nextTwo);
+    EXPECT_EQ(fitReport(fiveParts, 4, 40), firstTwo);
+    EXPECT_EQ(fitReport(fiveParts, 1, 40), "=== A === (+1 line)\n");
     EXPECT_EQ(fitReport(fiveParts, 0, 40), "");
 
     // The rocket needs two columns, even if only one is left before the cut.
