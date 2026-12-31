@@ -85,7 +85,7 @@ The three control calls can change real processes even with a mock proc tree and
 `setProcessNiceValue` and `setProcessCpuAffinity` hand the bare PID to the kernel. If the process ends right between the check and the change and its PID is reused, the new process is changed.
 
 ### System-wide Information & Statistics
--   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. `kernelVersion` is the first line of `/proc/version`. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
+-   `utils::Result<SystemInfo> getSystemInfo() const` reads uptime, kernel version, hostname and OS name. `kernelVersion` is the first line of `/proc/version`. `hostname` is empty if `/proc/sys/kernel/hostname` cannot be read. Without a readable `etc/os-release` in the proc tree, the OS name comes from `/etc/os-release`.
 -   `utils::Result<long long> getSystemBootTimeUnix() const` returns the system boot time in Unix seconds.
 -   `static utils::Result<long> getSystemClockTicksPerSecond()` returns the number of clock ticks per second (`USER_HZ`).
 -   `utils::Result<SystemMemoryInfo> getSystemMemoryInfo() const` reads memory and swap counters from `/proc/meminfo` in kB. A missing or zero `MemTotal` gives `analyzerParsingError`.
@@ -127,7 +127,7 @@ An unknown executable path or working directory matches no condition on that fie
 
 The CLI uses `std::regex::ECMAScript | std::regex_constants::__polynomial` to avoid excessive backtracking and usually adds an anchored prefix to search all starting positions together. Back-references require the plain matcher, which can exhaust the stack on older `libstdc++`. `ProcessFilter` uses `std::regex_search` directly, so even with those flags it can retry a long search at each position. Use `^` when the match must start at the beginning.
 
-`ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes`, `priority` and `swap`. Choose `SortOrder::asc` or `SortOrder::desc`. CPU times are cumulative ticks. `rss`, `vmsize` and `swap` are memory sizes in KB.
+`ProcessSortField` accepts `pid`, `ppid`, `rss`, `vmsize`, `startTime`, `cpuTime`, `name`, `executablePath`, `cmdline`, `uid`, `user`, `state`, `threads`, `cwd`, `cpuUserTime`, `cpuKernelTime`, `ioReadBytes`, `ioWriteBytes`, `priority` and `swap`. Choose `SortOrder::asc` or `SortOrder::desc`. `startTime` compares `startTimeTicks`, so it also orders processes that started in the same second. CPU times are cumulative ticks. `rss`, `vmsize` and `swap` are memory sizes in KB.
 
 In both sort orders, unknown owners come last for `uid` and `user`, unknown sizes come last for `swap`, and unknown I/O counters come last for `ioReadBytes` and `ioWriteBytes`.
 
