@@ -1101,6 +1101,7 @@ TEST_F(CliCommandsTest, SearchForAStateThatNoProcessHasSaysSo) {
     for (const auto& [protocol, state, expected] : std::to_array<std::tuple<const char*, const char*, std::string>>({
              {"udp", "listen", "Note: a UDP socket is never LISTEN. Look for one that waits for data with --net-state UNCONN.\n"},
              {"udp,udp6", "time_wait", "Note: a UDP socket is never TIME_WAIT. Look for one that waits for data with --net-state UNCONN.\n"},
+             {"udp", "close", "Note: a UDP socket is never CLOSE. Look for one that waits for data with --net-state UNCONN.\n"},
              {"tcp6", "unconn", "Note: a TCP socket is never UNCONN. Look for one that waits for connections with --net-state LISTEN.\n"},
              {"tcp", "time_wait", "Note: a connection in TIME_WAIT no longer belongs to a process.\n"},
              {"tcp,udp", "time_wait", "Note: a connection in TIME_WAIT no longer belongs to a process.\n"},
@@ -1166,9 +1167,10 @@ TEST_F(CliCommandsTest, SummaryJsonTellsThatASocketMatches) {
             EXPECT_TRUE(out.str().ends_with(end)) << out.str();
         }
     };
+    check("8080", R"("total_vm_kb": 0})" "\n", ExitStatus::noMatch, {"--net-state", "close"}); // No table, so nobody knows.
     mockProc.createFileAt("self/net/tcp", listenerTable);
     check("8080", R"("total_vm_kb": 0, "socket_found": true})" "\n");
-    check("8081", R"("total_vm_kb": 0})" "\n"); // The UDP table is missing, so nobody knows.
+    check("8081", R"("total_vm_kb": 0})" "\n"); // The UDP table is missing.
     mockProc.createFileAt("self/net/udp", "header\n");
     check("8081", R"("total_vm_kb": 0, "socket_found": false})" "\n");
     check("8080", R"("socket_found": false})" "\n", ExitStatus::noMatch, {"--net-state", "established"});
