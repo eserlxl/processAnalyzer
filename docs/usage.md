@@ -233,6 +233,10 @@ Ctrl-C, then read the file with `jq`.
 jq -c '{report_time, pid, name, cpu_percent}' top.ndjson
 ```
 
+Each report covers only its own sample, which is half a second by default. To
+cover the whole minute, use `--sample 60000 --watch 60`. Processes that start or
+end within that minute are then missing.
+
 If you stop the command while it writes, the last line can be incomplete.
 Messages go to standard error, so keep that stream out of the file.
 `report_time` has whole seconds, so two reports can have the same value.
@@ -271,8 +275,8 @@ Use text or `--output ndjson`, as for [`top`](#top-command).
 # Processes, threads, and memory of one user
 ./processAnalyzer summary --user www-data
 
-# Check worker counts and memory every five seconds
-./processAnalyzer summary --name worker --watch 5
+# Check the number and memory of the nginx processes every five seconds
+./processAnalyzer summary --name nginx --watch 5
 
 # Count each process with an established connection once
 ./processAnalyzer summary --net-state established
@@ -297,7 +301,7 @@ In these examples, replace `PID` with the number of the process you intend to co
 #### `signal` Command
 
 Supply both a PID and a signal number or name. Signal names are case-insensitive
-and the `SIG` prefix is optional.
+and the `SIG` prefix is optional. Only this process gets the signal, not its children.
 A successful signal 0 probe reports that the process exists and can be signaled.
 A PID file descriptor keeps the signal from a process that reuses the PID. The
 command sends by PID only when `pidfd_open` is missing or a system call filter
@@ -312,7 +316,7 @@ blocks it.
 
 #### `renice` Command
 
-Change the nice value of a process's main thread (`-20` highest priority through
+Set the nice value of a process's main thread (`-20` highest priority through
 `19` lowest). Its other threads keep theirs. Lowering the value generally requires
 elevated privileges.
 
@@ -380,7 +384,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--pid <pid,...>`, `-p <pid,...>` | Match any of the listed positive PIDs. Separate them with commas and no spaces. | `--pid 241,270` |
 | `--subtree <pid>` | Match one positive PID and all its descendants. | `--subtree 241` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
-| `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, so look for a longer one with `--cmdline`. | `--name nginx` |
+| `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, and a script started as `python3 worker.py` has the name `python3`. Look for these with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
 | `--state <char,...>`, `-s <char,...>` | Match any listed state. Separate letters with commas and no spaces. Each state counts once. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state R,D` |
@@ -502,7 +506,7 @@ with its own network does not count. The exit status is still 1 when no process
 was found, which ends a script that uses `set -e`:
 
 ```bash
-# Does anybody listen on port 5432 here? Prints true or false, or null if that is unknown.
+# Does anybody listen on TCP port 5432 here? Prints true or false, or null if that is unknown.
 report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
 jq .socket_found <<< "$report"
 ```
@@ -518,7 +522,9 @@ List TCP listeners on both families with one command.
 ```
 
 List processes that listen on all IPv4 addresses (`0.0.0.0`) or all IPv6
-addresses (`::`). The anchors exclude loopback addresses such as `::1`.
+addresses (`::`). The anchors exclude loopback addresses such as `::1`. Without
+`--net-state listen`, the command also finds UDP servers, which wait in the
+state `UNCONN`.
 
 ```bash
 ./processAnalyzer list --net-state listen --local-addr-regex '^(0\.0\.0\.0|::)$'
