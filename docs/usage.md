@@ -140,11 +140,12 @@ Add `--iterations N` to stop after `N` reports, as described under [`top`](#top-
 
 ### `top` Command
 
-By default, `top` ranks processes by their share of one CPU, as in `ps` and
-`top(1)`. 100% means one CPU was busy the whole time, and a process with four
-busy threads shows 400%. There is no upper limit. By contrast, `system` reports
-the whole machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU
-machine, 400% in `top` matches 100% total in `system`.
+By default, `top` ranks processes by their share of one CPU during the sample,
+as `top(1)` does. 100% means one CPU was busy the whole time, and a process with
+four busy threads shows 400%. There is no upper limit. `ps` uses the same scale,
+but shows the average since the start of the process. By contrast, `system`
+reports the whole machine from 0 to 100% and each CPU from 0 to 100%; on a
+four-CPU machine, 400% in `top` matches 100% total in `system`.
 For CPU and I/O rankings, `top` applies filters first, waits between scans
 (500 ms by default) and measures the time between reads for each process. Within a sample,
 it skips a PID if its directory in `/proc` disappears or its start time changes.
