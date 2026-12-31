@@ -15,7 +15,6 @@ namespace process_analyzer::utils {
  * @brief Reads the entire content of a text file into a string.
  * @param path The path to the file.
  * @return A Result containing the file content as a string, or an error.
- * @note Assumes the file is encoded in UTF-8.
  */
 Result<std::string> readTextFile(const std::filesystem::path& path);
 // Stops after `limit` bytes.

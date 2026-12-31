@@ -226,7 +226,7 @@ Use commas without spaces. Case, order, and repetitions do not matter.
 Filter by state (case-insensitive): \fBESTABLISHED\fR, \fBSYN_SENT\fR, \fBSYN_RECV\fR, \fBFIN_WAIT1\fR, \fBFIN_WAIT2\fR, \fBTIME_WAIT\fR, \fBCLOSE\fR, \fBCLOSE_WAIT\fR, \fBLAST_ACK\fR, \fBLISTEN\fR, \fBCLOSING\fR, \fBUNKNOWN\fR, or \fBUNCONN\fR.
 .SH OUTPUT FORMATS
 Machine formats are \fBjson\fR, \fBndjson\fR, \fBcsv\fR, and \fB\-\-field\fR.
-Each column key replaces \fB\-\fR with \fB_\fR and adds its unit (such as \fB_kb\fR, \fB_bytes\fR, or \fB_seconds\fR).
+Each column key replaces \fB\-\fR with \fB_\fR. The key of a size or duration ends in its unit: \fB_kb\fR, \fB_bytes\fR, or \fB_seconds\fR.
 JSON and NDJSON use numbers for numeric columns.
 The \fBstart\-ticks\fR column (\fBstart_ticks\fR) gives the number of clock ticks from boot to process start.
 Use it with \fBpid\fR to identify a process across reports from one boot and the same PID and time namespaces.

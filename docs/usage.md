@@ -388,8 +388,8 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
-| `--cwd-regex <pattern>` | Match the working directory with a regular expression. | `--cwd-regex '^/mnt/backup(/\|$)'` |
-| `--open-file-regex <pattern>` | Match an open descriptor target with a regular expression. | `--open-file-regex '^/mnt/backup(/\|$)'` |
+| `--cwd-regex <pattern>` | Match the working directory with a regular expression. | `--cwd-regex '^/mnt/backup(/.*)?$'` |
+| `--open-file-regex <pattern>` | Match an open descriptor target with a regular expression. | `--open-file-regex '^/mnt/backup(/.*)?$'` |
 | `--min-rss <KB>` | Minimum resident set size in KB. | `--min-rss 51200` |
 | `--max-rss <KB>` | Maximum resident set size in KB. | `--max-rss 102400` |
 | `--min-vm <KB>` | Minimum virtual memory size in KB. | `--min-vm 1024` |
@@ -447,7 +447,7 @@ working directory on the mount.
 ./processAnalyzer list --cwd /mnt/backup
 ```
 
-Use `--cwd-regex '^/mnt/backup(/|$)'` or `--open-file-regex '^/mnt/backup(/|$)'`
+Use `--cwd-regex '^/mnt/backup(/.*)?$'` or `--open-file-regex '^/mnt/backup(/.*)?$'`
 to include subdirectories and exclude paths such as `/mnt/backup2`.
 
 Filters for executable paths, working directories, open files, and connections
