@@ -81,6 +81,7 @@ bool parseStatFile(pid_t pid, std::string_view statContent, Info& info) {
 }
 
 void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal::ProcessRecordContext& context) {
+    info.swapKnown = !statusContent.empty(); // Kernel threads and zombies have no swap and no line for it.
     for (const auto part : statusContent | std::views::split('\n')) {
         const std::string_view line(part);
         const auto label = line.substr(0, line.find_first_of(" \t"));
@@ -96,11 +97,9 @@ void parseStatusFile(ProcessInfo& info, std::string_view statusContent, Internal
             }
         } else if (label == "VmSize:" || label == "VmRSS:" || label == "VmSwap:") {
             const auto fields = Internal::splitFields(values);
-            if (fields.size() == 2 && fields[1] == "kB") {
-                if (label == "VmSize:") parseCount(fields[0], info.virtualMemoryKB);
-                if (label == "VmRSS:") parseCount(fields[0], info.residentMemoryKB);
-                if (label == "VmSwap:") parseCount(fields[0], info.swapKB);
-            }
+            const bool isSize = fields.size() == 2 && fields[1] == "kB";
+            if (label == "VmSwap:") info.swapKnown = isSize && parseCount(fields[0], info.swapKB);
+            else if (isSize) parseCount(fields[0], label == "VmRSS:" ? info.residentMemoryKB : info.virtualMemoryKB);
         } else if (label == "Threads:") {
             const auto fields = Internal::splitFields(values);
             if (fields.size() == 1) parseCount(fields[0], info.threadCount);

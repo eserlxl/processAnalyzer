@@ -959,11 +959,11 @@ using SortUnknownLastTest = QuerySortTest;
 TEST_F(SortUnknownLastTest, UnknownIoOwnersAndSwapFollowKnownValuesInBothOrders) {
     constexpr int unknownPid = kLowPid - 1;
     constexpr int rootPid = kHighPid + 1;
-    mockProc->buildProcess(unknownPid).create();
-    mockProc->buildProcess(rootPid).withStatusField("Uid", "0\t1\t2\t3").create();
+    mockProc->buildProcess(unknownPid).withStatusField("VmSwap", "? kB").create();
+    mockProc->buildProcess(rootPid).withStatusField("Uid", "0\t1\t2\t3").withStatusField("VmSwap", "? kB").create();
     mockProc->buildProcess(kHighPid).withStatusField("Uid", "1\t0\t3\t2").withStatusField("VmSwap", "1 kB")
         .withIoStats({.readBytes = 1, .writeBytes = 1}).create();
-    mockProc->buildProcess(kLowPid).create();
+    mockProc->buildProcess(kLowPid).withStatusField("VmSwap", "0 kB").create();
     mockProc->createIo(kLowPid, {});
 
     for (const auto& [field, zeroPid, otherUnknown] : {
@@ -971,7 +971,7 @@ TEST_F(SortUnknownLastTest, UnknownIoOwnersAndSwapFollowKnownValuesInBothOrders)
              std::tuple{ProcessSortField::ioWriteBytes, kLowPid, rootPid},
              std::tuple{ProcessSortField::uid, rootPid, kLowPid},
              std::tuple{ProcessSortField::user, rootPid, kLowPid},
-             std::tuple{ProcessSortField::swap, rootPid, kLowPid},
+             std::tuple{ProcessSortField::swap, kLowPid, rootPid},
          }) {
         SCOPED_TRACE(testing::PrintToString(field));
         EXPECT_EQ(sortedPids(field, SortOrder::asc), (std::vector<pid_t>{zeroPid, kHighPid, unknownPid, otherUnknown}));

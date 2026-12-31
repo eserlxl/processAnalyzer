@@ -1,6 +1,6 @@
 # API Reference
 
-Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner and for `swapKB`, `ioAvailable` for I/O counters, and `startTimeKnown` for the Unix start time and elapsed time.
+Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `swapKnown` for `swapKB`, `ioAvailable` for I/O counters, and `startTimeKnown` for the Unix start time and elapsed time.
 
 Scans require permission to list the configured proc directory. A direct lookup such as `getProcessDetails(pid)` can succeed with only search permission on that directory. If the PID directory is missing, the analyzer checks the proc directory separately and reports any error opening it. A missing proc directory gives `fileNotFound`, a regular file `notADirectory`, and denied access `analyzerPermissionDenied`. Other errors keep their system code.
 
@@ -35,7 +35,7 @@ Several threads may call any function of one analyzer at the same time. Function
 
 ### Core Process Information
 
-Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. `swapKB` comes only from `status` and is 0 when its line is missing or invalid, as for kernel threads and zombies. It counts private memory in swap, not shared memory. An invalid owner or I/O counter leaves `uidKnown` or `ioAvailable` false.
+Process and thread numbers are read as whole decimal fields regardless of the global locale. An invalid or out-of-range number in a required `stat` field gives `analyzerParsingError`. Invalid memory and thread counts in `status` leave the `stat` values in place. `swapKB` comes only from `status`. It counts private memory in swap, not shared memory, and is 0 for kernel threads and zombies, which have no line for it. An invalid owner, swap size or I/O counter leaves `uidKnown`, `swapKnown` or `ioAvailable` false.
 
 `ProcessInfo::name` is the name of the main thread. Linux cuts it to 15 bytes, except for kernel threads, so look for a longer program name with `executablePathContains` or `cmdlineContains`. `state` is a state letter as in `ps`, such as `R`, `S`, `D`, `T`, `t` or `Z`, and `stateFilter` takes the same letter in the same case.
 

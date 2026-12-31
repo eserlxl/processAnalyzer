@@ -105,8 +105,10 @@ utils::Result<std::vector<ProcessInfo>> Internal::queryProcesses(
     );
     if (sortBy == ProcessSortField::ioReadBytes || sortBy == ProcessSortField::ioWriteBytes) {
         std::ranges::stable_partition(filteredProcesses, &ProcessInfo::ioAvailable);
-    } else if (sortBy == ProcessSortField::uid || sortBy == ProcessSortField::user || sortBy == ProcessSortField::swap) {
+    } else if (sortBy == ProcessSortField::uid || sortBy == ProcessSortField::user) {
         std::ranges::stable_partition(filteredProcesses, &ProcessInfo::uidKnown);
+    } else if (sortBy == ProcessSortField::swap) {
+        std::ranges::stable_partition(filteredProcesses, &ProcessInfo::swapKnown);
     }
 
     return filteredProcesses;

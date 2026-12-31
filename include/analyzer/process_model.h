@@ -40,7 +40,8 @@ struct ProcessInfo {
     int priority = 0;               // Kernel priority (stat field 18)
     int nice = 0;                   // Nice value (stat field 19), from -20 to 19
     // False when the values could not be read; they are only placeholders then.
-    bool uidKnown = false;          // uid, username and swapKB
+    bool uidKnown = false;          // uid and username
+    bool swapKnown = false;         // swapKB
     bool ioAvailable = false;       // ioReadBytes and ioWriteBytes
     bool startTimeKnown = false;    // startTimeUnix and elapsedSeconds
 };

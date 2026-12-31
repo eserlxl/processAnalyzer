@@ -251,6 +251,9 @@ TEST(OutputTest, ShowsUnknownValuesAndLabelsUtcInText) {
          }) {
         EXPECT_NE(vertical.find(line), std::string::npos) << line << '\n' << vertical;
     }
+    testing::internal::CaptureStdout();
+    printVerticalProcessDetails(known); // with an owner, but without a swap size
+    EXPECT_TRUE(testing::internal::GetCapturedStdout().contains("Swap Memory:       N/A\n"));
 
     testing::internal::CaptureStdout();
     printProcessTable({known, unknown}, {"uid", "user", "start-time", "elapsed-time", "exec-path", "cwd"}, false);
@@ -823,10 +826,13 @@ TEST(OutputFieldTest, SortFieldsPreserveWideTotalsAndDistinguishZeroFromUnknown)
     known.elapsedSeconds = elapsed;
     known.cpuUserTimeTicks = std::numeric_limits<long long>::max();
     known.cpuKernelTimeTicks = 1;
+    known.swapKnown = true;
     known.ioAvailable = true;
     known.ioWriteBytes = 2;
     known.priority = -3;
-    const std::vector<ProcessInfo> records{known, ProcessInfo{}};
+    ProcessInfo unknown;
+    unknown.uidKnown = true;
+    const std::vector<ProcessInfo> records{known, unknown};
 
     constexpr auto maxSigned = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
     const std::string totalWide =

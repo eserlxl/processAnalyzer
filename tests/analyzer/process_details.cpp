@@ -134,6 +134,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_TRUE(info.uidKnown);
     EXPECT_EQ(info.uid, kUid);
     EXPECT_EQ(info.residentMemoryKB, kRssKb);
+    EXPECT_TRUE(info.swapKnown);
     EXPECT_EQ(info.swapKB, kSwapKb);
     EXPECT_EQ(info.threadCount, kThreads);
     EXPECT_EQ(info.cmdline, "myproc --flag");
@@ -540,6 +541,7 @@ TEST_F(RecordNumbersTest, InvalidStatusAndIoKeepStatValuesAndUnknownFlags) {
         EXPECT_FALSE(record->uidKnown);
         EXPECT_EQ(record->virtualMemoryKB, 2);
         EXPECT_EQ(record->residentMemoryKB, 0);
+        EXPECT_FALSE(record->swapKnown);
         EXPECT_EQ(record->swapKB, 0);
         EXPECT_EQ(record->threadCount, 3);
         EXPECT_FALSE(record->ioAvailable);
@@ -552,14 +554,27 @@ TEST_F(RecordNumbersTest, SwapIsZeroWithoutItsLineAndUnknownWithoutStatus) {
     mockProc->createStat(pid, {.pid = pid, .comm = "worker"});
     const auto withoutStatus = analyzer.getProcessDetails(pid);
     ASSERT_TRUE(withoutStatus.has_value());
-    EXPECT_FALSE(withoutStatus->uidKnown);
+    EXPECT_FALSE(withoutStatus->swapKnown);
     EXPECT_EQ(withoutStatus->swapKB, 0);
+
+    mockProc->createProcFile(pid, "status", ""); // what a copy keeps of a process that ended meanwhile
+    const auto emptyStatus = analyzer.getProcessDetails(pid);
+    ASSERT_TRUE(emptyStatus.has_value());
+    EXPECT_FALSE(emptyStatus->swapKnown);
 
     mockProc->createStatus(pid, {{"Uid", "1\t2\t3\t4"}});
     const auto kernelThread = analyzer.getProcessDetails(pid);
     ASSERT_TRUE(kernelThread.has_value());
-    EXPECT_TRUE(kernelThread->uidKnown);
+    EXPECT_TRUE(kernelThread->swapKnown);
     EXPECT_EQ(kernelThread->swapKB, 0);
+
+    for (const auto* damaged : {"", "256", "256 k", "256 kB kB"}) {
+        mockProc->createStatus(pid, {{"Uid", "1\t2\t3\t4"}, {"VmSwap", damaged}});
+        const auto record = analyzer.getProcessDetails(pid);
+        ASSERT_TRUE(record.has_value());
+        EXPECT_FALSE(record->swapKnown) << damaged;
+        EXPECT_EQ(record->swapKB, 0) << damaged;
+    }
 }
 
 TEST_F(RecordNumbersTest, ReadsIoAfterAnUnrelatedWideCounter) {
