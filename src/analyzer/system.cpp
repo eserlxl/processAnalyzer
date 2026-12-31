@@ -449,7 +449,7 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
     if (osReleaseContent) {
         std::istringstream ls(*osReleaseContent);
         std::string oLine;
-        while (std::getline(ls, oLine)) {
+        while (std::getline(ls, oLine)) { // As in a shell that sources the file, the last NAME counts.
             constexpr std::size_t namePrefixLen = 5; // "NAME="
             if (oLine.starts_with("NAME=")) {
                 info.osName = oLine.substr(namePrefixLen);
@@ -457,7 +457,6 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
                 if ((quote == '"' || quote == '\'') && info.osName.size() > 1 && info.osName.back() == quote) {
                     info.osName = info.osName.substr(1, info.osName.size() - 2);
                 }
-                break;
             }
         }
     }

@@ -57,6 +57,7 @@ TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
              {"NAME='Mock Test OS'\nVERSION=1\n", "Mock Test OS"},
              {"NAME=test\n", "test"},
              {"ID=mock\n", "Linux"},
+             {"NAME=\"Base OS\"\nVERSION=1\nNAME=\"Product OS\"\n", "Product OS"},
          })) {
         SCOPED_TRACE(osRelease);
         mockProc.createFileAt("etc/os-release", osRelease);

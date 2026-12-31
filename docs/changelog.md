@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does that reads the file. An image that appends its own name no longer shows the one of its base.
 - `system` keeps its tables aligned when a counter of a network interface has more than 14 digits or a file system has 10,000 GiB or more.
 - The message for an unknown command names the commands.
 - The hint after an unknown option names only options that the command accepts and that can still be added.
