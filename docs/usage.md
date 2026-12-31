@@ -156,7 +156,10 @@ For CPU and I/O rankings, `top` applies filters first, waits between scans
 (500 ms by default) and measures the time between reads for each process. The
 columns show each process after the wait, so `--state R` can list one that sleeps
 by then. Within a sample, `top` skips a PID if its directory in `/proc` disappears
-or its start time changes.
+or its start time changes. A process that starts during the sample is missing too,
+so many short commands can keep a CPU busy without a row of their own.
+`system --sample 500` shows the use of each CPU and, as `Forks/s`, the number of
+new processes and threads per second.
 A zombie can still appear until its parent collects it. In all three rankings,
 ties stay in ascending PID order.
 
@@ -424,6 +427,11 @@ with status 1. A watch finds the tree again for each report, so new children
 can appear. If the PID is reused between reports, the watch follows the new
 process.
 
+The tree follows the current parents. When the parent of a worker ends, another
+process, often PID 1, adopts the worker, and the tree no longer includes it. For a
+systemd service, `systemctl status NAME` lists the PIDs of all its processes. Pass
+them to `summary --pid 241,270`.
+
 Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep, and `list -s T,t` for stopped and traced processes. The
 state is that of the main thread. The load average counts every thread in `R` or
@@ -436,7 +444,9 @@ including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`,
 but not the size behind them. If you give both options, one descriptor must
 match both. A connection filter can match a different descriptor. The search
 reads only the links in `/proc/PID/fd`. It never opens the targets or asks for
-their file status.
+their file status. It misses a file that is only mapped into memory, such as a
+shared library that a program still uses after an update has deleted it.
+`show PID --maps` lists those files.
 
 A deleted file can still fill the disk while a process holds it open. The first
 command below finds such processes. Then `show PID --open-files` gives the size
@@ -451,9 +461,9 @@ them out.
 
 To find what keeps a mount busy, check open files, working directories, and
 executable paths separately. A shell may still have its working directory on the
-mount, or a program may run from it without an open file there. These searches
-miss a file that is only mapped into memory, such as a shared library.
-`show PID --maps` lists it.
+mount, or a program may run from it without an open file there. A file that is
+only mapped, such as a shared library, keeps the mount busy as well. So does
+another mount below it, which `findmnt -R /mnt/backup` lists.
 
 ```bash
 ./processAnalyzer list --open-file /mnt/backup
