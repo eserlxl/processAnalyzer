@@ -484,17 +484,19 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     mockProc->createSocketTable(parentPid, "tcp",
         "header\n"
         "0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 10001\n");
-    // 10.0.0.10 reads the same in both byte orders.
+    // 10.0.0.10 reads the same in both byte orders, and so do abcd:cdab::100:1 and abcd:cdab::200:2.
     mockProc->createSocketTable(workerPid, "udp",
         "header\n"
         "0: 0100007F:C000 0A00000A:0035 01 00000000:00000000 00:00000000 00000000 1000 0 10002\n");
+    // The peer is ::ffff:192.0.0.192.
+    const std::string mapped = std::endian::native == std::endian::little ? "FFFF0000" : "0000FFFF";
     mockProc->createSocketTable(tcp6Pid, "tcp6",
         "header\n"
-        "0: 00000000000000000000000000000000:1F91 00000000000000000000000000000000:0000 02 "
+        "0: 00000000000000000000000000000000:1F91 0000000000000000" + mapped + "C00000C0:0051 02 "
         "00000000:00000000 00:00000000 00000000 1000 0 10003\n");
     mockProc->createSocketTable(udp6Pid, "udp6",
         "header\n"
-        "0: 00000000000000000000000001000001:1F92 00000000000000000000000000000000:0000 07 "
+        "0: ABCDCDAB000000000000000001000001:1F92 ABCDCDAB000000000000000002000002:0036 01 "
         "00000000:00000000 00:00000000 00000000 1000 0 10004\n");
 
     // The summary has no PIDs, so give each process its PID in KB of resident memory.
@@ -541,7 +543,12 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     check("--remote-port", "53", workerPid);
     check("--local-addr", "0.0.0", parentPid);
     check("--local-addr-regex", "^::$", tcp6Pid);
+    check("--local-addr", "ABCD:CDAB::100", udp6Pid);
+    check("--local-addr", "abcd:cdab:0:0:0:0:100:1", udp6Pid);
     check("--remote-addr", "10.0.0", workerPid);
+    check("--remote-addr", "ABCD:CD", udp6Pid);
+    check("--remote-addr", "::FFFF:192", tcp6Pid);
+    check("--remote-addr", "ABCD:CDAB:0:0:0:0:0200:2", udp6Pid);
     check("--remote-addr-regex", R"(^10\.)", workerPid);
     check("--net-protocol", "tcp", parentPid);
     check("--net-protocol", "udp", workerPid);
@@ -1013,11 +1020,11 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
              {&ParsedArguments::networkRemoteAddrFilter, "10.0.0.0/8", "and --remote-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, ":65535", "and --remote-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, "[::1]", "and --remote-port for a port.\n"},
-             {&ParsedArguments::networkRemoteAddrFilter, "FE80::1", "and --remote-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5:443", "and --remote-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5", ""},
              {&ParsedArguments::networkRemoteAddrFilter, "fe80::1:443", ""},
              {&ParsedArguments::networkRemoteAddrFilter, "2001:4860", ""},
+             {&ParsedArguments::networkRemoteAddrFilter, "FE80::1", ""},
              {&ParsedArguments::networkRemoteAddrFilter, ":ffff", ""},
              {&ParsedArguments::cmdlineFilter, "[10.0.0.5]:443", ""},
              {&ParsedArguments::cmdlineFilter, "org.example.Outer$Inner", ""},

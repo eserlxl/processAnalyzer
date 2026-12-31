@@ -590,7 +590,7 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
 void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes) {
     // Unlike ss, a filter takes no host name, network, bracket, or port here. The end of fe80::1:443 can belong to the address.
     const auto isInNoAddress = [](std::string_view text) {
-        return text.find_first_not_of("0123456789abcdef.:") != std::string_view::npos ||
+        return text.find_first_not_of("0123456789abcdefABCDEF.:") != std::string_view::npos ||
             text.find(':', text.find('.')) != std::string_view::npos ||
             (text.starts_with(':') && utils::parseInteger<uint16_t>(text.substr(1)));
     };

@@ -4,6 +4,8 @@
 #include "cli/commands.h"
 
 #include <algorithm>
+#include <arpa/inet.h>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -152,6 +154,16 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return ExitStatus::ok;
 }
 
+// An address as the socket tables spell it. Some routers print 2001:DB8::1, and Java prints 2001:db8:0:0:0:0:0:1.
+std::string usualAddress(const std::string& text) {
+    in6_addr address{};
+    std::array<char, INET6_ADDRSTRLEN> usual{};
+    // A short form such as ::ffff:10 can be the beginning of another address.
+    const bool longForm = !text.contains("::") && ::inet_pton(AF_INET6, text.c_str(), &address) == 1 &&
+        ::inet_ntop(AF_INET6, &address, usual.data(), usual.size()) != nullptr;
+    return longForm ? std::string(usual.data()) : utils::toLower(text);
+}
+
 utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     ProcessFilter filter;
     filter.pidFilter = args.pid;
@@ -218,9 +230,9 @@ utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, cons
         ProcessFilter::NetworkFilterCriteria netCrit;
         netCrit.localPort = args.networkLocalPort;
         netCrit.remotePort = args.networkRemotePort;
-        netCrit.localAddressContains = args.networkLocalAddrFilter;
+        if (args.networkLocalAddrFilter) netCrit.localAddressContains = usualAddress(*args.networkLocalAddrFilter);
         if (args.networkLocalAddrRegexPattern) netCrit.localAddressRegex = compileFilterRegex(*args.networkLocalAddrRegexPattern);
-        if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = *args.networkRemoteAddrFilter;
+        if (args.networkRemoteAddrFilter) netCrit.remoteAddressContains = usualAddress(*args.networkRemoteAddrFilter);
         if (args.networkRemoteAddrRegexPattern) netCrit.remoteAddressRegex = compileFilterRegex(*args.networkRemoteAddrRegexPattern);
         if (args.networkProtocol) {
             const auto& protocol = *args.networkProtocol;

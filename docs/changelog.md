@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
+- `--remote-addr` ignores case and takes a complete IPv6 address in its long form, such as `2001:DB8:0:0:0:0:0:1` for `2001:db8::1`. Before, it looked for the text as given and found neither the capitals that some routers print nor the long form that Java prints.
 - A search for a connection state that no process can have, such as `--net-protocol udp --net-state listen` or `--net-state time_wait`, says so. Before, a note asked for root, which does not help.
 - `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8, and a test failed.
 - `list --output tree` and `show PID --descendants` also print a very long chain of processes in which each one started the next, as a script leaves that starts itself again and again. A chain of some 50,000 processes ended them with a segmentation fault.

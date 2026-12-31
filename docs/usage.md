@@ -493,7 +493,9 @@ namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
 sockets that are closed or only bound, so none of them can match a process. A
 UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
 as in `ss`. A socket without a peer, such as a listening one, has the remote
-address `*`.
+address `*`. `--local-addr` and `--remote-addr` ignore case and also take a
+complete IPv6 address in its long form, such as `2001:DB8:0:0:0:0:0:1` for
+`2001:db8::1`.
 
 A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can

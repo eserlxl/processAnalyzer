@@ -215,11 +215,12 @@ Filter by local socket port (1\-65535), including listening sockets.
 .IP "\fB\-\-remote\-port\fR \fIport\fR"
 Filter by remote socket port (1\-65535).
 .IP "\fB\-\-local\-addr\fR \fItext\fR"
-Filter by local address substring.
+Filter by local address substring, ignoring case.
+A complete IPv6 address can have its long form, such as \fB2001:DB8:0:0:0:0:0:1\fR for \fB2001:db8::1\fR.
 .IP "\fB\-\-local\-addr\-regex\fR \fIpattern\fR"
 Filter by local address using a case-sensitive ECMAScript regular expression.
 .IP "\fB\-\-remote\-addr\fR \fItext\fR"
-Filter by remote address substring.
+Filter by remote address substring, with the same rules.
 A socket without a peer, such as a listening one, has the address \fB*\fR.
 .IP "\fB\-\-remote\-addr\-regex\fR \fIpattern\fR"
 Filter by remote address using a case-sensitive ECMAScript regular expression.
