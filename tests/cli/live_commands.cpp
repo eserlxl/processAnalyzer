@@ -2016,7 +2016,8 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
     mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     args.command = "top";
     args.topByIo = true;
-    const std::string note = "Note: some processes come last because their disk I/O cannot be read.";
+    const std::string note = "Note: some processes come last because their disk I/O cannot be read. "
+                             "For those of other users, this needs root (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH).\n";
 
     // A high CPU share must still show up, without moving the parent ahead of the worker.
     mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .utime = hoursOfTicks});

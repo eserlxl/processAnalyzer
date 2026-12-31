@@ -262,9 +262,10 @@ A runtime failure ends any watch immediately with 3, even after a match.
 .I /proc
 is read for process and system data. No configuration file is read.
 .SH NOTES
-To inspect other users' processes and some of your own, such as set-user-ID programs, you need root or \fBCAP_SYS_PTRACE\fR.
-This applies to executable paths, working directories, open files, environments, and sockets.
-In a container, root may also need \fBCAP_DAC_OVERRIDE\fR or \fBCAP_DAC_READ_SEARCH\fR for open file and connection filters.
+Some details of other users' processes, and of some of your own such as set-user-ID programs, need root.
+\fBCAP_SYS_PTRACE\fR alone is enough for executable paths, working directories, and memory maps.
+Open files, sockets, environments, and disk I/O also need \fBCAP_DAC_READ_SEARCH\fR or \fBCAP_DAC_OVERRIDE\fR.
+In a container, root can lack these capabilities.
 Command lines and environments can contain passwords; review output before sharing it.
 A process ID can be reused between a check and an action; \fBsignal\fR uses \fBpidfd_open\fR(2) when available, while \fBrenice\fR and \fBaffinity\fR always use the numeric PID.
 .SH EXAMPLES

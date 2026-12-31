@@ -1014,7 +1014,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         }
         if (args.topByIo && !std::ranges::all_of(*usages, &ProcessUsage::ioAvailable)) {
             notes << "Note: some processes come last because their disk I/O cannot be read. "
-                     "For those of other users, this needs root (CAP_SYS_PTRACE).\n";
+                     "For those of other users, this needs root (CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH).\n";
         }
         return shown == 0 ? ExitStatus::noMatch : ExitStatus::ok;
     };  // runTopOnce
