@@ -834,9 +834,11 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     int metricWidth = cpuWidth;
     if (args.topByMem) metricWidth = ioWidth;
     else if (args.topByIo) metricWidth = (2 * (ioWidth + 1)) + cpuWidth;
-    const auto widthOfFields = [&] {
-        // A frame that is cut at the edge of the window leaves room there for the columns behind the command line.
-        const auto window = args.watchIntervalSeconds && !args.noTruncateCmdline ? windowSize() : std::nullopt;
+    // The window at whose edge a frame is cut, if there is one.
+    const auto frameWindow = [&] {
+        return args.watchIntervalSeconds && !args.noTruncateCmdline ? windowSize() : std::nullopt;
+    };
+    const auto widthOfFields = [&](const std::optional<winsize>& window) {
         const int screenWidth = window ? window->ws_col : 80;
         return static_cast<std::size_t>(std::max(screenWidth - pidWidth - metricWidth - separatorWidth, 0));
     };
@@ -869,7 +871,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 }
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
-            const auto fieldWidth = widthOfFields();
+            const auto fieldWidth = widthOfFields(frameWindow());
             out << title << "resident memory ===\n"
                 << std::left << std::setw(pidWidth) << "PID"
                 << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
@@ -951,9 +953,10 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return info;
         };
 
-        auto fieldWidth = asJson ? 0 : widthOfFields();
-        // A window too narrow for the longest name (15 letters) has no room for the CPU share beside the rates.
-        const bool showCpu = !args.topByIo || fieldWidth >= 15;
+        const auto window = frameWindow();
+        auto fieldWidth = widthOfFields(window);
+        // In a narrow window, the chosen columns go before the CPU share. The longest name has 11 letters more than its title.
+        const bool showCpu = !args.topByIo || !window || displayWidth(topTableFields(columns, 0)) + 11 <= fieldWidth + 2;
         if (!showCpu) fieldWidth += cpuWidth + 1;
         const auto cpuField = [&](std::string_view text) {
             return showCpu ? std::format("{}{:>{}}", args.topByIo ? " " : "", text, cpuWidth) : "";

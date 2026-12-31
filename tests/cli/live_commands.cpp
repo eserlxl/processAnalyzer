@@ -1173,7 +1173,7 @@ TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
     }
 }
 
-TEST_F(WatchFrameTest, NarrowDiskRankingShowsTheNameInsteadOfTheCpuShare) {
+TEST_F(WatchFrameTest, NarrowDiskRankingShowsTheColumnsInsteadOfTheCpuShare) {
     constexpr const char* longestName = "fifteen-letters";
     mockProc.buildProcess(workerPid).withName(longestName).withCmdline({std::string(100, 'x')}).withIoStats({}).create();
     args.command = "top";
@@ -1195,6 +1195,17 @@ TEST_F(WatchFrameTest, NarrowDiskRankingShowsTheNameInsteadOfTheCpuShare) {
     // The state takes 12 of the 22 columns that are left.
     args.selectedColumns = {"cmdline", "state"};
     expectInWindow(60, std::format("{}  {}~ R\n", row, std::string(8, 'x')));
+
+    // An account takes 16 of the 31 columns that are left beside the CPU share.
+    args.selectedColumns = {"user", "name"};
+    expectInWindow(77, std::format("{}    CPU%  {:<15} NAME\n{}     0.0  {:<15} {}\n", rates, "USER", row, "N/A", longestName));
+    expectInWindow(76, std::format("{}  {:<15} NAME\n{}  {:<15} {}\n", rates, "USER", row, "N/A", longestName));
+
+    // A table that is not cut keeps every column.
+    args.selectedColumns = {"user", "rss", "threads", "cmdline"};
+    args.noTruncateCmdline = true;
+    expectInWindow(60, std::format("{}    CPU%  USER ", rates));
+    args.noTruncateCmdline = false;
 
     args.selectedColumns.clear();
     args.topByIo = false;
