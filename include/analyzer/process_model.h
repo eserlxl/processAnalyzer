@@ -19,7 +19,7 @@ struct ProcessInfo {
     pid_t pid = 0;
     pid_t ppid = 0;
     uid_t uid = 0;
-    std::string username = "Unknown";
+    std::string username = "Unknown"; // Account name, or the user ID as text when no name was found
     std::string name = "Unknown";   // Name of the main thread; Linux cuts it to 15 bytes, except for kernel threads
     std::string state = "?";        // State letter as in ps, such as "R", "S" or "Z"
     long long residentMemoryKB = 0;
