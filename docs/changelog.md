@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For a name or a user that begins with a dash, the message suggests `list --brief` with `--name TEXT` or `--user TEXT`, which prints the same five columns as `name` and `user`.
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
-- When a search such as `name 'nginx|sshd'` or `list --remote-addr 10.0.0.5:443` finds nothing, a note names the option for a regular expression or for the port.
+- When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `top --watch` and `summary --watch` look up the account of `--user` for every report, so they follow one that is created or gets another number in the meantime.
 - `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.

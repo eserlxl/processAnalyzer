@@ -579,13 +579,19 @@ report the error on standard error and exit with status 1 for a missing PID.
 Empty listings print only the header in CSV and nothing with
 `--field`. Table, vertical, and tree listings report that no processes matched.
 Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status 1
-when nothing matches. They add a note on standard error if the text of a
-filter was one of the program's own options, a regular expression, or an address
-with a port, if an account name was not found, if the searched name was longer
-than 15 bytes, if only an IPv6 socket matches a search for `tcp` or `udp`, if a
-socket matches but the process that holds it was not found, or if a filter for
-executable paths, working directories, open files, or connections had to skip
-processes that only root can inspect.
+when nothing matches. They add a note on standard error if:
+
+- the text of a filter was one of the program's own options, or looks like a pattern,
+  such as `nginx*` or `^ssh`;
+- no address can hold the text of an address filter, such as a host name or an
+  address with a port;
+- an account name was not found;
+- the searched name was longer than 15 bytes;
+- only an IPv6 socket matches a search for `tcp` or `udp`;
+- a socket matches but the process that holds it was not found;
+- a filter for executable paths, working directories, open files, or connections had
+  to skip processes that only root can inspect.
+
 The IPv6 note suggests `--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6`
 for both families.
 With `top --watch` or `summary --watch`, notes still go to standard error.

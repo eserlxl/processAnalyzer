@@ -979,24 +979,30 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         (args.*member).reset();
     }
     for (const auto& [member, value, expected] : std::to_array<std::tuple<std::optional<std::string> ParsedArguments::*, const char*, const char*>>({
-             {&ParsedArguments::name, "nginx|sshd", "Note: 'nginx|sshd' was taken as plain text. Look for a regular expression with --name-regex.\n"},
-             {&ParsedArguments::cmdlineFilter, "^ssh", "a regular expression with --cmdline-regex.\n"},
-             {&ParsedArguments::executablePathFilter, "/bin/py*", "a regular expression with --exec-path-regex.\n"},
-             {&ParsedArguments::cwdFilter, "log$", "a regular expression with --cwd-regex.\n"},
-             {&ParsedArguments::openFileFilter, R"(\.log)", "a regular expression with --open-file-regex.\n"},
-             {&ParsedArguments::networkLocalAddrFilter, "10.*", "a regular expression with --local-addr-regex.\n"},
+             {&ParsedArguments::name, "nginx|sshd", "Note: 'nginx|sshd' was taken as plain text, which matches anywhere without wildcards. "
+              "Use --name-regex for a regular expression.\n"},
+             {&ParsedArguments::cmdlineFilter, "^ssh", "Use --cmdline-regex for a regular expression.\n"},
+             {&ParsedArguments::executablePathFilter, "/bin/py*", "Use --exec-path-regex for a regular expression.\n"},
+             {&ParsedArguments::cwdFilter, "log$", "Use --cwd-regex for a regular expression.\n"},
+             {&ParsedArguments::openFileFilter, R"(\.log)", "Use --open-file-regex for a regular expression.\n"},
              {&ParsedArguments::networkLocalAddrFilter, "0.0.0.0:80",
-              "Note: --local-addr compares the address alone, without brackets and port. Look for a port with --local-port.\n"},
-             {&ParsedArguments::networkLocalAddrFilter, "10.0.0.5:*", "a port with --local-port.\n"},
-             {&ParsedArguments::networkRemoteAddrFilter, "*:443", "a port with --remote-port.\n"},
-             {&ParsedArguments::networkRemoteAddrFilter, ":65535", "a port with --remote-port.\n"},
-             {&ParsedArguments::networkRemoteAddrFilter, "[::1]", "a port with --remote-port.\n"},
-             {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5:443", "a port with --remote-port.\n"},
+              "Note: --local-addr compares the text with numeric addresses such as 10.0.0.5 or fe80::1. "
+              "Use --local-addr-regex for a regular expression and --local-port for a port.\n"},
+             {&ParsedArguments::networkLocalAddrFilter, "10.0.0.5:*", "and --local-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "10.*", "Use --remote-addr-regex for a regular expression and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "example.org", "and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "10.0.0.0/8", "and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, ":65535", "and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "[::1]", "and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "FE80::1", "and --remote-port for a port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5:443", "and --remote-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5", ""},
              {&ParsedArguments::networkRemoteAddrFilter, "fe80::1:443", ""},
              {&ParsedArguments::networkRemoteAddrFilter, "2001:4860", ""},
              {&ParsedArguments::networkRemoteAddrFilter, ":ffff", ""},
              {&ParsedArguments::cmdlineFilter, "[10.0.0.5]:443", ""},
+             {&ParsedArguments::cmdlineFilter, "org.example.Outer$Inner", ""},
+             {&ParsedArguments::cmdlineFilter, R"(C:\tools\a^b.exe)", ""},
              {&ParsedArguments::nameRegexPattern, "^none$", ""},
              {&ParsedArguments::user, "a|b", ""},
          })) {
@@ -1004,12 +1010,12 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         args.*member = value;
         const auto notes = note();
         EXPECT_TRUE(notes.contains(expected)) << notes;
-        EXPECT_EQ(notes.contains("Look for"), *expected != '\0') << notes;
+        EXPECT_EQ(notes.contains("Use --"), *expected != '\0') << notes;
         (args.*member).reset();
     }
     args.command = "name"; // needs a plain text itself
     args.name = "nginx*";
-    EXPECT_TRUE(note().contains("with list --brief --name-regex.\n")) << err.str();
+    EXPECT_TRUE(note().contains("Use list --brief --name-regex for a regular expression.\n")) << err.str();
     args.command = "list";
     args.name.reset();
 

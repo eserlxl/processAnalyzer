@@ -96,7 +96,7 @@ std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv);
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
 
 // Names each text filter whose text looks like something else: an option of this program, as in `--name --user`,
-// an address with a port, or a regular expression.
+// a regular expression, or, for an address, a text that no address holds.
 void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes);
 
 struct SortFieldSpec {

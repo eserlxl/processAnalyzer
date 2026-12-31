@@ -596,10 +596,15 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
 }
 
 void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes) {
-    // ss and our own reports write a socket as 10.0.0.5:443, [::1]:443, or *:443. The end of fe80::1:443 can belong to the address.
-    const auto isEndpoint = [](std::string_view text) {
-        return text.contains('[') || text.starts_with("*:") || text.find(':', text.find('.')) != std::string_view::npos ||
+    // Unlike ss, a filter takes no host name, network, bracket, or port here. The end of fe80::1:443 can belong to the address.
+    const auto isInNoAddress = [](std::string_view text) {
+        return text.find_first_not_of("0123456789abcdef.:") != std::string_view::npos ||
+            text.find(':', text.find('.')) != std::string_view::npos ||
             (text.starts_with(':') && utils::parseInteger<uint16_t>(text.substr(1)));
+    };
+    // A name in Java can hold a $, and a path of Windows a backslash.
+    const auto looksLikePattern = [](std::string_view text) {
+        return text.contains('*') || text.contains('|') || text.contains(R"(\.)") || text.starts_with('^') || text.ends_with('$');
     };
     for (const auto& scope : optionScopes) {
         if (!scope.text || scope.name != scope.filter || !(args.*scope.text)) continue; // -u is --user again
@@ -608,12 +613,13 @@ void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes) {
         const auto regex = std::string(scope.name) + "-regex";
         if (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end()) {
             notes << "Note: '" << text << "' was taken as the text of " << scope.name << ".\n";
-        } else if (scope.name.ends_with("-addr") && isEndpoint(text)) {
-            notes << "Note: " << scope.name << " compares the address alone, without brackets and port. Look for a port with "
-                  << (scope.name == "--local-addr" ? "--local-port" : "--remote-port") << ".\n";
-        } else if (text.find_first_of(R"(|^$*\)") != std::string_view::npos && findOptionScope(regex) != optionScopes.end()) {
-            notes << "Note: '" << text << "' was taken as plain text. Look for a regular expression with "
-                  << (args.command == "name" && scope.name == "--name" ? "list --brief " : "") << regex << ".\n";
+        } else if (scope.name.ends_with("-addr")) {
+            if (!isInNoAddress(text)) continue;
+            notes << "Note: " << scope.name << " compares the text with numeric addresses such as 10.0.0.5 or fe80::1. Use "
+                  << regex << " for a regular expression and " << (scope.name == "--local-addr" ? "--local-port" : "--remote-port") << " for a port.\n";
+        } else if (looksLikePattern(text) && findOptionScope(regex) != optionScopes.end()) {
+            notes << "Note: '" << text << "' was taken as plain text, which matches anywhere without wildcards. Use "
+                  << (args.command == "name" && scope.name == "--name" ? "list --brief " : "") << regex << " for a regular expression.\n";
         }
     }
 }
