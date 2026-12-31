@@ -575,35 +575,6 @@ void printProcessField(const std::vector<ProcessInfo>& processes, std::string_vi
     }
 }
 
-namespace {
-    constexpr int kForestIndentWidth = 2;
-
-    void printForestNode(const std::map<pid_t, std::vector<const ProcessInfo*>>& childrenByPpid,
-                         const ProcessInfo& node, int depth, std::set<pid_t>& visited,
-                         std::span<const ColumnSpec* const> columns, bool noTruncateCmdline) {
-        if (!visited.insert(node.pid).second) {
-            return; // already printed — guards against malformed ppid cycles
-        }
-        const std::string indent(static_cast<std::size_t>(depth) * kForestIndentWidth, ' ');
-        // The last heading belongs to the tree, whose names have no width limit.
-        if (columns.size() > 1) {
-            std::cout << tableRow(node, columns.first(columns.size() - 1), false) << ' ';
-        }
-        std::cout << indent;
-        if (columns.empty()) std::cout << node.pid << ' ';
-        std::cout << escapeForTerminal(node.name);
-        if (noTruncateCmdline && !node.cmdline.empty()) {
-            std::cout << "  " << escapeForTerminal(node.cmdline);
-        }
-        std::cout << '\n';
-        if (auto it = childrenByPpid.find(node.pid); it != childrenByPpid.end()) {
-            for (const ProcessInfo* child : it->second) {
-                printForestNode(childrenByPpid, *child, depth + 1, visited, columns, noTruncateCmdline);
-            }
-        }
-    }
-} // namespace
-
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline,
                         std::vector<std::string> columns) {
     if (processes.empty()) return;
@@ -632,16 +603,36 @@ void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTrunca
         selected = printTableHeader(columns);
     }
     std::set<pid_t> visited;
-    for (const ProcessInfo* root : roots) {
-        printForestNode(childrenByPpid, *root, 0, visited, selected, noTruncateCmdline);
-    }
+    // The next one stands last. A script that starts itself again and again makes a tree too deep for a recursive function.
+    std::vector<std::pair<const ProcessInfo*, std::size_t>> pending;
+    const auto printTree = [&](const ProcessInfo& root) {
+        pending.emplace_back(&root, 0U);
+        while (!pending.empty()) {
+            const auto [node, indent] = pending.back();
+            pending.pop_back();
+            if (!visited.insert(node->pid).second) {
+                continue; // already printed — guards against malformed ppid cycles
+            }
+            // The last heading belongs to the tree, whose names have no width limit.
+            if (selected.size() > 1) {
+                std::cout << tableRow(*node, std::span(selected).first(selected.size() - 1), false) << ' ';
+            }
+            std::cout << std::string(indent, ' ');
+            if (selected.empty()) std::cout << node->pid << ' ';
+            std::cout << escapeForTerminal(node->name);
+            if (noTruncateCmdline && !node->cmdline.empty()) {
+                std::cout << "  " << escapeForTerminal(node->cmdline);
+            }
+            std::cout << '\n';
+            if (const auto it = childrenByPpid.find(node->pid); it != childrenByPpid.end()) {
+                for (const ProcessInfo* child : it->second | std::views::reverse) pending.emplace_back(child, indent + 2);
+            }
+        }
+    };
+    for (const ProcessInfo* root : roots) printTree(*root);
     // Any node not reached from a root (e.g. caught in a ppid cycle) is still
     // printed so the forest never silently drops a process.
-    for (const auto& proc : processes) {
-        if (!visited.contains(proc.pid)) {
-            printForestNode(childrenByPpid, proc, 0, visited, selected, noTruncateCmdline);
-        }
-    }
+    for (const auto& proc : processes) printTree(proc);
 }
 
 void printDiskTable(const std::vector<MountPointInfo>& mounts, std::ostream& out) {

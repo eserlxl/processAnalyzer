@@ -21,6 +21,8 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
+#include <unistd.h>
 #include <vector>
 #include <utility>
 
@@ -743,6 +745,20 @@ TEST(OutputTest, ForestPrintsCycleNodesAndMultipleRoots) {
     const std::string out = testing::internal::GetCapturedStdout();
 
     EXPECT_EQ(out, "10 rootA\n20 rootB\n30 cycleA\n  31 cycleB\n");
+}
+
+TEST(OutputDeathTest, ForestOfALongChainNeedsNoDeepStack) {
+    std::vector<ProcessInfo> chain;
+    for (int pid = 1; pid <= 3000; ++pid) chain.push_back(makeNode(pid, pid - 1, "script"));
+    constexpr rlim_t stackBytes = rlim_t{256} * 1024;
+    constexpr rlimit small{.rlim_cur = stackBytes, .rlim_max = stackBytes};
+    EXPECT_EXIT({
+        if (::setrlimit(RLIMIT_STACK, &small) != 0) ::_exit(2);
+        testing::internal::CaptureStdout();
+        printProcessForest(chain, /*noTruncateCmdline=*/false);
+        const auto lines = std::ranges::count(testing::internal::GetCapturedStdout(), '\n');
+        ::_exit(std::cmp_equal(lines, chain.size()) ? 0 : 1);
+    }, testing::ExitedWithCode(0), "");
 }
 
 // With --no-truncate-cmdline the forest appends each process's full command
