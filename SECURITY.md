@@ -29,4 +29,5 @@ Remove passwords and secrets from command lines and environments before you send
 
 - `processAnalyzer` shows what the kernel lets its user read (for example, command lines or process metadata of other users that `/proc` exposes).
 - `--field` and CSV output contain the raw bytes of names, arguments, and paths, because they are made for other programs and not for a terminal.
+- Text reports are UTF-8 in every locale. A terminal with an 8-bit character set, such as ISO 8859-9, can take a byte of a letter for a control code.
 - `renice` and `affinity` use the numeric PID, so they can reach a new process that has reused it. So can `signal`, but only on Linux before 5.3, in a build with a C library that does not know `pidfd_open`, or where a system call filter blocks that call.

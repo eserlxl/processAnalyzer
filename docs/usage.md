@@ -632,17 +632,20 @@ Tables and the text frames of `--watch` add up the terminal columns of all chara
 as the C library gives them (`wcwidth`): `é` takes one, `网` two and `सीता` four.
 Your terminal may show some characters, especially emoji, with a different width.
 
-Table, vertical, and tree output, and the text reports of `show`, `top`, `system`,
-and `summary`, print control characters and invalid UTF-8 bytes in names,
-arguments, and paths as `\n`, `\t`, `\r`, or `\xNN`, so a process cannot send
-control codes to the terminal or split a row. Each byte of the line ends U+2028
-and U+2029 and of a Unicode text direction control appears as `\xNN`. `--field`
-and CSV print the raw bytes for other programs, and control codes in them take
-effect on a terminal. JSON and NDJSON write control characters and these line
-ends as escapes such as `\u001b`, preserve other valid UTF-8, and replace each
-invalid byte in text with U+FFFD. A one-column CSV writes an empty value as `""`,
-so the row can be read as one field. At command completion, an output write
-failure produces a diagnostic on standard error and exit status 3.
+Text reports are UTF-8 in every locale. Table, vertical, and tree output, and the
+text reports of `show`, `top`, `system`, and `summary`, print control characters
+and invalid UTF-8 bytes in names, arguments, and paths as `\n`, `\t`, `\r`, or
+`\xNN`, so a process cannot split a row or send control codes to a terminal that
+uses UTF-8. One with an 8-bit character set, such as ISO 8859-9, can take a byte
+of a letter for a control code. Each byte of the line ends U+2028 and U+2029 and
+of a Unicode text direction control appears as `\xNN`.
+
+`--field` and CSV print the raw bytes for other programs, and control codes in
+them take effect on a terminal. JSON and NDJSON write control characters and
+these line ends as escapes such as `\u001b`, preserve other valid UTF-8, and
+replace each invalid byte in text with U+FFFD. A one-column CSV writes an empty
+value as `""`, so the row can be read as one field. At command completion, an
+output write failure produces a diagnostic on standard error and exit status 3.
 If a reader such as `head` closes the pipe early, `SIGPIPE` can end the
 program without a diagnostic. Even when no process matches, `top --watch -o ndjson`
 checks for a closed pipe and exits with status 3 if it finds one.

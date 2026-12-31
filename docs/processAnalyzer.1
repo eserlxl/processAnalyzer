@@ -238,7 +238,7 @@ Unknown values appear as \fBnull\fR in JSON and NDJSON and \fBN/A\fR in CSV and 
 Examples include unreadable owners, swap sizes, UTC start times, executable paths, working directories, and I/O counters.
 The tick count is available even when the UTC start time is unknown.
 An empty command line stays empty text.
-Human-readable output escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.
+Human-readable output is UTF-8 in every locale and escapes control characters and invalid UTF-8; JSON and NDJSON replace invalid UTF-8 with U+FFFD; CSV and \fB\-\-field\fR emit raw bytes.
 The usage guide has the key tables of process lists, \fBtop\fR, \fBsummary\fR, and \fBsystem\fR:
 .br
 \%https://github.com/eserlxl/processAnalyzer/blob/main/docs/usage.md
