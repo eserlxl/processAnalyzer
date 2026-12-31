@@ -492,7 +492,8 @@ which systemd or a container engine can pass a socket on to a program in another
 namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
 sockets that are closed or only bound, so none of them can match a process. A
 UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
-as in `ss`.
+as in `ss`. A socket without a peer, such as a listening one, has the remote
+address `*`.
 
 A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
@@ -528,6 +529,14 @@ state `UNCONN`.
 
 ```bash
 ./processAnalyzer list --net-state listen --local-addr-regex '^(0\.0\.0\.0|::)$'
+```
+
+List processes with a connection to an address other than loopback. Without
+`--net-state established`, the command also finds servers that only wait for
+clients, because the pattern matches their remote address `*`.
+
+```bash
+./processAnalyzer list --net-state established --remote-addr-regex '^(?!127\.|::1$|::ffff:127\.)'
 ```
 
 ### Sorting Options
