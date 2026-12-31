@@ -460,8 +460,9 @@ Connection filters look for a socket that matches all the criteria. They search
 the network namespace of the process and that of `processAnalyzer` itself, from
 which systemd or a container engine can pass a socket on to a program in another
 namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
-sockets that are only bound, so neither can match a process. A UDP socket with a
-fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`, as in `ss`.
+sockets that are closed or only bound, so none of them can match a process. A
+UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
+as in `ss`.
 
 A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
@@ -595,6 +596,8 @@ when nothing matches. They add a note on standard error if:
   address with a port;
 - an account name was not found;
 - the searched name was longer than 15 bytes;
+- no process can have a connection in the wanted state, such as `LISTEN` for UDP or
+  `TIME_WAIT`;
 - only an IPv6 socket matches a search for `tcp` or `udp`;
 - a socket matches but the process that holds it was not found;
 - a filter for executable paths, working directories, open files, or connections had

@@ -234,6 +234,21 @@ std::optional<bool> findSocket(const ProcessFilter& filter, const ProcessAnalyze
     return found ? std::optional(*found) : std::nullopt;
 }
 
+// Why nobody, not even root, can find a process by the wanted state of its connection. Empty if somebody can.
+std::string reasonAgainstState(const ProcessFilter& filter) {
+    if (!filter.networkConnectionFilter || !filter.networkConnectionFilter->state) return "";
+    const auto& state = *filter.networkConnectionFilter->state;
+    const auto type = filter.networkConnectionFilter->socketType;
+    if (type == SocketType::udp && state != "UNCONN" && state != "ESTABLISHED" && state != "UNKNOWN") {
+        return "a UDP socket is never " + state + ". Look for one that waits for data with --net-state UNCONN.";
+    }
+    if (type == SocketType::tcp && state == "UNCONN") {
+        return "a TCP socket is never UNCONN. Look for one that waits for connections with --net-state LISTEN.";
+    }
+    if (state == "CLOSE") return "the kernel does not list closed TCP sockets.";
+    return state == "TIME_WAIT" ? "a connection in TIME_WAIT no longer belongs to a process." : "";
+}
+
 // An empty search does not prove that there is no such process. Returns the result of findSocket().
 std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter,
                                    const ProcessAnalyzer& analyzer, std::ostream& notes = std::cerr) {
@@ -245,6 +260,11 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
     if (args.name && args.name->size() > kernelNameBytes) {
         notes << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
     }
+    const auto socketFound = findSocket(filter, analyzer);
+    if (const auto reason = reasonAgainstState(filter); !reason.empty() && socketFound != true) {
+        notes << "Note: " << reason << '\n';
+        return socketFound;
+    }
     if (args.networkProtocol == "TCP" || args.networkProtocol == "UDP") {
         const auto& protocol = *args.networkProtocol;
         ProcessFilter ipv6 = filter;
@@ -255,7 +275,6 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
                          "Look for both with --net-protocol " << protocol << ',' << protocol << "6.\n";
         }
     }
-    const auto socketFound = findSocket(filter, analyzer);
     if (socketFound == true) notes << "Note: a socket matches, but this search found no process that holds it.\n";
     const bool executable = filter.executablePathContains || filter.executablePathRegex;
     const bool cwd = filter.currentWorkingDirectoryContains || filter.currentWorkingDirectoryRegex;

@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
+- A search for a connection state that no process can have, such as `--net-protocol udp --net-state listen` or `--net-state time_wait`, says so. Before, a note asked for root, which does not help.
 - A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `top --watch` and `summary --watch` look up the account of `--user` for every report, so they follow one that is created or gets another number in the meantime.

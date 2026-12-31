@@ -1086,6 +1086,43 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     }
 }
 
+TEST_F(CliCommandsTest, SearchForAStateThatNoProcessHasSaysSo) {
+    mockProc.createDirectoryAt("200/fd");
+    fs::permissions(analyzer.getProcPath() / "200/fd", fs::perms::none); // Root can read a locked folder.
+    const std::string locked = ::geteuid() == 0 ? "" : "Note: some processes were skipped. Reading these details needs root "
+                                                       "(CAP_SYS_PTRACE, for descriptors also CAP_DAC_READ_SEARCH).\n";
+    const auto noteOf = [&](const char* command, const char* protocol, const char* state, const char* format) {
+        const auto parsed = parseCommand({command, "--net-protocol", protocol, "--net-state", state, "--output", format});
+        out.str("");
+        err.str("");
+        EXPECT_EQ(parsed ? runCommand(*parsed, analyzer) : ExitStatus::usage, ExitStatus::noMatch);
+        return err.str();
+    };
+    for (const auto& [protocol, state, expected] : std::to_array<std::tuple<const char*, const char*, std::string>>({
+             {"udp", "listen", "Note: a UDP socket is never LISTEN. Look for one that waits for data with --net-state UNCONN.\n"},
+             {"udp,udp6", "time_wait", "Note: a UDP socket is never TIME_WAIT. Look for one that waits for data with --net-state UNCONN.\n"},
+             {"tcp6", "unconn", "Note: a TCP socket is never UNCONN. Look for one that waits for connections with --net-state LISTEN.\n"},
+             {"tcp", "time_wait", "Note: a connection in TIME_WAIT no longer belongs to a process.\n"},
+             {"tcp,udp", "time_wait", "Note: a connection in TIME_WAIT no longer belongs to a process.\n"},
+             {"tcp,udp", "close", "Note: the kernel does not list closed TCP sockets.\n"},
+             {"tcp,udp", "listen", locked},
+             {"tcp,udp", "unconn", locked},
+             {"tcp", "listen", locked},
+             {"udp6", "unconn", locked},
+             {"udp6", "established", locked},
+             {"udp6", "unknown", locked},
+         })) {
+        EXPECT_EQ(noteOf("list", protocol, state, "table"), expected) << protocol << ' ' << state;
+    }
+    noteOf("summary", "udp", "listen", "json");
+    EXPECT_TRUE(out.view().contains(R"("socket_found": false)")) << out.str();
+
+    // The table counts, not what Linux does today.
+    mockProc.createFileAt("self/net/tcp", "header\n0: 00000000:1F90 00000000:0000 06 00000000:00000000 00:00000000 00000000 0 0 4711\n");
+    EXPECT_EQ(noteOf("list", "tcp", "time_wait", "table"),
+              "Note: a socket matches, but this search found no process that holds it.\n" + locked);
+}
+
 TEST_F(CliCommandsTest, EmptyListingTellsThatASocketMatches) {
     const auto noteForInode = [&](const std::string& inode, const std::vector<std::string>& command) {
         const std::string rest = " 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 ";
@@ -1384,8 +1421,8 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
              {"server", "TCP", "LISTEN", "--net-protocol TCP,TCP6"},
              {"server", "UDP", "UNCONN", "--net-protocol UDP,UDP6"},
              {"server", "TCP,UDP", "LISTEN", ""},
-             {"server", "UDP", "LISTEN", ""}, // No UDP socket has this state.
-             {"server", "TCP6", "UNCONN", ""},
+             {"server", "UDP", "LISTEN", "a UDP socket is never LISTEN"},
+             {"server", "TCP6", "UNCONN", "a TCP socket is never UNCONN"},
              {"parent", "TCP", "LISTEN", ""},
          })) {
         args.name = name;
@@ -1394,7 +1431,7 @@ TEST_F(CliCommandsTest, EmptySearchForIpv4NamesAMatchingIpv6Socket) {
         err.str("");
         EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
         EXPECT_EQ(out.str(), "") << protocol << state;
-        EXPECT_EQ(err.str().empty(), std::string_view(advice).empty()) << protocol << state << err.str();
+        EXPECT_EQ(std::ranges::count(err.str(), '\n'), *advice == '\0' ? 0 : 1) << protocol << state << err.str();
         EXPECT_TRUE(err.str().contains(advice)) << protocol << state << err.str();
     }
 
