@@ -186,11 +186,11 @@ namespace {
         return search(ours, [&](const char* path) { return utils::readTextFile(self / path); });
     }
 
-    utils::Result<std::vector<NetworkConnection>> processConnections(const std::filesystem::path& procPath, pid_t pid) {
-        const auto directory = Internal::ProcessDirectory::open(procPath, pid);
-        if (!directory) return std::unexpected(directory.error());
+    // Reads the connections of one process. With a filter, it skips the tables that cannot hold a match.
+    utils::Result<std::vector<NetworkConnection>> processConnections(
+        const std::filesystem::path& procPath, const Internal::ProcessDirectory& directory, const Criteria* filter = nullptr) {
         std::unordered_set<uint64_t> wanted;
-        const auto listed = anySocket(procPath, *directory, [&](uint64_t inode) {
+        const auto listed = anySocket(procPath, directory, [&](uint64_t inode) {
             wanted.insert(inode);
             return false;
         });
@@ -200,14 +200,14 @@ namespace {
         if (wanted.empty()) return result;
         const auto search = [&](const std::string&, const auto& readFile) -> utils::Result<bool> {
             NamespaceTable tables;
-            const auto error = readTables(tables, readFile, nullptr, &wanted, [&](NetworkConnection connection) {
+            const auto error = readTables(tables, readFile, filter, &wanted, [&](NetworkConnection connection) {
                 wanted.erase(connection.inode);
                 result.push_back(std::move(connection));
             });
             if (error) return std::unexpected(error);
             return wanted.empty();
         };
-        const auto found = searchNamespaces(procPath, *directory, directory->readLink("ns/net"), search);
+        const auto found = searchNamespaces(procPath, directory, directory.readLink("ns/net"), search);
         if (!found) return std::unexpected(found.error());
         return result;
     }
@@ -216,9 +216,13 @@ namespace {
 utils::Result<bool> Internal::SocketTableCache::matches(pid_t pid, const ProcessFilter::NetworkFilterCriteria& filter) {
     const auto directory = ProcessDirectory::open(procPath, pid);
     if (!directory) return std::unexpected(directory.error());
+    const auto net = directory->readLink("ns/net");
+    if (!net) { // Nobody else can use the tables of this process, so only the rows of its own sockets count.
+        return processConnections(procPath, *directory, &filter).transform(
+            [&](const auto& connections) { return passesNetworkFilter(filter, connections); });
+    }
     const auto search = [&](const std::string& ns, const auto& readFile) -> utils::Result<bool> {
-        NamespaceTable unshared; // Without a namespace link, nobody else can use the tables of a process.
-        auto& found = ns.empty() ? unshared : tables[ns];
+        auto& found = tables[ns];
         if (std::chrono::steady_clock::now() - found.readAt > maxTableAge) found = {};
         if (found.nextFile == 0) {
             // Tables take milliseconds to read, so only a process with a socket is worth the first one.
@@ -232,7 +236,7 @@ utils::Result<bool> Internal::SocketTableCache::matches(pid_t pid, const Process
         if (found.inodes.empty()) return false;
         return anySocket(procPath, *directory, [&](uint64_t inode) { return found.inodes.contains(inode); });
     };
-    return searchNamespaces(procPath, *directory, directory->readLink("ns/net"), search);
+    return searchNamespaces(procPath, *directory, net, search);
 }
 
 utils::Result<bool> Internal::hasOpenSocket(const std::filesystem::path& procPath,
@@ -248,7 +252,9 @@ utils::Result<bool> Internal::hasOpenSocket(const std::filesystem::path& procPat
 }
 
 utils::Result<std::vector<NetworkConnection>> ProcessAnalyzer::getNetworkConnections(int pid) const {
-    return processConnections(procPath, pid);
+    const auto directory = Internal::ProcessDirectory::open(procPath, pid);
+    if (!directory) return std::unexpected(directory.error());
+    return processConnections(procPath, *directory);
 }
 
 utils::Result<std::vector<NetworkInterfaceStats>> ProcessAnalyzer::getNetworkInterfaceStats() const {
