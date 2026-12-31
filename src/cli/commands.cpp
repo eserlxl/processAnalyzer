@@ -1075,8 +1075,7 @@ utils::Result<std::vector<ProcessInfo>> readAncestors(const ProcessAnalyzer& ana
         auto parent = analyzer.getProcessDetails(child.ppid);
         if (!parent) {
             const auto error = parent.error();
-            if (error == std::errc::no_such_process || error == std::errc::no_such_file_or_directory ||
-                error == std::errc::permission_denied) break;
+            if (error == std::errc::no_such_process || error == std::errc::permission_denied) break;
             return std::unexpected(error);
         }
         // A later start means the parent PID has changed hands.
@@ -1249,9 +1248,10 @@ void printAffinity(const CpuSet& affinity) {
 std::error_code checkSectionOwner(const ProcessAnalyzer& analyzer, const ProcessInfo& process) {
     const auto current = Internal::ProcessDirectory::open(analyzer.getProcPath(), process.pid)
         .and_then([](const auto& directory) { return directory.readStat(); });
-    const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
-    if (!current) return current.error() == std::errc::no_such_file_or_directory ? notFound : current.error();
-    if (current->startTimeTicks != process.startTimeTicks) return notFound;
+    if (!current) return current.error();
+    if (current->startTimeTicks != process.startTimeTicks) {
+        return utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
+    }
     return {};
 }
 

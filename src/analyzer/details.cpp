@@ -160,7 +160,7 @@ utils::Result<ProcessInfo> Internal::ProcessDirectory::readStat(std::chrono::ste
     if (sampledAt != nullptr) *sampledAt = std::chrono::steady_clock::now();
     if (!stat) {
         const auto notFound = utils::make_error_code(utils::UtilsError::analyzerProcessNotFound);
-        return std::unexpected(stat.error() == std::errc::no_such_process ? notFound : stat.error());
+        return std::unexpected(isGone(stat.error()) ? notFound : stat.error());
     }
     ProcessInfo info;
     info.pid = pid;

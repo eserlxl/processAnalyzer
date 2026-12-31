@@ -1644,10 +1644,15 @@ TEST_F(CliCommandsTest, ResourceLimitsFitIn80Columns) {
 TEST_F(CliCommandsTest, ShowMissingPidReportsError) {
     args.command = "show";
     args.pid = absentPid;
-
-    EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
-    EXPECT_TRUE(out.str().empty());
-    EXPECT_EQ(err.str(), std::format("Error: no process with PID {}.\n", absentPid));
+    const auto expectMissing = [&] {
+        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::noMatch);
+        EXPECT_TRUE(out.str().empty());
+        EXPECT_EQ(err.str(), std::format("Error: no process with PID {}.\n", absentPid));
+    };
+    expectMissing();
+    mockProc.createDirectoryAt(std::to_string(absentPid)); // The process ends just after its folder was opened.
+    err.str("");
+    expectMissing();
     // The library keeps its own error text.
     EXPECT_EQ(analyzer.getProcessDetails(absentPid).error().message(), "Analyzer: Process not found");
 }

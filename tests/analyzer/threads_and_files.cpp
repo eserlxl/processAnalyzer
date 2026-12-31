@@ -47,6 +47,9 @@ TEST_F(EndedProcessTest, MissingFileMeansTheProcessEndedOnlyWhenStatIsGone) {
         EXPECT_EQ(analyzer.getProcessCpuAffinity(kPid), missing);
     };
     check(utils::UtilsError::analyzerProcessNotFound);
+    const auto details = analyzer.getProcessDetails(kPid);
+    ASSERT_FALSE(details);
+    EXPECT_EQ(details.error(), utils::UtilsError::analyzerProcessNotFound);
     mockProc->createStat(kPid, {.pid = kPid, .comm = "worker"});
     check(utils::UtilsError::fileNotFound);
 }

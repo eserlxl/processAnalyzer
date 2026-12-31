@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A search for a connection state that no process can have, such as `--net-protocol udp --net-state listen` or `--net-state time_wait`, says so. Before, a note asked for root, which does not help.
 - `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8, and a test failed.
 - `list --output tree` and `show PID --descendants` also print a very long chain of processes in which each one started the next, as a script leaves that starts itself again and again. A chain of some 50,000 processes ended them with a segmentation fault.
+- `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case the answer was `File or directory not found`, and `show` ended with status 3 instead of 1.
 - When `top --io` cannot read the counters of another user's process, its note names both capabilities that this takes. `CAP_SYS_PTRACE` alone is not enough.
 - A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.

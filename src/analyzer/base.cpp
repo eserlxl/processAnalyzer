@@ -98,8 +98,7 @@ utils::Result<std::vector<std::pair<pid_t, long long>>> Internal::listProcessTre
     std::vector<std::pair<pid_t, long long>> tree;
     const auto rootStat = readStat(root);
     if (rootStat) tree.emplace_back(root, rootStat->startTimeTicks);
-    else if (rootStat.error() != std::errc::no_such_process &&
-             rootStat.error() != std::errc::no_such_file_or_directory) return std::unexpected(rootStat.error());
+    else if (rootStat.error() != std::errc::no_such_process) return std::unexpected(rootStat.error());
 
     // The root counts as visited, so a loop never lists it as its own descendant.
     std::unordered_set<pid_t> visited{root};
