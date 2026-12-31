@@ -892,7 +892,7 @@ CSV, JSON, NDJSON, or tree output.
 | `--children` | Show direct child processes. |
 | `--descendants` | Show the process and its full descendant subtree (children, grandchildren, ...) with PID, user, state, and RSS. The names form an indented tree. `--no-truncate-cmdline` adds the command lines. A process without children gives `No descendants found.` |
 | `--threads` | Show the ID, state, CPU time in seconds in user and kernel mode, and name of each thread. |
-| `--affinity` | Show the CPU cores that the process's main thread may run on. |
+| `--affinity` | Show the CPU cores that the process's main thread may run on. Like `taskset -cp PID`, it leaves out cores that are switched off or missing, although `/proc/PID/status` can list them. |
 | `--open-files` | List open file descriptors; `0`, `1`, and `2` are usually standard input, output, and error, and `pipe:[N]` and `socket:[N]` carry the inode number. The line of a regular file ends with its size in bytes, as in `/var/log/app.log (deleted), 6291456 B`. On a network mount the size can be missing or out of date. A sparse file takes less disk space than that. |
 | `--network` | Show TCP, TCP6, UDP, and UDP6 sockets of the process from its network namespace and from yours, with addresses and ports such as `127.0.0.1:8080` or `[::1]:8080`. `*` stands for any address or port. |
 | `--env`, `--environment` | List the environment variables that the program was started with. Its own later changes are usually not included. |

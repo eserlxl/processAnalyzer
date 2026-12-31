@@ -17,6 +17,7 @@
 #include <poll.h>
 #include <pwd.h>
 #include <ranges>
+#include <sched.h>
 #include <set>
 #include <sstream>
 #include <string>
@@ -108,6 +109,22 @@ int runRenice(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     return ExitStatus::ok;
 }
 
+// The list in /proc can also name CPUs that are switched off or missing, because a virtual machine often has room for
+// more than it has. sched_getaffinity() leaves them out, as taskset does. It knows only the processes of this system
+// and, with a mask of this size, machines with room for at most 1024 CPUs.
+utils::Result<CpuSet> readUsableCpus(const ProcessAnalyzer& analyzer, int pid) {
+    cpu_set_t mask;
+    if (!Internal::checkControlTarget(analyzer.getProcPath(), pid) ||
+        ::sched_getaffinity(pid, sizeof(mask), &mask) != 0) {
+        return analyzer.getProcessCpuAffinity(pid);
+    }
+    CpuSet usable;
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+        if (CPU_ISSET(static_cast<std::size_t>(cpu), &mask)) usable.cpus.push_back(cpu);
+    }
+    return usable;
+}
+
 int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
     if (!args.pid.has_value() || !args.affinityCpus.has_value()) {
         std::cerr << "Internal error: affinity command requires a PID and a CPU list.\n";
@@ -121,7 +138,7 @@ int runAffinity(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         return processErrorStatus(result.error());
     }
     // The kernel leaves out CPUs that do not exist or that the process may not use.
-    const auto effective = analyzer.getProcessCpuAffinity(*args.pid);
+    const auto effective = readUsableCpus(analyzer, *args.pid);
     if (!effective) {
         std::cerr << "Error reading back the new CPU affinity of process " << *args.pid
                   << ": " << errorMessage(effective.error()) << "\n";
@@ -1300,7 +1317,7 @@ int runShow(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         section(args.showMemoryMaps, &ProcessAnalyzer::getProcessMemoryMaps, "memory maps", printMemoryMaps);
         section(args.showLimits, &ProcessAnalyzer::getProcessResourceLimits, "resource limits", printResourceLimits);
         section(args.showCgroupInfo, &ProcessAnalyzer::getProcessCgroupInfo, "cgroup info", printCgroupInfo);
-        section(args.showAffinity, &ProcessAnalyzer::getProcessCpuAffinity, "CPU affinity", printAffinity);
+        section(args.showAffinity, readUsableCpus, "CPU affinity", printAffinity);
         // The other sections do not have to wait for the sample.
         if (args.showPerf) std::cout.flush();
         const bool perfOk = !args.showPerf || printPerformance(analyzer, *infoResult, args.perfDurationMs);

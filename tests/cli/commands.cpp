@@ -1559,6 +1559,39 @@ TEST_F(CliCommandsTest, ShowListsTheAllowedCpus) {
     EXPECT_TRUE(out.str().ends_with("\n\nCPU Affinity:\n  0, 1, 2, 5\n")) << out.str();
 }
 
+TEST_F(CliCommandsTest, LeavesOutCpusThatThisMachineDoesNotHave) {
+    const ChildProcess child;
+    mockProc.buildProcess(child.pid()).withStatusField("Cpus_allowed_list", "0-8191").create();
+    args.command = "show";
+    args.pid = child.pid();
+    args.selectedColumns.clear();
+    args.showAffinity = true;
+    expectSuccess(); // This proc tree could come from another machine.
+    EXPECT_TRUE(out.str().ends_with(", 8190, 8191\n")) << out.str();
+
+    cpu_set_t mask;
+    ASSERT_EQ(::sched_getaffinity(child.pid(), sizeof(mask), &mask), 0);
+    int cpu = CPU_SETSIZE - 1;
+    while (CPU_ISSET(static_cast<size_t>(cpu), &mask) == 0) --cpu;
+    mockProc.createFileAt("self/status", std::format("Name:\ttest\nTgid:\t{}\n", ::getpid()));
+    args.command = "affinity";
+    args.affinityCpus = std::vector{cpu};
+    out.str("");
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with(std::format(" to {}.\n", cpu))) << out.str();
+    args.command = "show";
+    out.str("");
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with(std::format("\nCPU Affinity:\n  {}\n", cpu))) << out.str();
+
+    // The list in the proc tree is also printed when the kernel does not answer.
+    mockProc.buildProcess(absentPid).withStatusField("Cpus_allowed_list", "3,5").create();
+    args.pid = absentPid;
+    out.str("");
+    expectSuccess();
+    EXPECT_TRUE(out.str().ends_with("\nCPU Affinity:\n  3, 5\n")) << out.str();
+}
+
 TEST_F(CliCommandsTest, ShowPrintsAffinityAfterEnvironmentError) {
     mockProc.createStatus(workerPid, {{"Cpus_allowed_list", "1,3"}});
     const auto parsed = parseCommand(
