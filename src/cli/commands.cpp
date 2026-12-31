@@ -284,10 +284,13 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
     remaining.networkConnectionFilter.reset();
     remaining.openFileContains.reset();
     remaining.openFileRegex.reset();
-    remaining.executablePathContains.reset();
-    remaining.executablePathRegex.reset();
-    remaining.currentWorkingDirectoryContains.reset();
-    remaining.currentWorkingDirectoryRegex.reset();
+    // The paths can be unreadable, so the search leaves them out and the loop checks them. The other filters have already
+    // matched there, and a pattern needs long to search a long command line again.
+    ProcessFilter paths;
+    paths.executablePathContains = std::exchange(remaining.executablePathContains, {});
+    paths.executablePathRegex = std::exchange(remaining.executablePathRegex, {});
+    paths.currentWorkingDirectoryContains = std::exchange(remaining.currentWorkingDirectoryContains, {});
+    paths.currentWorkingDirectoryRegex = std::exchange(remaining.currentWorkingDirectoryRegex, {});
     for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         const auto locked = [&](const char* link) {
@@ -295,7 +298,7 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
             return ::readlink((folder / link).c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         };
         bool skipped = (executable && locked("exe")) || (cwd && locked("cwd"));
-        if (!skipped && descriptors && Internal::passesStaticFilters(filter, process)) {
+        if (!skipped && descriptors && Internal::passesStaticFilters(paths, process)) {
             // Access to the directory and to the links inside it can differ.
             const auto access = Internal::ProcessDirectory::open(analyzer.getProcPath(), process.pid)
                 .and_then([&](const auto& directory) {

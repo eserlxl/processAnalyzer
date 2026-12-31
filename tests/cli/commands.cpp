@@ -1081,8 +1081,11 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         args = *parsed;
         EXPECT_TRUE(note().contains("some processes were skipped")) << err.str();
         EXPECT_TRUE(err.str().contains("CAP_DAC_READ_SEARCH")) << err.str();
-        args.cwdFilter = "/nowhere";
-        EXPECT_EQ(note(), "");
+        for (const auto path : {&ParsedArguments::cwdFilter, &ParsedArguments::cwdRegexPattern, &ParsedArguments::executablePathRegexPattern}) {
+            args.*path = "/nowhere";
+            EXPECT_EQ(note(), "");
+            (args.*path).reset();
+        }
     }
 }
 
