@@ -16,7 +16,7 @@
 using namespace process_analyzer;
 
 // The library calls this function, because both are compiled with _FILE_OFFSET_BITS=64.
-extern "C" int statvfs(const char* file, struct statvfs* buf) noexcept {
+extern "C" int statvfs(const char* file, struct statvfs* buf) {
     if (std::string_view(file) != "/mock-fragments") {
         const utils::ScopedFd fd(::open(file, O_PATH | O_CLOEXEC));
         return fd.get() < 0 ? -1 : ::fstatvfs(fd.get(), buf);
