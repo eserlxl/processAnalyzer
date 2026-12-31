@@ -12,7 +12,7 @@ The tests need a writable `/tmp`, and `TMPDIR` must not contain blanks.
     ```bash
     ctest --preset default --output-on-failure
     ```
-    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`.
+    For a build with Clang or Make, name its folder: `ctest --test-dir build/clang -j 4 --output-on-failure` or `ctest --test-dir build/make -j 4 --output-on-failure`. With a multi-configuration generator, add the configuration that you built, such as `-C Release`.
 
     `Program.EmbedsInAnotherProject` builds a second project and can be slow on a small machine. Ninja runs four compiler jobs for it at a time, Make only one. A package build can leave it out:
     ```bash

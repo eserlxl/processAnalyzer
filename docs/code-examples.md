@@ -131,7 +131,7 @@ int main() {
 }
 ```
 
-To sample all processes over one interval, pass the PID vector from `getPids()` to `getProcessUsage`.
+To sample all processes over one interval, pass the PID vector from `getPids()` to `getProcessUsage`. Processes that start during the interval or are gone before its end are not in the result.
 
 ## Monitoring Network Throughput
 
