@@ -452,67 +452,59 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
     auto quote = [](std::string_view s) { return "\"" + jsonEscape(s) + "\""; };
     SectionCheck check;
 
-    const auto addList = [&](const auto& rows, std::string_view section, std::string_view key, const auto& printRow) {
-        if (!check(rows, section)) return;
+    const auto addSection = [&](const auto& result, std::string_view section, const auto& print) {
+        if (!check(result, section)) return;
         std::ostringstream s;
-        s << '"' << key << "\": [";
-        for (std::string_view separator; const auto& row : *rows) {
-            s << std::exchange(separator, ", ");
-            printRow(s, row);
-        }
-        s << ']';
+        print(s, *result);
         members.push_back(s.str());
+    };
+    const auto addList = [&](const auto& result, std::string_view section, std::string_view key, const auto& printRow) {
+        addSection(result, section, [&](std::ostream& s, const auto& rows) {
+            s << '"' << key << "\": [";
+            for (std::string_view separator; const auto& row : rows) {
+                s << std::exchange(separator, ", ");
+                printRow(s, row);
+            }
+            s << ']';
+        });
     };
 
     if (!reportTime.empty()) members.push_back("\"report_time\": " + quote(reportTime));
-    if (const auto& r = report.info; check(r, "system information")) {
-        std::ostringstream s;
-        s << R"("system_info": {"hostname": )" << quote(r->hostname)
-          << ", \"os_name\": " << quote(r->osName)
-          << ", \"kernel_version\": " << quote(r->kernelVersion)
+    addSection(report.info, "system information", [&](std::ostream& s, const auto& r) {
+        s << R"("system_info": {"hostname": )" << quote(r.hostname)
+          << ", \"os_name\": " << quote(r.osName)
+          << ", \"kernel_version\": " << quote(r.kernelVersion)
           << ", \"uptime_seconds\": "
-          << std::chrono::duration_cast<std::chrono::seconds>(r->uptime).count() << "}";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.loadAverage; check(r, "load average")) {
-        std::ostringstream s;
-        s << R"("load_average": {"one": )" << r->oneMin << ", \"five\": " << r->fiveMin
-          << ", \"fifteen\": " << r->fifteenMin << "}";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.cpuUsage; check(r, "CPU usage")) {
-        std::ostringstream s;
-        s << "\"cpu_usage_percent\": " << r->cpuPercentage << ", \"cpu_iowait_percent\": " << r->ioWaitPercentage
-          << ", \"cpu_steal_percent\": " << r->stealPercentage;
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.perCpuUsage; check(r, "per-CPU usage")) {
-        std::ostringstream s;
+          << std::chrono::duration_cast<std::chrono::seconds>(r.uptime).count() << "}";
+    });
+    addSection(report.loadAverage, "load average", [](std::ostream& s, const auto& r) {
+        s << R"("load_average": {"one": )" << r.oneMin << ", \"five\": " << r.fiveMin
+          << ", \"fifteen\": " << r.fifteenMin << "}";
+    });
+    addSection(report.cpuUsage, "CPU usage", [](std::ostream& s, const auto& r) {
+        s << "\"cpu_usage_percent\": " << r.cpuPercentage << ", \"cpu_iowait_percent\": " << r.ioWaitPercentage
+          << ", \"cpu_steal_percent\": " << r.stealPercentage;
+    });
+    addSection(report.perCpuUsage, "per-CPU usage", [](std::ostream& s, const auto& r) {
         s << "\"per_cpu\": [";
-        for (std::size_t i = 0; i < r->cpuUsages.size(); ++i) {
-            const auto& c = r->cpuUsages[i];
-            if (i != 0) { s << ", "; }
-            s << "{\"cpu_id\": " << c.cpuId << ", \"usage_percent\": " << c.cpuPercentage << "}";
+        for (std::string_view separator; const auto& c : r.cpuUsages) {
+            s << std::exchange(separator, ", ")
+              << "{\"cpu_id\": " << c.cpuId << ", \"usage_percent\": " << c.cpuPercentage << "}";
         }
         s << "]";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.cpuStats; check(r, "CPU time counters")) {
-        std::ostringstream s;
-        s << R"("cpu_ticks": {"user": )" << r->user << ", \"nice\": " << r->nice
-          << ", \"system\": " << r->system << ", \"idle\": " << r->idle << ", \"iowait\": " << r->iowait
-          << ", \"irq\": " << r->irq << ", \"softirq\": " << r->softirq << ", \"steal\": " << r->steal
-          << ", \"guest\": " << r->guest << ", \"guest_nice\": " << r->guestNice << "}";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.memory; check(r, "memory")) {
-        std::ostringstream s;
-        s << R"("memory_kb": {"total": )" << r->totalKB << ", \"free\": " << r->freeKB
-          << ", \"available\": " << r->availableKB << ", \"buffers\": " << r->buffersKB
-          << ", \"cached\": " << r->cachedKB << ", \"swap_total\": " << r->swapTotalKB
-          << ", \"swap_free\": " << r->swapFreeKB << "}";
-        members.push_back(s.str());
-    }
+    });
+    addSection(report.cpuStats, "CPU time counters", [](std::ostream& s, const auto& r) {
+        s << R"("cpu_ticks": {"user": )" << r.user << ", \"nice\": " << r.nice
+          << ", \"system\": " << r.system << ", \"idle\": " << r.idle << ", \"iowait\": " << r.iowait
+          << ", \"irq\": " << r.irq << ", \"softirq\": " << r.softirq << ", \"steal\": " << r.steal
+          << ", \"guest\": " << r.guest << ", \"guest_nice\": " << r.guestNice << "}";
+    });
+    addSection(report.memory, "memory", [](std::ostream& s, const auto& r) {
+        s << R"("memory_kb": {"total": )" << r.totalKB << ", \"free\": " << r.freeKB
+          << ", \"available\": " << r.availableKB << ", \"buffers\": " << r.buffersKB
+          << ", \"cached\": " << r.cachedKB << ", \"swap_total\": " << r.swapTotalKB
+          << ", \"swap_free\": " << r.swapFreeKB << "}";
+    });
     addList(report.disks, "disk usage", "disk_usage", [&](std::ostream& s, const auto& m) {
         s << "{\"mount_source\": " << quote(m.mountSource) << ", \"mount_point\": " << quote(m.mountPoint)
           << ", \"filesystem_type\": " << quote(m.filesystemType)
@@ -548,19 +540,15 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
           << ", \"sectors_read_per_sec\": " << d.sectorsReadPerSec
           << ", \"sectors_written_per_sec\": " << d.sectorsWrittenPerSec << "}";
     });
-    if (const auto& r = report.activity; check(r, "system activity")) {
-        std::ostringstream s;
-        s << R"("system_activity": {"context_switches": )" << r->contextSwitches
-          << ", \"interrupts\": " << r->interruptsTotal << ", \"forks\": " << r->processesForked << "}";
-        members.push_back(s.str());
-    }
-    if (const auto& r = report.activityRates; check(r, "system activity rates")) {
-        std::ostringstream s;
-        s << R"("system_activity_rates": {"context_switches_per_sec": )" << r->contextSwitchesPerSec
-          << ", \"interrupts_per_sec\": " << r->interruptsPerSec
-          << ", \"forks_per_sec\": " << r->processForkRate << "}";
-        members.push_back(s.str());
-    }
+    addSection(report.activity, "system activity", [](std::ostream& s, const auto& r) {
+        s << R"("system_activity": {"context_switches": )" << r.contextSwitches
+          << ", \"interrupts\": " << r.interruptsTotal << ", \"forks\": " << r.processesForked << "}";
+    });
+    addSection(report.activityRates, "system activity rates", [](std::ostream& s, const auto& r) {
+        s << R"("system_activity_rates": {"context_switches_per_sec": )" << r.contextSwitchesPerSec
+          << ", \"interrupts_per_sec\": " << r.interruptsPerSec
+          << ", \"forks_per_sec\": " << r.processForkRate << "}";
+    });
 
     if (!check.anySucceeded) {
         return ExitStatus::error;
