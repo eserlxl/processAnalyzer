@@ -1081,7 +1081,12 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         args = *parsed;
         EXPECT_TRUE(note().contains("some processes were skipped")) << err.str();
         EXPECT_TRUE(err.str().contains("CAP_DAC_READ_SEARCH")) << err.str();
-        for (const auto path : {&ParsedArguments::cwdFilter, &ParsedArguments::cwdRegexPattern, &ParsedArguments::executablePathRegexPattern}) {
+        for (const auto& [path, match] : {
+                 std::pair{&ParsedArguments::cwdFilter, "/mnt"}, {&ParsedArguments::cwdRegexPattern, "backup$"},
+                 {&ParsedArguments::executablePathRegexPattern, "worker$"},
+             }) {
+            args.*path = match;
+            EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << match;
             args.*path = "/nowhere";
             EXPECT_EQ(note(), "");
             (args.*path).reset();
