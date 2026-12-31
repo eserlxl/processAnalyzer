@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window, and the `cmdline` column adapts to its width. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
 - The rows of a process table end at their last text. Before, spaces filled the last column, so in a window of 100 to 134 columns an empty line followed every short row of `list`.
-- On a terminal, `--watch` sends the codes that clear the screen together with the new report. Before, the screen was empty for a moment, which made it flicker, for example over SSH. The messages of `system --watch` now follow below the report.
+- On a terminal, `--watch` sends the codes that clear the screen together with the new report, and the messages of `system --watch` follow below it. Before, the screen was empty for a moment, which made it flicker, for example over SSH.
 - When a filter chose the processes, the heading of a text report of `top` or `summary` says `filtered`, so a frame of `--watch` or a saved report does not pass for the whole machine.
 - The disk table of `system` shows every size below 1 GiB in MiB. Before, any free space from 52 to 153 MiB appeared as `0.1 GiB`, for example on `/boot/efi`.
 - For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. Only `--subtree` needs a second look at the list. `top --mem --output json` needs less memory for large results.
@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does that reads the file. An image that appends its own name no longer shows the one of its base.
 - `system` keeps its tables aligned when a counter of a network interface has more than 14 digits or a file system has 10,000 GiB or more.
 - The message for an unknown command names the commands.
-- The hint after an unknown option names only options that the command accepts and that can still be added.
+- The hint after an unknown option names only options that the command accepts, and no filter that the command line already has.
 - For a name or a user that begins with a dash, the message suggests `list --brief` with `--name TEXT` or `--user TEXT`, which prints the same five columns as `name` and `user`.
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
