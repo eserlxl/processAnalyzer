@@ -123,7 +123,7 @@ TEST(SystemCpuStatsTest, StatFileWithNoCpuAggregateLineReturnsError) {
 TEST(SystemCpuStatsTest, ParsesCpuLineWithoutOptionalFields) {
     MockProc mockProc("mock_proc_cpu_stats_8field_test");
     ProcessAnalyzer analyzer(mockProc.getPath());
-    // Exactly 8 numeric fields — no guest/guestNice; the optional reads fail silently.
+    // Exactly 8 numeric fields — no guest/guestNice.
     mockProc.createFileAt("stat",
         "cpu  200 30 60 900 15 8 4 2\n"
         "ctxt 99\n");

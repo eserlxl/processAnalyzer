@@ -139,6 +139,7 @@ TEST_F(ProcessDetailsTest, GetProcessDetailsParsesFields) {
     EXPECT_EQ(info.threadCount, kThreads);
     EXPECT_EQ(info.cmdline, "myproc --flag");
     EXPECT_EQ(info.executablePath, "/usr/bin/myproc");
+    EXPECT_EQ(info.currentWorkingDirectory, std::filesystem::temp_directory_path().string());
 }
 
 // The guide promises this. A shared buffer mixes up the records; only a build with -fsanitize=thread sees other shared data.
@@ -190,14 +191,6 @@ TEST(ThreadIdTest, ProcessDetailsReturnProcessNotFound) {
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error(), utils::make_error_code(utils::UtilsError::analyzerProcessNotFound));
     });
-}
-
-TEST_F(ProcessDetailsTest, GetProcessDetailsParsesCurrentWorkingDirectory) {
-    auto result = analyzer.getProcessDetails(kStandalonePid);
-    ASSERT_TRUE(result.has_value());
-    // temp_directory_path() may be a symlink; read_symlink returns the raw target.
-    EXPECT_EQ(result.value().currentWorkingDirectory,
-              std::filesystem::temp_directory_path().string());
 }
 
 TEST_F(ProcessDetailsTest, GetChildProcessesReturnsDirectChildren) {

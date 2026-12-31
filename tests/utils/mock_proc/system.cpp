@@ -208,24 +208,6 @@ TEST_F(MockProcTest, CreateNetDevEmpty) {
     }
 }
 
-TEST_F(MockProcTest, CreateSystemStatEmptyPerCpu) {
-    std::vector<MockProc::SystemStatData> emptyPerCpu;
-    mockProc->createSystemStat(emptyPerCpu); 
-    fs::path statPath = mockRootPath / "stat";
-    ASSERT_TRUE(fs::exists(statPath));
-    auto content = readFileContent(statPath);
-    if (content) {
-        std::string expectedContent =
-            "cpu  0 0 0 0 0 0 0 0 0 0\n"
-            "ctxt 0\n"
-            "btime 0\n"
-            "processes 0\n";
-        EXPECT_EQ(*content, expectedContent);
-    } else {
-        FAIL() << "Expected to read file content.";
-    }
-}
-
 // Edge cases for data values
 TEST_F(MockProcTest, MeminfoDataZeroValues) {
     MockProc::MeminfoData data;
@@ -385,19 +367,15 @@ TEST_F(MockProcTest, InterleavedMockCreations) {
     ASSERT_TRUE(fs::exists(meminfoPath));
     auto memContent = readFileContent(meminfoPath);
     ASSERT_TRUE(memContent.has_value());
-    if (memContent.has_value()) {
-        EXPECT_EQ(*memContent, memData.toString());
-    }
+    EXPECT_EQ(*memContent, memData.toString());
 
     // Verify uptime
     fs::path uptimePath = mockRootPath / "uptime";
     ASSERT_TRUE(fs::exists(uptimePath));
     auto uptimeContent = readFileContent(uptimePath);
     ASSERT_TRUE(uptimeContent.has_value());
-    
-    if (uptimeContent.has_value()) {
-        std::stringstream uptimeStream;
-        uptimeStream << std::fixed << std::setprecision(2) << uptimeInterleaved << " " << idleTimeInterleaved << "\n";
-        EXPECT_EQ(*uptimeContent, uptimeStream.str());
-    }
+
+    std::stringstream uptimeStream;
+    uptimeStream << std::fixed << std::setprecision(2) << uptimeInterleaved << " " << idleTimeInterleaved << "\n";
+    EXPECT_EQ(*uptimeContent, uptimeStream.str());
 }

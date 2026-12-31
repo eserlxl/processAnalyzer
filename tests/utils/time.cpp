@@ -3,21 +3,19 @@
 
 #include "utils/time.h"
 #include <gtest/gtest.h>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
 #include <latch>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 using namespace process_analyzer;
-// #include <stdexcept> // Required for std::runtime_error if using custom Result
 
-// Define constants for clarity and maintainability using camelCase for global scope, ensuring long long arithmetic
-constexpr long long secondsPerMinute = 60LL;
-constexpr long long secondsPerHour = 60LL * secondsPerMinute;
-constexpr long long secondsPerDay = 24LL * secondsPerHour;
 constexpr long long unixEpochSeconds = 0LL;
 // Value close to the Year 2038 problem boundary for 32-bit signed time_t
 constexpr long long year2038MaxSignedTimestamp = 2147483647LL;
@@ -35,78 +33,16 @@ constexpr long long distantPastTimestamp = -30610224000LL; // 1000-01-01 00:00:0
 constexpr long long distantFutureTimestamp = 9223372036854775807LL; // max signed 64-bit int
 constexpr long long timestamp2037End = 2145916799LL; // 2037-12-31 23:59:59 UTC
 
-
-// Define constants for magic numbers used in tests
-constexpr long long fiftyNineSeconds = 59LL;
-constexpr long long thirtyDays = 30LL;
-constexpr long long tenHours = 10LL;
-constexpr long long fiveMinutes = 5LL;
-constexpr long long thirtySeconds = 30LL;
-constexpr long long twoHours = 2LL;
-constexpr long long threeMinutes = 3LL;
-constexpr long long oneSecond = 1LL;
-constexpr long long negativeTestValue = -1LL;
-
-// Test suite for time utility functions
 TEST(TimeUtilsTest, FormatElapsedTime) {
-    // Test zero seconds
-    auto resultZero = utils::formatElapsedTime(0);
-    ASSERT_TRUE(resultZero.has_value());
-    EXPECT_EQ(resultZero.value(), "0s");
-
-    // Test less than a minute
-    auto resultBelowMinute = utils::formatElapsedTime(fiftyNineSeconds);
-    ASSERT_TRUE(resultBelowMinute.has_value());
-    EXPECT_EQ(resultBelowMinute.value(), "59s");
-
-    // Test exactly one minute
-    auto resultAtMinute = utils::formatElapsedTime(secondsPerMinute);
-    ASSERT_TRUE(resultAtMinute.has_value());
-    EXPECT_EQ(resultAtMinute.value(), "1m 0s");
-
-    // Test just over one minute
-    auto resultAboveMinute = utils::formatElapsedTime(secondsPerMinute + oneSecond);
-    ASSERT_TRUE(resultAboveMinute.has_value());
-    EXPECT_EQ(resultAboveMinute.value(), "1m 1s");
-
-    // Test exactly one hour
-    auto resultAtHour = utils::formatElapsedTime(secondsPerHour);
-    ASSERT_TRUE(resultAtHour.has_value());
-    EXPECT_EQ(resultAtHour.value(), "1h 0m 0s");
-
-    // Test just over one hour (1h 1m 1s)
-    auto resultAboveHour = utils::formatElapsedTime(secondsPerHour + secondsPerMinute + oneSecond);
-    ASSERT_TRUE(resultAboveHour.has_value());
-    EXPECT_EQ(resultAboveHour.value(), "1h 1m 1s");
-
-    // Test exactly one day
-    auto resultAtDay = utils::formatElapsedTime(secondsPerDay);
-    ASSERT_TRUE(resultAtDay.has_value());
-    EXPECT_EQ(resultAtDay.value(), "1d 0h 0m 0s");
-
-    // Test just over one day (1d 0h 0m 1s)
-    auto resultAboveDay = utils::formatElapsedTime(secondsPerDay + oneSecond);
-    ASSERT_TRUE(resultAboveDay.has_value());
-    EXPECT_EQ(resultAboveDay.value(), "1d 0h 0m 1s");
-
-    // Test a duration resulting in only minutes and seconds
-    auto resultOnlyMinutesSeconds = utils::formatElapsedTime((fiveMinutes * secondsPerMinute) + thirtySeconds);
-    ASSERT_TRUE(resultOnlyMinutesSeconds.has_value());
-    EXPECT_EQ(resultOnlyMinutesSeconds.value(), "5m 30s");
-
-    // Test a duration resulting in only hours and minutes
-    auto resultOnlyHoursMinutes = utils::formatElapsedTime((twoHours * secondsPerHour) + (threeMinutes * secondsPerMinute));
-    ASSERT_TRUE(resultOnlyHoursMinutes.has_value());
-    EXPECT_EQ(resultOnlyHoursMinutes.value(), "2h 3m 0s");
-
-    // Test a large input value (e.g., 30 days, 10 hours, 5 minutes, 30 seconds)
-    long long totalSecondsLarge = (thirtyDays * secondsPerDay) + (tenHours * secondsPerHour) + (fiveMinutes * secondsPerMinute) + thirtySeconds;
-    auto resultLarge = utils::formatElapsedTime(totalSecondsLarge);
-    ASSERT_TRUE(resultLarge.has_value());
-    EXPECT_EQ(resultLarge.value(), "30d 10h 5m 30s");
-
-    // Test error path for negative inputs
-    for (const auto seconds : {negativeTestValue, -100LL}) {
+    for (const auto& [seconds, expected] : std::to_array<std::pair<long long, std::string_view>>({
+             {0, "0s"}, {59, "59s"}, {60, "1m 0s"}, {61, "1m 1s"}, {330, "5m 30s"},
+             {3600, "1h 0m 0s"}, {3661, "1h 1m 1s"}, {7380, "2h 3m 0s"},
+             {86400, "1d 0h 0m 0s"}, {86401, "1d 0h 0m 1s"}, {2628330, "30d 10h 5m 30s"},
+         })) {
+        SCOPED_TRACE(seconds);
+        EXPECT_EQ(utils::formatElapsedTime(seconds), expected);
+    }
+    for (const auto seconds : {-1LL, -100LL}) {
         SCOPED_TRACE(seconds);
         EXPECT_EQ(utils::formatElapsedTime(seconds),
                   std::unexpected(utils::make_error_code(utils::UtilsError::invalidArgument)));
@@ -123,7 +59,6 @@ TEST(TimeUtilsTest, FormatTimestampUnix) {
     auto resultMaxSigned = utils::formatTimestamp(year2038MaxSignedTimestamp);
     ASSERT_TRUE(resultMaxSigned.has_value());
     // This value corresponds to 2038-01-19 03:14:07 UTC
-    // Note: localtime interpretation can vary by system/timezone, assuming UTC for predictable output string
     EXPECT_EQ(resultMaxSigned.value(), "2038-01-19 03:14:07");
 
     // Test Year 2038 overflow case (value that exceeds 32-bit signed int)
@@ -185,7 +120,7 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
 
     auto formattedStr1 = utils::formatTimestamp(specificTp, "%Y-%m-%d %H:%M:%S");
     ASSERT_TRUE(formattedStr1.has_value());
-    EXPECT_EQ(formattedStr1.value(), "2023-10-27 07:30:00"); // Assuming UTC for predictable output
+    EXPECT_EQ(formattedStr1.value(), "2023-10-27 07:30:00");
 
     auto formattedStr2 = utils::formatTimestamp(specificTp, "%F %T"); // %F is %Y-%m-%d, %T is %H:%M:%S
     ASSERT_TRUE(formattedStr2.has_value());
@@ -194,14 +129,6 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
     auto formattedStr3 = utils::formatTimestamp(specificTp, "%Y/%m/%d %I:%M:%S %p"); // 12-hour clock with AM/PM
     ASSERT_TRUE(formattedStr3.has_value());
     EXPECT_EQ(formattedStr3.value(), "2023/10/27 07:30:00 AM");
-
-    // auto formattedStr4 = utils::formatTimestamp(specificTp, "%c"); // Locale's appropriate date and time representation
-    // ASSERT_TRUE(formattedStr4.has_value());
-    // // Example output for %c (locale-dependent, assuming typical US locale for predictability)
-    // // On a system with UTC/GMT, it might be: Fri Oct 27 07:30:00 2023
-    // // We will test against a predictable known output, assuming UTC in the test environment for consistency.
-    // // Disabled due to locale dependency making it brittle in different environments.
-    // // EXPECT_EQ(formattedStr4.value(), "Fri Oct 27 07:30:00 2023");
 
     // Test error path for empty format string
     auto formattedStrEmptyFormat = utils::formatTimestamp(specificTp, "");

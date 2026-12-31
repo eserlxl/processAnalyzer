@@ -242,8 +242,7 @@ TEST_F(SocketTableTest, DropsBrokenRowsAndKeepsValidRow) {
 
         const auto result = analyzer.getNetworkConnections(pid);
         ASSERT_TRUE(result.has_value());
-        EXPECT_EQ(result->size(), 1U);
-        ASSERT_FALSE(result->empty());
+        ASSERT_EQ(result->size(), 1U);
         EXPECT_EQ(result->back().localPort, 443U);
         EXPECT_EQ(result->back().inode, 1000U);
         EXPECT_EQ(result->back().state, "UNKNOWN");

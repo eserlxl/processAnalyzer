@@ -481,10 +481,7 @@ TEST_F(QueryStatFilterTest, FilterByMinVmExcludesSmall) {
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
-    std::vector<pid_t> got;
-    for (const auto& p : result.value()) got.push_back(p.pid);
-    ASSERT_EQ(got.size(), 1U);
-    EXPECT_EQ(got.front(), kHighPid);
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kHighPid});
 }
 
 TEST_F(QueryStatFilterTest, FilterByMaxVmExcludesLarge) {
@@ -495,10 +492,7 @@ TEST_F(QueryStatFilterTest, FilterByMaxVmExcludesLarge) {
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
-    std::vector<pid_t> got;
-    for (const auto& p : result.value()) got.push_back(p.pid);
-    ASSERT_EQ(got.size(), 1U);
-    EXPECT_EQ(got.front(), kLowPid);
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kLowPid});
 }
 
 TEST_F(QueryStatFilterTest, FilterByMinPriorityExcludesLow) {
@@ -509,10 +503,7 @@ TEST_F(QueryStatFilterTest, FilterByMinPriorityExcludesLow) {
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
-    std::vector<pid_t> got;
-    for (const auto& p : result.value()) got.push_back(p.pid);
-    ASSERT_EQ(got.size(), 1U);
-    EXPECT_EQ(got.front(), kHighPid);
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kHighPid});
 }
 
 TEST_F(QueryStatFilterTest, FilterByMaxPriorityExcludesHigh) {
@@ -523,10 +514,7 @@ TEST_F(QueryStatFilterTest, FilterByMaxPriorityExcludesHigh) {
 
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
     ASSERT_TRUE(result.has_value());
-    std::vector<pid_t> got;
-    for (const auto& p : result.value()) got.push_back(p.pid);
-    ASSERT_EQ(got.size(), 1U);
-    EXPECT_EQ(got.front(), kLowPid);
+    EXPECT_EQ(pids(*result), std::vector<pid_t>{kLowPid});
 }
 
 // Exercises the executablePathContains filter.
@@ -665,15 +653,17 @@ protected:
 };
 
 TEST_F(QueryNetworkFilterTest, FilterByLocalPortReturnsOnlyMatchingProcess) {
-    ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.localPort = kListeningPort;
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result.value().size(), 1U);
-    EXPECT_EQ(result.value().front().pid, kNetPid);
+    for (const auto& [port, expected] : {std::pair{kListeningPort, std::vector<pid_t>{kNetPid}}, {kNonListeningPort, {}}}) {
+        SCOPED_TRACE(port);
+        ProcessFilter filter;
+        filter.networkConnectionFilter.emplace().localPort = port;
+        const auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
+        ASSERT_TRUE(result);
+        EXPECT_EQ(pids(*result), expected);
+        std::vector<pid_t> streamed;
+        for (const ProcessInfo& info : analyzer.streamQueryProcesses(filter)) streamed.push_back(info.pid);
+        EXPECT_EQ(streamed, expected);
+    }
 }
 
 TEST_F(QueryNetworkFilterTest, OtherFiltersStillApply) {
@@ -756,44 +746,6 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft)
             }, testing::ExitedWithCode(0), "");
         }
     }
-}
-
-TEST_F(QueryNetworkFilterTest, FilterByNonMatchingPortReturnsEmpty) {
-    ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.localPort = kNonListeningPort;
-    filter.networkConnectionFilter = netCrit;
-
-    auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
-    ASSERT_TRUE(result.has_value());
-    EXPECT_TRUE(result.value().empty());
-}
-
-TEST_F(QueryNetworkFilterTest, StreamAppliesNetworkFilterMatchingPort) {
-    ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.localPort = kListeningPort;
-    filter.networkConnectionFilter = netCrit;
-
-    std::vector<pid_t> pids;
-    for (const ProcessInfo& info : analyzer.streamQueryProcesses(filter)) {
-        pids.push_back(info.pid);
-    }
-    ASSERT_EQ(pids.size(), 1U);
-    EXPECT_EQ(pids.front(), kNetPid);
-}
-
-TEST_F(QueryNetworkFilterTest, StreamAppliesNetworkFilterNonMatchingPort) {
-    ProcessFilter filter;
-    ProcessFilter::NetworkFilterCriteria netCrit;
-    netCrit.localPort = kNonListeningPort;
-    filter.networkConnectionFilter = netCrit;
-
-    std::vector<pid_t> pids;
-    for (const ProcessInfo& info : analyzer.streamQueryProcesses(filter)) {
-        pids.push_back(info.pid);
-    }
-    EXPECT_TRUE(pids.empty());
 }
 
 TEST_F(QueryNetworkFilterTest, FilterByConnectionStateMatches) {

@@ -63,30 +63,6 @@ std::vector<std::string> readNullSeparatedStrings(const fs::path& filePath) {
     return splitNullSeparatedStrings(contentOpt.value());
 }
 
-// Helper to parse a key-value file (like /proc/status)
-std::map<std::string, std::string> parseKeyValueFile(const fs::path& filePath) {
-    std::map<std::string, std::string> data;
-    auto contentOpt = readFileContent(filePath);
-    if (!contentOpt) return data;
-
-    std::stringstream ss(contentOpt.value());
-    std::string line;
-    while (std::getline(ss, line)) {
-        auto colonPos = line.find(':');
-        if (colonPos != std::string::npos) {
-            std::string key = line.substr(0, colonPos);
-            std::string value = line.substr(colonPos + 1);
-            // Trim leading whitespace from value
-            auto firstChar = value.find_first_not_of(" \t");
-            if (firstChar != std::string::npos) {
-                value = value.substr(firstChar);
-            }
-            data[key] = value;
-        }
-    }
-    return data;
-}
-
 } // namespace
 
 // --- Helper Function Tests ---
@@ -161,26 +137,6 @@ TEST_F(MockProcTest, CreateCmdline) {
     EXPECT_EQ(readFileContent(cmdlinePath),
               std::optional<std::string>("/usr/bin/my_process\0--verbose\0-f\0config.txt\0"s));
     ASSERT_EQ(readNullSeparatedStrings(cmdlinePath), cmdArgs);
-}
-
-TEST_F(MockProcTest, CreateStatus) {
-    const int testPid = pid123;
-    std::map<std::string, std::string> statusData = {
-        {"Name", "my_process"},
-        {"State", "R (running)"},
-        {"Pid", std::to_string(testPid)},
-        {"PPid", "1"},
-    };
-    mockProc->createStatus(testPid, statusData);
-    fs::path statusPath = mockRootPath / std::to_string(testPid) / "status";
-    ASSERT_TRUE(fs::exists(statusPath));
-
-    auto parsedData = parseKeyValueFile(statusPath);
-    ASSERT_EQ(parsedData.size(), statusData.size());
-    for(const auto& pair : statusData) {
-        ASSERT_TRUE(parsedData.count(pair.first));
-        EXPECT_EQ(parsedData[pair.first], pair.second);
-    }
 }
 
 TEST_F(MockProcTest, CreateEnviron) {
@@ -500,13 +456,15 @@ TEST(MockProcFormatTest, StatusEscapesNameAndMatchesStatPpid) {
 
     mock.createStatus(pidEscaped, {
         {"Name", "bad\\name\nUid: 0 0 0 0"},
+        {"State", "R (running)"},
         {"Pid", std::to_string(pidEscaped)},
         {"PPid", "1"},
     });
     const std::string expectedEscaped =
         "Name:\tbad\\\\name\\nUid: 0 0 0 0\n"
         "PPid:\t1\n"
-        "Pid:\t1030\n";
+        "Pid:\t1030\n"
+        "State:\tR (running)\n";
     EXPECT_EQ(readFileContent(root / std::to_string(pidEscaped) / "status"),
               std::optional<std::string>(expectedEscaped));
 

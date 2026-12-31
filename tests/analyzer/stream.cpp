@@ -6,7 +6,6 @@
 #include "analyzer/process_model.h"
 #include "utils/testing_framework.h" // For MockProc
 
-#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <generator>
@@ -148,7 +147,6 @@ TEST_F(StreamTest, StreamPidsYieldsAscendingOrder) {
     }
 
     EXPECT_EQ(pids, (std::vector<int>{kPidLow, kPidA, kPidMidLow, kPidB, kPidMidHigh, kPidHigh}));
-    EXPECT_TRUE(std::ranges::is_sorted(pids));
 }
 
 // A non-directory procPath must end streamPids() gracefully, mirroring the

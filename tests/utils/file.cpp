@@ -47,6 +47,14 @@ TEST_F(UtilsNewApiTest, ReadTextFileErrorHandling) {
 class FileResultTest : public TempDirTest {
 };
 
+TEST_F(FileResultTest, ReadsSmallAndEmptyFiles) {
+    for (const std::string text : {"Hello, world!\nThis is a test file.", ""}) {
+        const fs::path file = testDir / "small.txt";
+        writeFixtureFile(file, text);
+        EXPECT_EQ(utils::readTextFile(file), text);
+    }
+}
+
 TEST_F(FileResultTest, ReadDeniedFileReturnsPermissionDenied) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "Permission checks are bypassed when running as root";

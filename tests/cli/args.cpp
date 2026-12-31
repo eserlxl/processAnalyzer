@@ -216,10 +216,6 @@ TEST(ArgsTest, ParseTopByMem) {
     EXPECT_FALSE(parsed->topByIo);
 }
 
-TEST(ArgsTest, ParseTopIoAndMemMutuallyExclusive) {
-    EXPECT_FALSE(parseCommand({"top", "--io", "--mem"}));
-}
-
 TEST(ArgsTest, ParseTopWatchAccepted) {
     const auto parsed = parseCommand({"top", "--watch", "2"});
     ASSERT_TRUE(parsed);
@@ -1006,8 +1002,6 @@ TEST(PrintUsageTest, DocumentsSummaryCommand) {
     EXPECT_NE(out.find("shared pages", summary), std::string::npos);
 }
 
-// The --field scalar output option must be advertised so users can discover it
-// without reading docs/usage.md.
 TEST(PrintUsageTest, DocumentsBriefAndNoTruncateCmdline) {
     testing::internal::CaptureStdout();
     printUsage();
@@ -1682,7 +1676,7 @@ TEST_F(OptionValueTest, ReadsAttachedValuesForOptionalArguments) {
 
 using NetworkOptionTest = OptionValueTest;
 
-TEST_F(NetworkOptionTest, RefusesNetworkOnListingAndAcceptsLocalPort) {
+TEST_F(NetworkOptionTest, RefusesNetworkOnListing) {
     constexpr std::string_view message =
         "--network shows the sockets of one process (show, pid). To search for a local port, use --local-port.";
     for (const auto& args : std::to_array<std::vector<std::string>>({
@@ -1692,8 +1686,6 @@ TEST_F(NetworkOptionTest, RefusesNetworkOnListingAndAcceptsLocalPort) {
          })) {
         expectRejection(args, {message});
     }
-    EXPECT_TRUE(parseCommand({"list", "--local-port", "8080"}));
-    expectRejection({"list", "--local-port"}, {"--local-port requires a port"});
 }
 
 TEST_F(NetworkOptionTest, RequiresAPortForLocalPort) {

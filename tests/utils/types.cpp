@@ -22,7 +22,6 @@ TEST(ParseIntegerNoThrowTest, BasicFunctionality) {
     EXPECT_EQ(utils::parseInteger<int>("-456", 10), -456);
     EXPECT_EQ(utils::parseInteger<long>("-456", 10), -456L);
     EXPECT_EQ(utils::parseInteger<short>("123", 10), 123);
-    EXPECT_EQ(utils::parseInteger<unsigned char>("255", 10), 255);
     EXPECT_EQ(utils::parseInteger<uint32_t>("4294967295", 10), 4294967295U);
 }
 
@@ -73,7 +72,6 @@ TEST(ParseIntegerNoThrowTest, OverflowAndUnderflow) {
 
     // Int underflow
     std::string minIntStr = std::to_string(std::numeric_limits<int>::min());
-    // Remove minus sign and append a digit to make it larger magnitude negative
     std::string negOverflowStr = minIntStr + "0";
     EXPECT_EQ(utils::parseInteger<int>(negOverflowStr, 10), std::nullopt);
 

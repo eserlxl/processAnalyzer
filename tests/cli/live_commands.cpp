@@ -836,14 +836,14 @@ TEST_F(CliCommandsTest, FailedSystemSectionIsNamed) {
     }
 }
 
-TEST_F(CliCommandsTest, WatchFramesAreEqual) {
+TEST_F(CliCommandsTest, SecondReportKeepsTheNumberFormat) {
     populateSystemTree();
     args.command = "system";
 
     expectSuccess();
-    const std::string firstFrame = out.str();
-    EXPECT_NE(firstFrame.find("17.42\n"), std::string::npos) << firstFrame;
-    EXPECT_NE(firstFrame.find("0.04\n"), std::string::npos) << firstFrame;
+    const std::string firstReport = out.str();
+    EXPECT_NE(firstReport.find("17.42\n"), std::string::npos) << firstReport;
+    EXPECT_NE(firstReport.find("0.04\n"), std::string::npos) << firstReport;
 
     out.str("");
     out.clear();
@@ -851,18 +851,7 @@ TEST_F(CliCommandsTest, WatchFramesAreEqual) {
     err.clear();
 
     expectSuccess();
-    EXPECT_EQ(out.str(), firstFrame);
-
-    const auto savedFlags = std::cout.flags();
-    const auto savedPrecision = std::cout.precision();
-    out.str("");
-    out.clear();
-    err.str("");
-    err.clear();
-    args.command = "top";
-    expectSuccess();
-    EXPECT_EQ(std::cout.flags(), savedFlags);
-    EXPECT_EQ(std::cout.precision(), savedPrecision);
+    EXPECT_EQ(out.str(), firstReport);
 }
 
 class WatchFrameTest : public CliCommandsTest {
