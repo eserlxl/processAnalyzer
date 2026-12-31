@@ -22,6 +22,7 @@
 #include <latch>
 #include <limits>
 #include <locale>
+#include <map>
 #include <memory>
 #include <pwd.h>
 #include <string>
@@ -985,26 +986,28 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
 
     const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
     ASSERT_GE(notifications.get(), 0);
-    // Close events keep consecutive opens from being coalesced into one event.
-    ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "stat").c_str(),
-                                  IN_OPEN | IN_CLOSE_NOWRITE), 0);
-    // An unrelated process has only its stat file read.
-    ASSERT_GE(::inotify_add_watch(notifications.get(), (mockRootPath / "60/status").c_str(), IN_OPEN), 0);
+    const auto watchFile = [&](const char* file) {
+        // Close events keep consecutive opens from being coalesced into one event.
+        return ::inotify_add_watch(notifications.get(), (mockRootPath / file).c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
+    };
+    const int bootTime = watchFile("stat");
+    const int unrelated = watchFile("60/stat"); // An unrelated process has no other file read.
+    ASSERT_GE(std::min({bootTime, unrelated, watchFile("60/status")}), 0);
 
     auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
     ASSERT_TRUE(descendants.has_value());
     EXPECT_EQ(pidsInOrder(*descendants),
               (std::vector<pid_t>{childLow, childHigh, grandLow, grandHigh}));
 
-    int opens = 0;
+    std::map<int, int> opens;
     while (true) {
         inotify_event event{};
         const auto size = ::read(notifications.get(), &event, sizeof(event));
         if (size < 0 && errno == EAGAIN) break;
         ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
-        if ((event.mask & IN_OPEN) != 0U) ++opens;
+        if ((event.mask & IN_OPEN) != 0U) ++opens[event.wd];
     }
-    EXPECT_EQ(opens, 1);
+    EXPECT_EQ(opens, (std::map<int, int>{{bootTime, 1}, {unrelated, 1}}));
 
     // A root that has ended needs no scan, and an empty result no boot time.
     for (const auto& [root, unneeded] : {std::pair{70, "60/stat"}, std::pair{70, "stat"}, std::pair{grandHigh, "stat"}}) {

@@ -2061,8 +2061,10 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
 #endif
     // Each check starts a new process, which has no memory left over from other tests.
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    constexpr int children = 16;
+    // A record holds up to 128 KiB of a command line, so all of them together take 16 MiB, or more with large pages.
+    constexpr int children = 128;
     constexpr std::size_t mib = 1024UZ * 1024UZ;
+    const auto pageSize = static_cast<rlim_t>(::sysconf(_SC_PAGESIZE));
     mockProc.createFileAt("cmdline", std::string(mib, 'x'));
     for (int pid = workerPid + 1; pid <= workerPid + children; ++pid) {
         mockProc.createStat(pid, {.pid = pid, .comm = "child", .ppid = parentPid});
@@ -2072,7 +2074,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
         // Allow 8 MiB for everything else.
         rlim_t pages = 0;
         ASSERT_TRUE(std::ifstream("/proc/self/statm") >> pages);
-        const auto limit = (pages * ::sysconf(_SC_PAGESIZE)) + ((commandLines + 8) * mib);
+        const auto limit = (pages * pageSize) + (commandLines * ((mib / 8) + pageSize)) + (8 * mib);
         const rlimit memory{.rlim_cur = limit, .rlim_max = limit};
         EXPECT_EXIT({
             if (::setrlimit(RLIMIT_AS, &memory) != 0) ::_exit(2);
@@ -2096,7 +2098,7 @@ TEST_F(SectionErrorTest, SearchesHoldOnlyTheCommandLinesTheyNeed) {
     args.showChildren = false;
     args.pid = parentPid;
     args.showDescendants = true;
-    expectFits(children, "\n216      N/A             R            0            child\n", ExitStatus::ok);
+    expectFits(children, "\n328      N/A             R            0            child\n", ExitStatus::ok);
 }
 
 TEST_F(CliCommandsTest, SummaryJson) {
@@ -2599,7 +2601,7 @@ TEST_F(TerminalTextTest, MachineFormatsAndFieldKeepRawValues) {
     constexpr int rawPid = 600;
     mockProc.buildProcess(rawPid)
         .withName("raw\tname")
-        .withCmdline({"bin", "\x1b[31mred"})
+        .withCmdline({"bin", "\x1b[31mred\xff"})
         .create();
 
     args.pid = rawPid;
@@ -2607,23 +2609,23 @@ TEST_F(TerminalTextTest, MachineFormatsAndFieldKeepRawValues) {
 
     args.singleField = "cmdline";
     expectSuccess();
-    EXPECT_EQ(out.str(), "bin \x1b[31mred\n");
+    EXPECT_EQ(out.str(), "bin \x1b[31mred\xff\n");
 
     out.str("");
     args.singleField.reset();
     args.outputFormat = "csv";
     expectSuccess();
-    EXPECT_EQ(out.str(), "cmdline\nbin \x1b[31mred\n");
+    EXPECT_EQ(out.str(), "cmdline\nbin \x1b[31mred\xff\n");
 
     out.str("");
     args.outputFormat = "json";
     expectSuccess();
-    EXPECT_NE(out.str().find("\"cmdline\": \"bin \\u001b[31mred\""), std::string::npos) << out.str();
+    EXPECT_NE(out.str().find("\"cmdline\": \"bin \\u001b[31mred\uFFFD\""), std::string::npos) << out.str();
 
     out.str("");
     args.outputFormat = "ndjson";
     expectSuccess();
-    EXPECT_EQ(out.str(), "{\"cmdline\": \"bin \\u001b[31mred\"}\n");
+    EXPECT_EQ(out.str(), "{\"cmdline\": \"bin \\u001b[31mred\uFFFD\"}\n");
 }
 
 } // namespace

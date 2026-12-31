@@ -164,7 +164,9 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
     ASSERT_TRUE(std::regex_search(output, match, std::regex(
         "\nPerformance \\(20 ms sample\\):\n  CPU:         ([0-9]+\\.[0-9])%\n"
         "  Read:        ([0-9]+) bytes/s\n  Write:       ([0-9]+) bytes/s\n$"))) << output;
-    EXPECT_GT(std::stod(match[1]), 100.0) << output;
+    const auto ticksPerSecond = static_cast<double>(ProcessAnalyzer::getSystemClockTicksPerSecond().value());
+    const double cpuSeconds = static_cast<double>(hoursOfTicks) / ticksPerSecond;
+    EXPECT_GE(std::stod(match[1]), 99.9 * cpuSeconds / elapsed.count()) << output;
     const auto expectRate = [&](unsigned long long rate, unsigned long long bytes) {
         EXPECT_GE(rate, static_cast<unsigned long long>(bytes / elapsed.count())) << output;
         EXPECT_LE(rate, 1000 * bytes / args->perfDurationMs) << output;
