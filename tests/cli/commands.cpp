@@ -406,6 +406,25 @@ TEST_F(CliCommandsTest, SubtreeRejectsReusedPids) {
     EXPECT_TRUE(err.str().empty()) << err.str();
 }
 
+TEST_F(CliCommandsTest, SubtreeOfAnEndedProcessReadsNoOther) {
+    const utils::ScopedFd notifications(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
+    ASSERT_GE(notifications.get(), 0);
+    ASSERT_GE(::inotify_add_watch(notifications.get(), (analyzer.getProcPath() / "100/stat").c_str(), IN_OPEN), 0);
+    std::array<char, 4096> events{};
+    for (const auto& [subtreePid, isRead] : {std::pair{absentPid, false}, {parentPid, true}}) {
+        for (const auto& command : {std::vector<std::string>{"list"}, {"summary"}, {"top", "--mem"}, {"top", "--sample", "1"}}) {
+            SCOPED_TRACE(std::format("{} --subtree {}", command.front(), subtreePid));
+            auto words = command;
+            words.insert(words.end(), {"--subtree", std::to_string(subtreePid)});
+            const auto parsed = parseCommand(words);
+            ASSERT_TRUE(parsed);
+            EXPECT_EQ(runCommand(*parsed, analyzer), isRead ? ExitStatus::ok : ExitStatus::noMatch);
+            EXPECT_EQ(::read(notifications.get(), events.data(), events.size()) > 0, isRead);
+        }
+    }
+    EXPECT_TRUE(err.str().empty()) << err.str();
+}
+
 TEST_F(CliCommandsTest, SubtreeReportsLookupFailure) {
     fs::rename(analyzer.getProcPath() / "100", analyzer.getProcPath() / "old");
     mockProc.createFileAt("100", "");

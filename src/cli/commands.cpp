@@ -142,6 +142,7 @@ utils::Result<ProcessFilter> makeProcessFilter(const ParsedArguments& args, cons
     if (args.subtreePid) {
         const auto tree = Internal::listProcessTree(analyzer, *args.subtreePid);
         if (!tree) return std::unexpected(tree.error());
+        if (tree->empty()) filter.pidFilter = 0; // No process has this PID, so the search reads none.
         subtree.emplace(tree->begin(), tree->end());
     }
     std::string self;
