@@ -687,9 +687,9 @@ is there. To find the processes with the most memory in swap, run this command.
 In the tables below, a dot shows nesting (`load_average.one`) and `[]` shows a
 JSON array.
 
-`system` and `summary` put `report_time` first in JSON and NDJSON. `top` includes
-it only in NDJSON, first on each line. It records when the command
-began reading the report, in UTC to whole seconds (`YYYY-MM-DDTHH:MM:SSZ`).
+`system` and `summary` include `report_time` in JSON and NDJSON, `top` only in
+NDJSON. It records when the command began reading the report, in UTC to whole
+seconds (`YYYY-MM-DDTHH:MM:SSZ`).
 
 #### `top` JSON
 
