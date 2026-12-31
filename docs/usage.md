@@ -471,7 +471,7 @@ mount, or a program may run from it without an open file there. A file that is
 only mapped, such as a shared library, keeps the mount busy as well. So does
 another mount below it, which `findmnt -R /mnt/backup` lists. A process in a
 container shows the paths of its own mounts, so the search can also find one that
-uses another mount at the same path. `fuser -m /mnt/backup` leaves it out.
+uses another filesystem at the same path. `fuser -m /mnt/backup` leaves it out.
 
 ```bash
 ./processAnalyzer list --open-file /mnt/backup
@@ -499,7 +499,9 @@ UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
 as in `ss`. A socket without a peer, such as a listening one, has the remote
 address `*`. `--local-addr` and `--remote-addr` ignore case and also take a
 complete IPv6 address in its long form, such as `2001:DB8:0:0:0:0:0:1` for
-`2001:db8::1`.
+`2001:db8::1`. They look for a part of the address, so both forms also find
+`2001:db8::10`. For one address alone, use a regular expression such as
+`'^2001:db8::1$'`.
 
 A socket can match although the search finds no process: another user's process,
 one that another filter excludes, one outside the container, or the kernel can
@@ -732,9 +734,9 @@ such as `su`). Account names come from the account database of the system where
 the program runs. In a container that shares another PID namespace, the same
 user ID can have another name or none; `--uid` is exact.
 
-For a process in a container, `exec-path`, `cwd`, open files, and memory maps show
-paths inside the container. On the host, `/proc/PID/root` leads there, so its
-`/usr/bin/python3` is `/proc/PID/root/usr/bin/python3`.
+For a process in a Docker or Podman container, `exec-path`, `cwd`, open files, and
+memory maps show paths inside the container. On the host, `/proc/PID/root` leads
+there, so its `/usr/bin/python3` is `/proc/PID/root/usr/bin/python3`.
 
 Common `state` letters are `R` (running or runnable), `S` (sleeping), `D`
 (waiting without interruption, often for a disk), `T` (stopped), `t` (stopped by
