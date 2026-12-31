@@ -27,6 +27,7 @@ struct SystemLoadAverage {
     double fifteenMin = 0.0;
 };
 
+// Clock ticks since boot. The kernel counts `guest` in `user` too, and `guestNice` in `nice`.
 struct SystemCpuStats {
     unsigned long long user = 0;
     unsigned long long nice = 0;
@@ -104,7 +105,7 @@ struct SystemActivityStats {
 struct SystemActivityRates {
     double contextSwitchesPerSec;
     double interruptsPerSec;
-    double processForkRate;
+    double processForkRate; // Processes and threads created per second
 };
 
 struct CpuSet {

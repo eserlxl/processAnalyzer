@@ -24,7 +24,7 @@ struct ParsedArguments {
     std::optional<std::string> name;
     std::optional<std::string> user;
     std::optional<char> stateFilter;
-    std::set<char> states;
+    std::set<char> states; // Several distinct states. The parser puts a single one into stateFilter.
     std::optional<ProcessSortField> sortBy;
     SortOrder sortOrder = SortOrder::asc; // Default to ascending
     bool briefMode = false;
@@ -49,7 +49,7 @@ struct ParsedArguments {
     std::optional<std::string> networkLocalAddrRegexPattern;  // Local address regex (--local-addr-regex).
     std::optional<std::string> networkRemoteAddrFilter;       // Remote address substring (--remote-addr).
     std::optional<std::string> networkRemoteAddrRegexPattern; // Remote address regex (--remote-addr-regex).
-    std::optional<std::string> networkProtocol;            // Connection protocol, e.g. TCP/UDP (--net-protocol).
+    std::optional<std::string> networkProtocol;            // Upper case, sorted, e.g. TCP or TCP,TCP6 (--net-protocol).
     std::optional<std::string> networkState;               // Connection state, e.g. LISTEN (--net-state).
     std::optional<long long> minRssKb;        // Minimum resident memory in KB (--min-rss).
     std::optional<long long> maxRssKb;        // Maximum resident memory in KB (--max-rss).
@@ -91,6 +91,7 @@ struct ParsedArguments {
 
 std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv);
 
+// For std::regex_search() without flags, and only to ask whether there is a match.
 // Empty when the pattern is no valid regular expression.
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
 

@@ -32,7 +32,7 @@ std::string paddedName(std::string_view name, std::size_t width);
 // Format kernel clock ticks as seconds with two decimal places, or empty if the tick rate is unavailable.
 std::optional<std::string> formatCpuSeconds(unsigned long long ticks);
 
-// Whether the printers below know a column of this name.
+// The printers below must only get names for which this is true.
 bool isColumn(std::string_view name);
 // All recognized column names in their display order.
 [[nodiscard]] std::span<const std::string_view> columnNames();
@@ -55,6 +55,7 @@ void printVerticalProcessDetails(const ProcessInfo& info);
 // Render the processes as an indented parent/child forest keyed on ppid; any
 // process whose ppid is not present in the set is treated as a root.
 // With columns, only the name is indented and it always comes last.
+// `noTruncateCmdline` adds the whole command line after the name. A column `cmdline` is still cut.
 void printProcessForest(const std::vector<ProcessInfo>& processes, bool noTruncateCmdline,
                         std::vector<std::string> columns = {});
 // The disk table of `system`. As in df, available is what ordinary users can still write.

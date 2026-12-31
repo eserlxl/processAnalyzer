@@ -41,6 +41,7 @@ public:
     [[nodiscard]] utils::Result<bool> anyOpenFile(const std::filesystem::path& procPath,
                                                    const std::function<bool(const std::string&)>& match) const;
     [[nodiscard]] utils::Result<ProcessInfo> readStat(std::chrono::steady_clock::time_point* sampledAt = nullptr) const;
+    // Fails only when the process has ended. Unreadable counters are no error, and `ioAvailable` stays false.
     [[nodiscard]] utils::Result<void> readIo(ProcessInfo& info) const;
 
 private:
@@ -50,6 +51,8 @@ private:
 
 utils::Result<std::string> readProcessFile(const std::filesystem::path& procPath, pid_t pid, const char* name);
 
+// The PIDs must come from a listing of `procPath`: it samples a thread ID like a process, and a missing
+// folder gives an empty result.
 utils::Result<std::vector<ProcessUsage>> sampleListedProcesses(
     const std::filesystem::path& procPath, const std::vector<int>& pids,
     std::chrono::milliseconds duration, ProcessUsageMode mode);
@@ -67,13 +70,14 @@ struct ProcessRecordContext {
 ProcessRecordContext makeProcessRecordContext(const ProcessAnalyzer& analyzer);
 utils::Result<ProcessInfo> readProcessDetails(const std::filesystem::path& procPath, int pid,
                                               ProcessRecordContext& context);
+// Renews `context` before the first record. The caller can read further records of the same answer with it.
 utils::Result<std::vector<ProcessInfo>> queryProcesses(
     const ProcessAnalyzer& analyzer, const ProcessFilter& filter, ProcessRecordContext& context,
     ProcessSortField sortBy, SortOrder sortOrder);
 // The process and its descendants, level by level, each with its start ticks. Empty if there is no such process.
 utils::Result<std::vector<std::pair<pid_t, long long>>> listProcessTree(const ProcessAnalyzer& analyzer, pid_t root);
 
-// The sockets that pass the connection filter of one query, by network namespace.
+// The sockets that pass the connection filter of one query, by network namespace. Another filter needs its own cache.
 struct SocketTableCache {
     struct NamespaceTable {
         size_t nextFile = 0;
