@@ -1366,6 +1366,10 @@ TEST(OutputTest, FitReportHandlesCompleteFitShortWindowTablePairingAndUtf8) {
     EXPECT_EQ(fitReport(fiveParts, 4, 40), firstTwo);
     EXPECT_EQ(fitReport(fiveParts, 1, 40), "=== A === (+1 line)\n");
     EXPECT_EQ(fitReport(fiveParts, 0, 40), "");
+    // The header of a table is no value, so a table needs three rows.
+    const std::string withTable = "=== A ===\nK: 1\n\n=== T ===\nID Name\n-------\n1  x\n2  y\n\n=== B ===\nK: 2\n";
+    EXPECT_EQ(fitReport(withTable, 5, 40), "=== A ===\nK: 1\n=== T === (+1 line)\nID Name\n1  x\n");
+    EXPECT_EQ(fitReport(withTable, 4, 40), "=== A ===\nK: 1\n");
 
     // The rocket needs two columns, even if only one is left before the cut.
     const std::string utf8Report =

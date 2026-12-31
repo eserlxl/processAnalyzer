@@ -710,9 +710,16 @@ std::string fitReport(std::string_view report, std::size_t rows, std::size_t col
         }
     }
 
-    // A title alone tells nothing, so a short window shows only as many titles as can have a line below them.
-    while (parts.size() > std::max<std::size_t>(rows / 2, 1) && parts.back().lines.front().starts_with("===")) {
-        parts.pop_back();
+    // With fewer than two rows for each title, some would stand alone. Then only the first sections appear, each with a value.
+    if (parts.size() > rows / 2 && parts.back().lines.front().starts_with("===")) {
+        std::size_t needed = 0;
+        std::size_t fitting = 0;
+        for (const auto& part : parts) {
+            needed += part.isTable ? 3 : 2;
+            if (needed > rows) break;
+            ++fitting;
+        }
+        parts.resize(std::max<std::size_t>(fitting, 1));
     }
     // Every part gets its heading, and then one more line in turn as long as there is room.
     if (parts.size() > rows) parts.resize(rows);

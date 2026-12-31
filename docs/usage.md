@@ -248,7 +248,7 @@ just before the new frame appears. They leave room for the cursor and messages.
 `top` shows the heading, the table header and as many of the highest-ranked
 processes as fit. In `system` and `summary`, each section gets a heading.
 The sections then take turns using the remaining rows, starting at the top.
-With fewer than two rows for each section of `system`, only the first sections appear.
+With fewer than two rows for each section of `system`, only the first sections appear, each with at least one value.
 
 `(+3 lines)` after a heading means three lines are missing. A final `~` marks
 a cut line. For a complete report, run the command without `--watch` or
