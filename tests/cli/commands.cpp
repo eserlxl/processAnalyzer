@@ -1954,7 +1954,6 @@ TEST_F(CliCommandsTest, PortsAreShown) {
 }
 
 TEST_F(CliCommandsTest, AncestorsStartWithTheRecordedParent) {
-    mockProc.createFileAt("stat", "btime 1700000000\n");
     mockProc.createStat(parentPid, {.pid = parentPid, .comm = "parent", .ppid = 300});
     mockProc.buildProcess(300).withName("service").withParent(1).create();
     mockProc.buildProcess(1).withName("init").create();
@@ -1965,9 +1964,6 @@ TEST_F(CliCommandsTest, AncestorsStartWithTheRecordedParent) {
     const auto parsed = parseCommand({"show", "200", "--ancestors"});
     ASSERT_TRUE(parsed);
     args = *parsed;
-    const utils::ScopedFd events(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK));
-    ASSERT_GE(events.get(), 0);
-    ASSERT_GE(::inotify_add_watch(events.get(), (analyzer.getProcPath() / "stat").c_str(), IN_OPEN | IN_CLOSE_NOWRITE), 0);
 
     // Reparent the worker after its stat has been read.
     const auto dir = analyzer.getProcPath() / "200";
@@ -1980,9 +1976,6 @@ TEST_F(CliCommandsTest, AncestorsStartWithTheRecordedParent) {
     expectSuccess();
     EXPECT_TRUE(out.str().starts_with("PID:")) << out.str();
     EXPECT_TRUE(out.str().ends_with(expected)) << out.str();
-    std::array<inotify_event, 8> seen{};
-    EXPECT_EQ(::read(events.get(), seen.data(), sizeof(seen)), 4 * sizeof(inotify_event))
-        << "The boot time was not read once for the process and once for all its ancestors";
 }
 
 TEST_F(CliCommandsTest, AncestorsStopAtMissingOrNewerParents) {

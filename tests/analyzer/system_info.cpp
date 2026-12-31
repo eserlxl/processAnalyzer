@@ -30,6 +30,7 @@ TEST_F(GetSystemInfoTest, ParsesUptimeKernelAndHostname) {
     constexpr auto version = "Linux version 6.1.0-test (gcc) #1 SMP";
     mockProc.createUptime(kUptimeSecs, kIdleSecs);
     mockProc.createVersion(version);
+    EXPECT_EQ(analyzer.getSystemInfo().value().hostname, "") << "The name of another host";
     mockProc.createFileAt("sys/kernel/hostname", "testhost\n");
 
     auto result = analyzer.getSystemInfo();

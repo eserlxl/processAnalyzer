@@ -792,6 +792,27 @@ TEST_F(ProcessRecordTest, TopLimitsUserLookupsPerFrame) {
     }
 }
 
+TEST_F(ProcessRecordTest, AncestorsShareTheUserLookups) {
+    constexpr int processCount = 5;
+    for (int id = 1; id <= processCount; ++id) {
+        createProcessWithMockUid(id);
+        mockProc->createStat(id, {.pid = id, .comm = "mock-user", .ppid = id - 1});
+    }
+    const auto args = parseCommand({"show", std::to_string(processCount), "--ancestors"});
+    ASSERT_TRUE(args);
+    mockUserName = "alice";
+    for (const bool serviceDown : {false, true}) {
+        mockServiceDown = serviceDown;
+        mockLookups = 0;
+        const auto output = commandOutput(mockRootPath, *args);
+        mockServiceDown = false;
+        const auto table = output.substr(output.find("Ancestors:"));
+        EXPECT_EQ(std::ranges::count(table, '\n'), processCount + 2);
+        EXPECT_TRUE(table.contains(serviceDown ? std::to_string(mockUid) : mockUserName)) << table;
+        EXPECT_EQ(mockLookups, 1 + (serviceDown ? 3 : 1)) << "Not one for the process and one for all its ancestors";
+    }
+}
+
 TEST_F(ProcessRecordTest, QueryReusesUserNameAndNextScanSeesRename) {
     const std::string originalName(longUserNameSize, 'a');
     mockUserName = originalName;
