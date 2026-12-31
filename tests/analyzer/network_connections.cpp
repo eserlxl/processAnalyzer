@@ -754,9 +754,10 @@ TEST_F(SocketNamespaceTest, ProcessThatMovesDuringTheReadHidesNoOtherSocket) {
         fs::remove(table);
         ASSERT_EQ(::mkfifo(table.c_str(), 0600), 0);
         const std::jthread moving([&] {
-            const std::ofstream emptyTable(table); // Opens when the first process is read and ends that read when it closes.
+            std::ofstream moved(table); // Opens when the first process is read and ends that read when it closes.
             fs::remove(first / "ns/net");
             fs::create_symlink("net:[4026531841]", first / "ns/net");
+            moved << "header\n";
         });
 
         const auto matches = analyzer.queryProcesses(filter);

@@ -379,7 +379,9 @@ TEST_F(CliCommandsTest, SubtreeIncludesRootAndMatchingDescendants) {
         ASSERT_TRUE(top);
         const auto ranking = commandOutput(mockProc.getPath(), *top);
         EXPECT_EQ(std::ranges::count(ranking, '\n'), 3) << ranking;
-        EXPECT_FALSE(ranking.contains(R"("pid": 400,)")) << ranking;
+        for (const int pid : {parentPid, workerPid, 300}) {
+            EXPECT_TRUE(ranking.contains(std::format(R"("pid": {},)", pid))) << ranking;
+        }
     }
     EXPECT_TRUE(err.str().empty()) << err.str();
 }
@@ -507,10 +509,12 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
         }
     };
     // Two filters on the descriptors: one selects the first two processes, the other those with TCP.
-    // The first process passes them with two different descriptors.
-    const auto both = parseCommand({"list", "--open-file-regex", R"(server\.log$|\[10002\]$)", "--net-protocol", "tcp,tcp6", "--field", "pid"});
-    ASSERT_TRUE(both);
-    EXPECT_EQ(commandOutput(mockRootPath, *both), std::to_string(parentPid) + "\n");
+    // The first process passes them with one descriptor, then with two different ones.
+    for (const char* files : {R"(^socket:\[1000[12]\]$)", R"(server\.log$|\[10002\]$)"}) {
+        const auto both = parseCommand({"list", "--open-file-regex", files, "--net-protocol", "tcp,tcp6", "--field", "pid"});
+        ASSERT_TRUE(both);
+        EXPECT_EQ(commandOutput(mockRootPath, *both), std::to_string(parentPid) + "\n") << files;
+    }
 
     check("--local-port", "8080", parentPid);
     check("--remote-port", "53", workerPid);
