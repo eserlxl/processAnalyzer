@@ -27,7 +27,8 @@ set_source_files_properties(analyzer/system_disk_usage.cpp PROPERTIES COMPILE_DE
 set_source_files_properties(cli/args.cpp PROPERTIES COMPILE_DEFINITIONS "PROJECT_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
 include(GoogleTest)
-gtest_discover_tests(ProcessAnalyzerTests PROPERTIES TIMEOUT 120)
+# On a slow or busy machine the test program can need more than the default of 5 seconds to list its tests, which would stop the build.
+gtest_discover_tests(ProcessAnalyzerTests DISCOVERY_TIMEOUT 120 PROPERTIES TIMEOUT 120)
 
 function(add_program_test name arguments status output)
     add_test(NAME Program.${name}
