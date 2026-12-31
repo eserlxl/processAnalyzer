@@ -336,10 +336,10 @@ std::string escapeForTerminal(std::string_view value) {
         const unsigned int byte = static_cast<unsigned char>(ch);
         if (byte >= firstNonAsciiByte) {
             const auto character = value.substr(0, validUtf8SequenceLength(value));
-            // UTF-8 preserves code point order, so we can check C1 and direction controls directly.
+            // UTF-8 preserves code point order, so we can check C1 controls, line ends, and direction controls directly.
             const bool isControl = (character >= "\u0080" && character <= "\u009f") ||
                 character == "\u061c" || character == "\u200e" || character == "\u200f" ||
-                (character >= "\u202a" && character <= "\u202e") ||
+                (character >= "\u2028" && character <= "\u202e") ||
                 (character >= "\u2066" && character <= "\u2069");
             if (!character.empty() && !isControl) {
                 out += character;

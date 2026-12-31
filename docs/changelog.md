@@ -61,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On older kernels, such as Linux 7.0, `show PID --env` and `getProcessEnvironment()` report an empty environment for a zombie instead of denied access.
 - A program that is compiled with `-Wextra` can name single filters, as in `ProcessFilter{.nameContains = "bash"}`, without a warning for every other member.
 - On 32-bit systems with glibc 2.34 or newer, `formatTimestamp()` accepts times before December 1901 and after January 2038.
-- JSON and NDJSON also write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and functions such as `splitlines()` in Python split an NDJSON record at U+0085, U+2028, and U+2029.
+- JSON and NDJSON also write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and functions such as `splitlines()` in Python split an NDJSON record at U+0085, U+2028, and U+2029. Text reports escape U+2028 and U+2029 as well.
 - In a narrow window, `system --watch` shortens a long heading and keeps the number of hidden lines behind it.
 - With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
 

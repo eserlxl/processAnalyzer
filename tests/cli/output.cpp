@@ -958,6 +958,8 @@ TEST(OutputTest, EscapeForTerminalEscapesControlsC1AndInvalidUtf8) {
         std::pair{"\u061c", R"(\xd8\x9c)"},
         std::pair{"\u200e", R"(\xe2\x80\x8e)"},
         std::pair{"\u200f", R"(\xe2\x80\x8f)"},
+        std::pair{"\u2028", R"(\xe2\x80\xa8)"},
+        std::pair{"\u2029", R"(\xe2\x80\xa9)"},
         std::pair{"\u202a", R"(\xe2\x80\xaa)"},
         std::pair{"\u202b", R"(\xe2\x80\xab)"},
         std::pair{"\u202c", R"(\xe2\x80\xac)"},
@@ -968,6 +970,7 @@ TEST(OutputTest, EscapeForTerminalEscapesControlsC1AndInvalidUtf8) {
         std::pair{"\u2068", R"(\xe2\x81\xa8)"},
         std::pair{"\u2069", R"(\xe2\x81\xa9)"},
         std::pair{"👩\u200d💻", "👩\u200d💻"},
+        std::pair{"\u2027\u202f", "\u2027\u202f"},
     };
     for (const auto& [text, expected] : cases) {
         EXPECT_EQ(escapeForTerminal(text), expected);
