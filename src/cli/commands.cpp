@@ -569,7 +569,7 @@ void printCounterTable(std::ostream& out, const std::vector<std::vector<std::str
     for (std::size_t i = 1; i < widths.size(); ++i) lineWidth += widths[i] + 1;
     for (const auto& row : table) {
         out << paddedName(row.front(), nameWidth);
-        for (std::size_t i = 1; i < row.size(); ++i) out << std::format(" {:>{}}", row[i], widths[i]);
+        for (std::size_t i = 1; i < row.size(); ++i) out << std::string(widths[i] - row[i].size() + 1, ' ') << row[i];
         out << '\n';
         if (&row == &table.front()) out << std::string(lineWidth, '-') << '\n';
     }
