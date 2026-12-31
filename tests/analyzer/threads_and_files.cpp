@@ -3,6 +3,7 @@
 
 #include "gtest/gtest.h"
 #include "analyzer/core.h"
+#include "analyzer/internal/helpers.h"
 #include "analyzer/process_model.h"
 #include "utils/scoped_fd.h"
 #include "utils/testing_framework.h" // For MockProc
@@ -15,11 +16,13 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 using namespace process_analyzer;
@@ -56,6 +59,15 @@ TEST_F(EndedProcessTest, MissingOrEmptyTaskFolderMeansTheProcessEnded) {
 
     mockProc->createDirectoryAt(std::to_string(kPid) + "/task");
     EXPECT_EQ(analyzer.getProcessThreads(kPid), missing);
+}
+
+TEST_F(EndedProcessTest, EndsWhileItsFolderIsOpen) {
+    std::optional<ChildProcess> child(std::in_place);
+    const auto directory = Internal::ProcessDirectory::open("/proc", child->pid());
+    ASSERT_TRUE(directory);
+    child.reset(); // From now on, the kernel answers ESRCH for every file of the process.
+    EXPECT_EQ(directory->readOwnFile("limits"),
+              std::unexpected(utils::make_error_code(utils::UtilsError::analyzerProcessNotFound)));
 }
 
 class GetProcessThreadsTest : public ::testing::Test {

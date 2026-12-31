@@ -1412,7 +1412,7 @@ TEST_F(OptionValueTest, RefusesMissingAndInvalidOperands) {
              {.command = "renice", .missing = "'renice' command requires a nice value (-20..19)", .invalid = "Invalid nice value",
               .values = {"20", "-21", "lots", "+-5", "+"},},
              {.command = "affinity", .missing = "'affinity' command requires a CPU list (e.g. 0,2-3)", .invalid = "Invalid CPU list",
-              .values = {"3-1", "0,x", "0-", "x-1", "0,,2", "0,"},},
+              .values = {"3-1", "0,3-1", "0,x", "0-", "x-1", "0,,2", "0,"},},
          })) {
         expectRejection({command, "1234"}, {missing});
         for (const auto& value : values) {

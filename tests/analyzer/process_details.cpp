@@ -306,6 +306,13 @@ TEST(SnapshotTest, OneFreeDescriptorAllowsListingButStopsProcessScans) {
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
+TEST_F(ProcessDetailsTest, ReadsWithStandardInputClosed) {
+    EXPECT_EXIT({
+        ::close(STDIN_FILENO); // The folder of the process gets the descriptor 0.
+        ::_exit(ProcessAnalyzer("/proc").getProcessDetails(::getpid()) ? EXIT_SUCCESS : EXIT_FAILURE);
+    }, testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
+
 // parseStatFile() must reject a /proc/[pid]/stat that lacks the comm parentheses
 // or is truncated before the fixed numeric field sequence, rather than returning
 // a half-populated ProcessInfo. Overwrite the builder's well-formed stat to drive
