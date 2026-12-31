@@ -800,6 +800,7 @@ int runSummary(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return ExitStatus::error;
         }
         auto summary = summarizeProcesses(*processes);
+        summary.filtered = args.filtered;
         if (processes->empty()) summary.socketFound = explainNoMatch(args, filter, analyzer, notes);
         else if (asJson) summary.socketFound = findSocket(filter, analyzer);
         printProcessSummary(summary, asJson, reportTime, out);
@@ -866,7 +867,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 return count == 0 ? ExitStatus::noMatch : ExitStatus::ok;
             }
             const auto fieldWidth = widthOfFields();
-            out << "=== Top processes by resident memory ===\n"
+            out << "=== Top processes by resident memory" << (args.filtered ? " (filtered)" : "") << " ===\n"
                 << std::left << std::setw(pidWidth) << "PID"
                 << ' ' << std::right << std::setw(ioWidth) << "RSS (KB)"
                 << topTableFields(columns, fieldWidth) << "\n";
@@ -950,7 +951,7 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         const auto fieldWidth = asJson ? 0 : widthOfFields();
         if (!asJson) {
             out << "=== Top processes by " << (args.topByIo ? "disk I/O" : "CPU")
-                << " (" << sample.count() << " ms sample) ===\n"
+                << " (" << sample.count() << " ms sample" << (args.filtered ? ", filtered" : "") << ") ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
             if (args.topByIo) {
                 out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s" << ' ';

@@ -24,6 +24,7 @@ struct ProcessSummary {
     long long totalThreads = 0;
     long long totalResidentMemoryKB = 0;
     long long totalVirtualMemoryKB = 0;
+    bool filtered = false; // whether a filter chose the processes, for the heading of the text report only
     std::optional<bool> socketFound; // whether a socket of our own network passes the connection filter, for JSON only
 };
 

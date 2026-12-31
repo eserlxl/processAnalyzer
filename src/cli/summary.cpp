@@ -48,7 +48,7 @@ void printProcessSummary(const ProcessSummary& summary, bool asJson, std::string
     constexpr int stateColWidth = 6;
     constexpr unsigned long kbPerMib = 1024;
     const auto savedFlags = out.flags();
-    out << "=== Process Summary ===\n";
+    out << "=== Process Summary" << (summary.filtered ? " (filtered)" : "") << " ===\n";
     out << std::left << std::setw(labelWidth) << "Total processes:" << summary.processCount << "\n";
     out << "\nBy state:\n";
     for (const auto& [state, count] : summary.countByState) {
