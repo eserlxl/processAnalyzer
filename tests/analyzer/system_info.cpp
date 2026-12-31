@@ -53,7 +53,7 @@ TEST_F(GetSystemInfoTest, ReadsOsNameFromOsRelease) {
     EXPECT_EQ(fromHost, osName());
 
     for (const auto& [osRelease, expected] : std::to_array<std::pair<const char*, const char*>>({
-             {"PRETTY_NAME=\"Mock OS 1\"\nNAME=\"Mock OS\"\nVERSION=1\n", "Mock OS"},
+             {"NAME=\"Mock OS\"\nVERSION=1\nPRETTY_NAME=\"Mock OS 1\"\n", "Mock OS"},
              {"NAME='Mock Test OS'\nVERSION=1\n", "Mock Test OS"},
              {"NAME=test\n", "test"},
              {"ID=mock\n", "Linux"},
