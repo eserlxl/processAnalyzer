@@ -384,7 +384,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--pid <pid,...>`, `-p <pid,...>` | Match any of the listed positive PIDs. Separate them with commas and no spaces. | `--pid 241,270` |
 | `--subtree <pid>` | Match one positive PID and all its descendants. | `--subtree 241` |
 | `--ppid <pid>` | Filter by Parent Process ID. | `--ppid 1` |
-| `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts names to 15 bytes, and a script started as `python3 worker.py` has the name `python3`. Look for these with `--cmdline`. | `--name nginx` |
+| `--name <name>` | Match a substring of the process name, ignoring ASCII case. Linux cuts the names of user processes to 15 bytes, and a script started as `python3 worker.py` has the name `python3`. Look for these with `--cmdline`. | `--name nginx` |
 | `--user <user>`, `-u <user>` | Filter by username, or by user ID if no account has that name. An unknown name gives a note on standard error. | `--user root` |
 | `--uid <N>` | Filter by numeric user ID from 0 to 4294967294. | `--uid 1000` |
 | `--state <char,...>`, `-s <char,...>` | Match any listed state. Separate letters with commas and no spaces. Each state counts once. Accepted letters are R, S, D, T, t, Z, X, x, K, W, P, and I. Lowercase t selects a tracing stop. Other lowercase letters are converted to uppercase. | `--state R,D` |
@@ -392,7 +392,7 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--exec-path <text>` | Filter by executable path substring. | `--exec-path /usr/bin` |
 | `--cwd <text>` | Match a case-sensitive substring of the working directory. | `--cwd /mnt/backup` |
 | `--open-file <text>` | Match a case-sensitive substring of an open descriptor target. | `--open-file '(deleted)'` |
-| `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes, using a regular expression. | `--name-regex '^python3?$'` |
+| `--name-regex <pattern>` | Filter by process name, which Linux cuts to 15 bytes for user processes, using a regular expression. | `--name-regex '^python3?$'` |
 | `--cmdline-regex <pattern>` | Filter by command line using a regular expression. | `--cmdline-regex '\.py$'` |
 | `--exec-path-regex <pattern>` | Filter by executable path using a regular expression. | `--exec-path-regex '/bin/python3(\.\d+)?$'` |
 | `--cwd-regex <pattern>` | Match the working directory with a regular expression. | `--cwd-regex '^/mnt/backup(/.*)?$'` |

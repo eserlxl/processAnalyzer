@@ -152,7 +152,7 @@ Sample CPU share (of one CPU) and disk I/O rates over \fIms\fR milliseconds (def
 .SS Process filters (list, name, user, top, summary)
 .IP "\fB\-\-name\fR \fIname\fR"
 Match part of the process name, ignoring ASCII case. Not for \fBname\fR.
-Linux cuts names to 15 bytes, and a script started as \fBpython3 worker.py\fR has the name \fBpython3\fR. Look for these with \fB\-\-cmdline\fR.
+Linux cuts the names of user processes to 15 bytes, and a script started as \fBpython3 worker.py\fR has the name \fBpython3\fR. Look for these with \fB\-\-cmdline\fR.
 .IP "\fB\-u\fR, \fB\-\-user\fR \fIusername\fR"
 Filter by account name or numeric user ID. Not for \fBuser\fR.
 .IP "\fB\-s\fR, \fB\-\-state\fR \fIchar,...\fR"

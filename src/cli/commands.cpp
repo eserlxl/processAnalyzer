@@ -287,7 +287,7 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
     }
     constexpr std::size_t kernelNameBytes = 15;
     if (args.name && args.name->size() > kernelNameBytes) {
-        notes << "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+        notes << "Note: Linux cuts the names of user processes to 15 bytes. Look for a longer name with --cmdline.\n";
     }
     const auto socketFound = findSocket(filter, analyzer);
     if (const auto reason = reasonAgainstState(filter); !reason.empty() && socketFound != true) {

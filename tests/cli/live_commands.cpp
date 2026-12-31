@@ -1557,7 +1557,7 @@ TEST_F(WatchFrameTest, NoteOnAnUnknownAccountStandsBelowTheRanking) {
 
     args.user.reset();
     args.name = "sixteen-letters!";
-    const std::string nameNote = "Note: Linux cuts process names to 15 bytes. Look for a longer name with --cmdline.\n";
+    const std::string nameNote = "Note: Linux cuts the names of user processes to 15 bytes. Look for a longer name with --cmdline.\n";
     EXPECT_EQ(screen("\n\033[2J", true), clear + ranking + nameNote + clear + ranking + nameNote + "\033[2J");
     EXPECT_EQ(screen("\n\n", false), ranking + nameNote + "\n" + ranking + "\n");
 
