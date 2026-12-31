@@ -594,13 +594,25 @@ std::optional<std::regex> compileFilterRegex(const std::string& pattern) {
     }
 }
 
-void noteOptionsTakenAsText(const ParsedArguments& args, std::ostream& notes) {
+void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes) {
+    // ss and our own reports write a socket as 10.0.0.5:443, [::1]:443, or *:443. The end of fe80::1:443 can belong to the address.
+    const auto isEndpoint = [](std::string_view text) {
+        return text.contains('[') || text.starts_with("*:") || text.find(':', text.find('.')) != std::string_view::npos ||
+            (text.starts_with(':') && utils::parseInteger<uint16_t>(text.substr(1)));
+    };
     for (const auto& scope : optionScopes) {
         if (!scope.text || scope.name != scope.filter || !(args.*scope.text)) continue; // -u is --user again
         const std::string_view text = *(args.*scope.text);
         const auto option = text.substr(0, optionEquals(text));
+        const auto regex = std::string(scope.name) + "-regex";
         if (isHelpOption(option) || isVersionOption(option) || findOptionScope(option) != optionScopes.end()) {
             notes << "Note: '" << text << "' was taken as the text of " << scope.name << ".\n";
+        } else if (scope.name.ends_with("-addr") && isEndpoint(text)) {
+            notes << "Note: " << scope.name << " compares the address alone, without brackets and port. Look for a port with "
+                  << (scope.name == "--local-addr" ? "--local-port" : "--remote-port") << ".\n";
+        } else if (text.find_first_of(R"(|^$*\)") != std::string_view::npos && findOptionScope(regex) != optionScopes.end()) {
+            notes << "Note: '" << text << "' was taken as plain text. Look for a regular expression with "
+                  << (args.command == "name" && scope.name == "--name" ? "list --brief " : "") << regex << ".\n";
         }
     }
 }

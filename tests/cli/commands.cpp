@@ -978,6 +978,40 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
         EXPECT_EQ(notes.find("was taken"), notes.rfind("was taken")) << notes; // -u is another name of --user
         (args.*member).reset();
     }
+    for (const auto& [member, value, expected] : std::to_array<std::tuple<std::optional<std::string> ParsedArguments::*, const char*, const char*>>({
+             {&ParsedArguments::name, "nginx|sshd", "Note: 'nginx|sshd' was taken as plain text. Look for a regular expression with --name-regex.\n"},
+             {&ParsedArguments::cmdlineFilter, "^ssh", "a regular expression with --cmdline-regex.\n"},
+             {&ParsedArguments::executablePathFilter, "/bin/py*", "a regular expression with --exec-path-regex.\n"},
+             {&ParsedArguments::cwdFilter, "log$", "a regular expression with --cwd-regex.\n"},
+             {&ParsedArguments::openFileFilter, R"(\.log)", "a regular expression with --open-file-regex.\n"},
+             {&ParsedArguments::networkLocalAddrFilter, "10.*", "a regular expression with --local-addr-regex.\n"},
+             {&ParsedArguments::networkLocalAddrFilter, "0.0.0.0:80",
+              "Note: --local-addr compares the address alone, without brackets and port. Look for a port with --local-port.\n"},
+             {&ParsedArguments::networkLocalAddrFilter, "10.0.0.5:*", "a port with --local-port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "*:443", "a port with --remote-port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, ":65535", "a port with --remote-port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "[::1]", "a port with --remote-port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5:443", "a port with --remote-port.\n"},
+             {&ParsedArguments::networkRemoteAddrFilter, "::ffff:10.0.0.5", ""},
+             {&ParsedArguments::networkRemoteAddrFilter, "fe80::1:443", ""},
+             {&ParsedArguments::networkRemoteAddrFilter, "2001:4860", ""},
+             {&ParsedArguments::networkRemoteAddrFilter, ":ffff", ""},
+             {&ParsedArguments::cmdlineFilter, "[10.0.0.5]:443", ""},
+             {&ParsedArguments::nameRegexPattern, "^none$", ""},
+             {&ParsedArguments::user, "a|b", ""},
+         })) {
+        SCOPED_TRACE(value);
+        args.*member = value;
+        const auto notes = note();
+        EXPECT_TRUE(notes.contains(expected)) << notes;
+        EXPECT_EQ(notes.contains("Look for"), *expected != '\0') << notes;
+        (args.*member).reset();
+    }
+    args.command = "name"; // needs a plain text itself
+    args.name = "nginx*";
+    EXPECT_TRUE(note().contains("with list --brief --name-regex.\n")) << err.str();
+    args.command = "list";
+    args.name.reset();
 
     args.cwdRegexPattern = ".*";
     EXPECT_EQ(note(), "");

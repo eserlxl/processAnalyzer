@@ -95,8 +95,9 @@ std::optional<ParsedArguments> parseCommandLine(std::span<char* const> argv);
 // Empty when the pattern is no valid regular expression.
 [[nodiscard]] std::optional<std::regex> compileFilterRegex(const std::string& pattern);
 
-// Names each text filter that got an option of this program as its text, as in `--name --user`.
-void noteOptionsTakenAsText(const ParsedArguments& args, std::ostream& notes);
+// Names each text filter whose text looks like something else: an option of this program, as in `--name --user`,
+// an address with a port, or a regular expression.
+void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes);
 
 struct SortFieldSpec {
     std::string_view name;

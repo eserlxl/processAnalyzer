@@ -236,7 +236,7 @@ std::optional<bool> findSocket(const ProcessFilter& filter, const ProcessAnalyze
 // An empty search does not prove that there is no such process. Returns the result of findSocket().
 std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFilter& filter,
                                    const ProcessAnalyzer& analyzer, std::ostream& notes = std::cerr) {
-    noteOptionsTakenAsText(args, notes);
+    noteMisplacedTexts(args, notes);
     if (filter.userFilter && !filter.uidFilter) {
         notes << "Note: no account named '" << *filter.userFilter << "' was found.\n";
     }
