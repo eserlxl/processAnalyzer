@@ -1005,7 +1005,7 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
              {&ParsedArguments::cwdFilter, "log$", "Use --cwd-regex for a regular expression.\n"},
              {&ParsedArguments::openFileFilter, R"(\.log)", "Use --open-file-regex for a regular expression.\n"},
              {&ParsedArguments::networkLocalAddrFilter, "0.0.0.0:80",
-              "Note: --local-addr compares the text with numeric addresses such as 10.0.0.5 or fe80::1. "
+              "Note: --local-addr looks for the text in numeric addresses such as 10.0.0.5 or fe80::1. "
               "Use --local-addr-regex for a regular expression and --local-port for a port.\n"},
              {&ParsedArguments::networkLocalAddrFilter, "10.0.0.5:*", "and --local-port for a port.\n"},
              {&ParsedArguments::networkRemoteAddrFilter, "10.*", "Use --remote-addr-regex for a regular expression and --remote-port for a port.\n"},

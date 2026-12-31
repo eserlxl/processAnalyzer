@@ -615,7 +615,7 @@ void noteMisplacedTexts(const ParsedArguments& args, std::ostream& notes) {
             notes << "Note: '" << text << "' was taken as the text of " << scope.name << ".\n";
         } else if (scope.name.ends_with("-addr")) {
             if (!isInNoAddress(text)) continue;
-            notes << "Note: " << scope.name << " compares the text with numeric addresses such as 10.0.0.5 or fe80::1. Use "
+            notes << "Note: " << scope.name << " looks for the text in numeric addresses such as 10.0.0.5 or fe80::1. Use "
                   << regex << " for a regular expression and " << (scope.name == "--local-addr" ? "--local-port" : "--remote-port") << " for a port.\n";
         } else if (looksLikePattern(text) && findOptionScope(regex) != optionScopes.end()) {
             notes << "Note: '" << text << "' was taken as plain text, which matches anywhere without wildcards. Use "
