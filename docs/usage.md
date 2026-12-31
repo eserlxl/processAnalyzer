@@ -177,7 +177,7 @@ quickly spotting the heaviest consumers during performance diagnosis.
 - `--output ndjson` — write one JSON object per process per line in rank order. Every process in the ranking has the same `report_time`. An empty ranking writes nothing.
 - `--watch [SECONDS]` — repeat `top`, `system`, or `summary` every `SECONDS` whole seconds (2 by default). If a report takes longer, the next starts at once. Missed frames are skipped. Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
 - `--iterations N` — stop `--watch` after `N` reports. Use a whole number from 1 to 2147483647. In `top`, `--count` limits the rows in each report.
-- All [filters](#filtering-options), including connection filters, work in all three modes. With `--watch`, `top` checks them again for each report. The heading of the table then says `filtered`.
+- All [filters](#filtering-options), including connection filters, work in all three modes. When one is set, the heading of the table says `filtered`. With `--watch`, `top` checks them again for each report.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
 continues after an empty frame and can show a different process if Linux reuses
