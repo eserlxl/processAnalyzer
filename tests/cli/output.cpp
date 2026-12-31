@@ -343,6 +343,10 @@ TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
     printProcessTable({unknown}, columns, false);
     const auto table = testing::internal::GetCapturedStdout();
     EXPECT_TRUE(table.ends_with("\nN/A             N/A        N/A                            N/A\n")) << table;
+
+    testing::internal::CaptureStdout();
+    printProcessTable({unknown}, {"cmdline"}, false);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "CMDLINE\n" + std::string(40, '-') + "\n\n");
 }
 
 TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
