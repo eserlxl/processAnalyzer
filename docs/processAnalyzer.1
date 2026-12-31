@@ -26,6 +26,7 @@ Match part of a process name, ignoring ASCII case. For a leading dash, use \fBli
 Search processes by username or numeric user ID. For a leading dash, use \fBlist \-\-brief \-\-user\fR \fITEXT\fR.
 .IP "\fBsystem\fR"
 Show system information, load, CPU, memory, disks, network, and activity.
+The CPU total includes steal but not I/O wait.
 .IP "\fBtop\fR"
 Rank matching processes by CPU share (of one CPU; 100 is one full CPU), disk I/O, or resident memory.
 .IP "\fBsignal\fR \fIpid signal\fR"
@@ -106,6 +107,7 @@ With \fBlist\fR, \fBname\fR, and \fBuser\fR, \fB\-\-output tree\fR also accepts 
 They appear in the given order before the indented name, which always appears once at the end.
 In \fBtop\fR, they take the place of the name behind the PID and the ranking values.
 Valid columns are \fBpid\fR, \fBppid\fR, \fBuid\fR, \fBuser\fR, \fBname\fR, \fBstate\fR, \fBrss\fR, \fBvm\fR, \fBswap\fR, \fBthreads\fR, \fBcmdline\fR, \fBstart\-time\fR, \fBstart\-ticks\fR, \fBelapsed\-time\fR, \fBexec\-path\fR, \fBnice\fR, \fBcwd\fR, \fBcpu\-time\fR, \fBcpu\-user\-time\fR, \fBcpu\-kernel\-time\fR, \fBio\-read\fR, \fBio\-write\fR, or \fBpriority\fR.
+The \fBswap\fR column leaves out shared memory.
 .IP "\fB\-\-no\-truncate\-cmdline\fR"
 Show the entire recorded command line (up to 128 KiB) in the \fBcmdline\fR table column, including in \fBtop\fR.
 In trees, append it after the name and keep the selected columns at their usual widths.
@@ -129,7 +131,7 @@ Show direct child processes.
 .IP "\fB\-\-descendants\fR"
 Show the process and its full descendant tree.
 .IP "\fB\-\-open\-files\fR"
-Show open file descriptors, with the size in bytes behind each regular file.
+Show open file descriptors, with the size in bytes behind each regular file if it is known.
 .IP "\fB\-\-threads\fR"
 Show each thread with its state, CPU times in seconds, and name.
 .IP "\fB\-\-network\fR"
@@ -266,6 +268,7 @@ Some details of other users' processes, and of some of your own such as set-user
 \fBCAP_SYS_PTRACE\fR alone is enough for executable paths, working directories, and memory maps.
 Open files, sockets, environments, and disk I/O also need \fBCAP_DAC_READ_SEARCH\fR or \fBCAP_DAC_OVERRIDE\fR.
 In a container, root can lack these capabilities.
+From a rootless container, these details of processes outside it are never readable, not even of your own.
 Command lines and environments can contain passwords; review output before sharing it.
 A process ID can be reused between a check and an action; \fBsignal\fR uses \fBpidfd_open\fR(2) when available, while \fBrenice\fR and \fBaffinity\fR always use the numeric PID.
 .SH EXAMPLES
