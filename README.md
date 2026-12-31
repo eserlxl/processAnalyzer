@@ -55,7 +55,7 @@ processAnalyzer summary                                 # counts by state, threa
 processAnalyzer summary --net-state established         # processes with established connections
 ```
 
-For scripts, these commands accept `--output json` and `--output ndjson`. The extra sections of `show`, such as `--open-files`, exist only in its default text report. With `--watch --output ndjson`, `top` writes one JSON object per ranked process. `system` and `summary` write one per report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, these commands accept `--output json` and `--output ndjson`. Of the two, `--watch` takes only `ndjson`: `top` writes one JSON object per ranked process, `system` and `summary` write one per report. The extra sections of `show`, such as `--open-files`, exist only in its default text report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 
