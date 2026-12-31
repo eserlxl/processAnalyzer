@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case the answer was `File or directory not found`, and `show` ended with status 3 instead of 1.
 - When `top --io` cannot read the counters of another user's process, its note names both capabilities that this takes. `CAP_SYS_PTRACE` alone is not enough.
 - A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
-- When memory runs out while the library lists processes, threads, or open files, a program that uses it gets `std::bad_alloc`, as the API reference says. Before, this could end the program with `std::terminate()`. When a signal interrupts the opening of a folder, the library tries again instead of reporting an error.
+- When memory runs out while the library lists processes, threads, or open files, a program that uses it gets `std::bad_alloc` or an error. Before, this could end the program with `std::terminate()`. When a signal interrupts the opening of a folder, the library tries again instead of reporting an error.
 - When memory runs out, the library no longer returns a part of a list as if it were complete, for example from `getProcessMemoryMaps()` or `getNetworkConnections()`, and `system --output json` no longer prints a cut JSON object with exit status 0. A program that uses the library gets `std::bad_alloc`, and the command ends with status 3.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `top --watch` and `summary --watch` look up the account of `--user` for every report, so they follow one that is created or gets another number in the meantime.
@@ -70,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On 32-bit systems with glibc 2.34 or newer, `formatTimestamp()` accepts times before December 1901 and after January 2038.
 - JSON and NDJSON also write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and functions such as `splitlines()` in Python split an NDJSON record at U+0085, U+2028, and U+2029. Text reports escape U+2028 and U+2029 as well.
 - In a narrow window, `system --watch` shortens a long heading and keeps the number of hidden lines behind it.
-- In a short window, such as half of a split terminal, `system --watch` shows the first sections with values. Before, it showed only the headings of the sections.
+- In a short window, such as half of a split terminal, `system --watch` shows the first sections with values. Before, many or even all headings had no value there.
 - With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
 
 ## [1.0.0] - 2026-12-29
