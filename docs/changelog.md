@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `--count N` for `list`, `name`, and `user` keeps the first N matches after sorting, in every output format and with `--field`.
-- The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot.
+- The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot and the same PID and time namespaces.
 - `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 - `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
 - `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line: one for each process of a `top` ranking, one for a whole report of `system` or `summary`. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--open-file` and `--open-file-regex` filter by the target of an open file descriptor. In the C++ library these are `openFileContains` and `openFileRegex`.
 - `--subtree PID` selects a process and all its descendants in `list`, `name`, `user`, `top`, and `summary`.
 - `show PID --open-files` shows the size of each regular file, also of a deleted one that still fills the disk. In the C++ library this is `sizeBytes` in `OpenFileDescriptorInfo`.
-- When a search with a connection filter finds no process, a note says if a socket matches. A port in use by another user's process no longer looks free. For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON.
+- When a search with a connection filter finds no process, a note says if a socket in the network namespace of `processAnalyzer` matches. A port in use by another user's process no longer looks free. For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON.
 - The column and sort key `swap` give the private memory of a process that is in swap, as `swap_kb` in the machine formats. The vertical report shows it as `Swap Memory`. In the C++ library these are `swapKB` with `swapKnown` in `ProcessInfo`, and `ProcessSortField::swap`.
 
 ### Changed
@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
 - After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
 - When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
+- A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
 - When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
 - `top --watch` and `summary --watch` look up the account of `--user` for every report, so they follow one that is created or gets another number in the meantime.
 - `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.
