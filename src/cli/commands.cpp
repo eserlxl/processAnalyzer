@@ -575,11 +575,12 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
     return ExitStatus::ok;
 }
 
-// The first row holds the headings. A column grows with its longest number.
+// The first row holds the headings. A column grows with its longest entry.
 void printCounterTable(std::ostream& out, const std::vector<std::vector<std::string>>& table,
                        std::size_t nameWidth, std::size_t numberWidth) {
     std::vector<std::size_t> widths(table.front().size(), numberWidth);
     for (const auto& row : table) {
+        nameWidth = std::max(nameWidth, displayWidth(escapeForTerminal(row.front())));
         for (std::size_t i = 1; i < row.size(); ++i) widths[i] = std::max(widths[i], row[i].size());
     }
     std::size_t lineWidth = nameWidth;

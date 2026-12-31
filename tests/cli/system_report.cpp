@@ -211,18 +211,19 @@ TEST(SystemReportTest, PadsNamesByTerminalColumns) {
     disk.mountSource = "/dev/sda";
     report.network.emplace().emplace_back().interfaceName = "किरण";
     report.networkRates.emplace().emplace_back().interfaceName = "किरण";
-    report.diskIo.emplace().emplace_back().deviceName = "सीता";
-    report.diskIoRates.emplace().emplace_back().deviceName = "सीता";
+    report.diskIo.emplace().emplace_back().deviceName = "सीता/सीता";
+    report.diskIoRates.emplace().emplace_back().deviceName = "dev\x1b[31m-red";
 
     const auto text = print(report, /*asJson=*/false);
     EXPECT_TRUE(text.out.contains("/सीता" + std::string(20, ' ') + "/dev/sda\n")) << text.out;
     EXPECT_TRUE(text.out.contains("\nकिरण" + std::string(25, ' ') + "0 ")) << text.out;
     EXPECT_TRUE(text.out.contains("\nकिरण" + std::string(27, ' ') + "0 ")) << text.out;
-    EXPECT_TRUE(text.out.contains("\nसीता" + std::string(24, ' ') + "0 ")) << text.out;
-    EXPECT_TRUE(text.out.contains("\nसीता" + std::string(22, ' ') + "0.0 ")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nसीता/सीता" + std::string(19, ' ') + "0 ")) << text.out;
+    EXPECT_TRUE(text.out.contains("\nDevice" + std::string(17, ' ') + "Reads/s")) << text.out; // 15 columns for the name
+    EXPECT_TRUE(text.out.contains("\ndev\\x1b[31m-red" + std::string(12, ' ') + "0.0 ")) << text.out;
 }
 
-TEST(SystemReportTest, AlignsLargeCounters) {
+TEST(SystemReportTest, AlignsLargeCountersAndLongNames) {
     auto report = unreadableReport();
     report.network = std::vector<NetworkInterfaceStats>{
         {.interfaceName = "eth0", .rxBytes = 1000000000000000, .rxPackets = 30, .rxErrors = 0, .rxDropped = 0,
@@ -254,14 +255,14 @@ TEST(SystemReportTest, AlignsLargeCounters) {
     disks.resize(2);
     disks.front().deviceName = "sda";
     disks.front().sectorsRead = 100000000000000;
-    disks.back().deviceName = "sdb";
+    disks.back().deviceName = "etherd/e10.10p10";
     disks.back().sectorsWritten = 7;
     EXPECT_EQ(print(report, /*asJson=*/false).out,
         "\n=== Disk I/O Stats ===\n"
-        "Device                  Reads         Writes      Rd Sectors     Wr Sectors\n"
-        "---------------------------------------------------------------------------\n"
-        "sda                         0              0 100000000000000              0\n"
-        "sdb                         0              0               0              7\n");
+        "Device                    Reads         Writes      Rd Sectors     Wr Sectors\n"
+        "-----------------------------------------------------------------------------\n"
+        "sda                           0              0 100000000000000              0\n"
+        "etherd/e10.10p10              0              0               0              7\n");
 }
 
 TEST(SystemReportTest, NamesUnreadableParts) {
