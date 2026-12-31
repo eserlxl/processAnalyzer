@@ -124,8 +124,9 @@ The default is 200 ms.
 
 In a container, uptime, load, CPU, memory, disk I/O, and activity are those of the
 whole machine, not the limits of the container, unless a tool such as LXCFS
-replaces these files of `/proc`. The hostname, the OS name, the filesystems, and
-the network interfaces are those that the container sees.
+replaces these files of `/proc` or a time namespace shifts the uptime. The
+hostname, the OS name, the filesystems, and the network interfaces are those that
+the container sees.
 In every format, `system` prints the sections it can read and reports failures
 on standard error. If no section can be read, it prints nothing and exits
 with status 3. When swap is disabled, the text report leaves it out.
