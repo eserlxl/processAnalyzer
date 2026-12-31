@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -49,7 +50,11 @@ namespace {
 class StdoutFdCapture {
 public:
     StdoutFdCapture() { testing::internal::CaptureStdout(); }
-    ~StdoutFdCapture() { (void)testing::internal::GetCapturedStdout(); }
+    // GoogleTest writes the messages of a failed assertion to stdout too.
+    ~StdoutFdCapture() {
+        const auto text = testing::internal::GetCapturedStdout();
+        if (testing::Test::HasFailure()) std::fputs(text.c_str(), stdout);
+    }
 
     StdoutFdCapture(const StdoutFdCapture&) = delete;
     StdoutFdCapture& operator=(const StdoutFdCapture&) = delete;
@@ -569,7 +574,7 @@ TEST_F(UsageSamplingTest, TopByMemoryStreamsOneReportAndRejectsAnIncompleteFrame
     EXPECT_EXIT({
         check();
         mockProc.reset();
-        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+        exitWithAssertions();
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
@@ -974,12 +979,14 @@ TEST_F(CliCommandsTest, EmptyNdjsonRankingNoticesAClosedPipe) {
     ASSERT_EQ(::pipe(pipe.data()), 0);
     const utils::ScopedFd writer(pipe[1]);
     ASSERT_EQ(::close(pipe[0]), 0);
+    int status = 0;
     {
         const StdoutFdCapture captureFd;
         ASSERT_EQ(::dup2(writer.get(), STDOUT_FILENO), STDOUT_FILENO);
         const ScopedCoutBuf redirect(&frames);
-        EXPECT_EQ(runCommand(args, analyzer), ExitStatus::error);
+        status = runCommand(args, analyzer);
     }
+    EXPECT_EQ(status, ExitStatus::error);
     EXPECT_LT(frames.flushes, 2);
     EXPECT_EQ(frames.str(), "");
     EXPECT_TRUE(err.str().contains(std::generic_category().message(EPIPE))) << err.str();
@@ -1312,9 +1319,10 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
     public:
         std::string first;
         int flushes = 0;
+        bool emptyScreen = false;
         int sync() override {
             if (++flushes > maxFlushes) return -1;
-            EXPECT_TRUE(view().ends_with('\n')) << "An empty screen appears before the report";
+            emptyScreen |= !view().ends_with('\n');
             if (!first.empty()) return -1; // stop after the second report
             first = str();
             str("");
@@ -1324,6 +1332,7 @@ TEST_F(WatchFrameTest, SystemFitsTheScreenAndUsesTheNewSizeOnTheNextFrame) {
     } frames;
     const ScopedCoutBuf redirect(&frames);
     EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+    EXPECT_FALSE(frames.emptyScreen) << "An empty screen appears before the report";
     const std::string clear = "\033[2J\033[H";
     const auto checkFrame = [&](std::string_view frame, int rows, std::size_t cols) {
         ASSERT_TRUE(frame.starts_with(clear)) << frame;
@@ -1742,18 +1751,20 @@ TEST_F(CliCommandsTest, WatchIterationsWaitOnlyBetweenReports) {
     for (const int count : {1, 2}) {
         const auto parsed = parseCommand({"summary", "--watch", "1", "--iterations", std::to_string(count)});
         ASSERT_TRUE(parsed);
+        std::chrono::steady_clock::duration elapsed{};
         const auto waitsBetweenReports = [&] {
             StopOnSecondMarkerBuf frames("\n=== Process Summary");
             const ScopedCoutBuf redirect(&frames);
             const auto start = std::chrono::steady_clock::now();
             EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::ok);
-            const auto elapsed = std::chrono::steady_clock::now() - start;
+            elapsed = std::chrono::steady_clock::now() - start;
             EXPECT_EQ(frames.str(), count == 1 ? full : twice);
             EXPECT_GE(elapsed, std::chrono::seconds(count - 1));
             return elapsed < std::chrono::seconds(count);
         };
         // A busy machine can delay a frame.
-        EXPECT_TRUE(waitsBetweenReports() || waitsBetweenReports() || waitsBetweenReports());
+        EXPECT_TRUE(waitsBetweenReports() || waitsBetweenReports() || waitsBetweenReports())
+            << count << " reports took " << std::chrono::floor<std::chrono::milliseconds>(elapsed);
     }
 }
 

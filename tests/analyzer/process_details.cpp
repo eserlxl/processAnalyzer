@@ -295,7 +295,7 @@ TEST(SnapshotTest, OneFreeDescriptorAllowsListingButStopsProcessScans) {
     };
     EXPECT_EXIT({
         scan();
-        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+        exitWithAssertions();
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 

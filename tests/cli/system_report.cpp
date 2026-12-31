@@ -252,17 +252,19 @@ TEST(SystemReportTest, AlignsLargeCountersAndLongNames) {
 
     report = unreadableReport();
     auto& disks = report.diskIo.emplace();
-    disks.resize(2);
-    disks.front().deviceName = "sda";
-    disks.front().sectorsRead = 100000000000000;
-    disks.back().deviceName = "etherd/e10.10p10";
-    disks.back().sectorsWritten = 7;
+    disks.resize(3);
+    disks[0].deviceName = "sda";
+    disks[0].sectorsRead = 100000000000000;
+    disks[1].deviceName = "etherd/e10.10p10";
+    disks[1].sectorsWritten = 7;
+    disks[2].deviceName = "sdb";
     EXPECT_EQ(print(report, /*asJson=*/false).out,
         "\n=== Disk I/O Stats ===\n"
         "Device                    Reads         Writes      Rd Sectors     Wr Sectors\n"
         "-----------------------------------------------------------------------------\n"
         "sda                           0              0 100000000000000              0\n"
-        "etherd/e10.10p10              0              0               0              7\n");
+        "etherd/e10.10p10              0              0               0              7\n"
+        "sdb                           0              0               0              0\n");
 }
 
 TEST(SystemReportTest, NamesUnreadableParts) {

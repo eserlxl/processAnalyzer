@@ -10,9 +10,11 @@
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -676,6 +678,15 @@ bool refuseSystemCalls(const std::vector<unsigned>& calls, unsigned error) {
 bool canRefuseSystemCalls() {
     // Where a filter may be installed, only the missing program is wrong.
     return ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, nullptr) == -1 && errno == EFAULT;
+}
+
+void exitWithAssertions() {
+    const auto& result = *testing::UnitTest::GetInstance()->current_test_info()->result();
+    for (int i = 0; i < result.total_part_count(); ++i) {
+        const auto& part = result.GetTestPartResult(i);
+        std::fputs(std::format("Line {}: {}\n", part.line_number(), part.message()).c_str(), stderr);
+    }
+    ::_exit(result.Failed() ? EXIT_FAILURE : EXIT_SUCCESS);
 }
 
 ChildProcess::ChildProcess() {

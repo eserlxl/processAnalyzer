@@ -28,6 +28,9 @@ inline pid_t currentThreadId() { return static_cast<pid_t>(::syscall(SYS_gettid)
 // False where no filter can be installed.
 [[nodiscard]] bool canRefuseSystemCalls();
 
+// Ends the child of EXPECT_EXIT. GoogleTest shows what such a child writes to stderr, but not its failed assertions.
+[[noreturn]] void exitWithAssertions();
+
 class ProcessBuilder; // Forward declaration
 
 class MockProc {

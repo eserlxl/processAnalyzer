@@ -51,7 +51,7 @@ TEST_F(FileResultTest, ReadsSmallAndEmptyFiles) {
     for (const std::string text : {"Hello, world!\nThis is a test file.", ""}) {
         const fs::path file = testDir / "small.txt";
         writeFixtureFile(file, text);
-        EXPECT_EQ(utils::readTextFile(file), text);
+        EXPECT_EQ(utils::readTextFile(file).value_or("an error"), text);
     }
 }
 
@@ -87,9 +87,9 @@ TEST_F(FileResultTest, ReadsThroughDescriptorZeroAndClosesIt) {
     writeFixtureFile(file, "sample");
     EXPECT_EXIT({
         ::close(STDIN_FILENO);
-        const auto text = utils::readTextFile(file);
-        const bool closed = ::fcntl(STDIN_FILENO, F_GETFD) == -1 && errno == EBADF;
-        ::_exit(text == "sample" && closed ? EXIT_SUCCESS : EXIT_FAILURE);
+        EXPECT_EQ(utils::readTextFile(file).value_or("an error"), "sample");
+        EXPECT_EQ(::fcntl(STDIN_FILENO, F_GETFD), -1) << "The descriptor is still open";
+        exitWithAssertions();
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 

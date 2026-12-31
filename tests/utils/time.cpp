@@ -40,7 +40,7 @@ TEST(TimeUtilsTest, FormatElapsedTime) {
              {86400, "1d 0h 0m 0s"}, {86401, "1d 0h 0m 1s"}, {2628330, "30d 10h 5m 30s"},
          })) {
         SCOPED_TRACE(seconds);
-        EXPECT_EQ(utils::formatElapsedTime(seconds), expected);
+        EXPECT_EQ(utils::formatElapsedTime(seconds).value_or("an error"), expected);
     }
     for (const auto seconds : {-1LL, -100LL}) {
         SCOPED_TRACE(seconds);
@@ -84,8 +84,8 @@ TEST(TimeUtilsTest, FormatTimestampUnix) {
 
 TEST(TimestampRangeTest, FormatsUnixSecondsOutsideSystemClockRange) {
     constexpr long long farFutureSeconds = 20000000000LL;
-    EXPECT_EQ(utils::formatTimestamp(farFutureSeconds), "2603-10-11 11:33:20");
-    EXPECT_EQ(utils::formatTimestamp(distantPastTimestamp), "1000-01-01 00:00:00");
+    EXPECT_EQ(utils::formatTimestamp(farFutureSeconds).value_or("an error"), "2603-10-11 11:33:20");
+    EXPECT_EQ(utils::formatTimestamp(distantPastTimestamp).value_or("an error"), "1000-01-01 00:00:00");
 }
 
 TEST(TimestampRangeTest, RejectsUnixSecondsOutsideCalendarRange) {
@@ -96,8 +96,8 @@ TEST(TimestampRangeTest, RejectsUnixSecondsOutsideCalendarRange) {
 
 TEST(TimestampRangeTest, FormatsTheEarliestTimePoint) {
     using Clock = std::chrono::system_clock;
-    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::min(), "%F %T"), "1677-09-21 00:12:43");
-    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::max(), "%F %T"), "2262-04-11 23:47:16");
+    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::min(), "%F %T").value_or("an error"), "1677-09-21 00:12:43");
+    EXPECT_EQ(utils::formatTimestamp(Clock::time_point::max(), "%F %T").value_or("an error"), "2262-04-11 23:47:16");
 }
 
 TEST(TimeUtilsTest, FormatTimestampChrono) {
@@ -106,8 +106,8 @@ TEST(TimeUtilsTest, FormatTimestampChrono) {
     auto formattedPastStr = utils::formatTimestamp(pastTp, "%Y-%m-%d %H:%M:%S");
     ASSERT_TRUE(formattedPastStr.has_value());
     EXPECT_EQ(formattedPastStr.value(), "1970-01-01 00:00:01");
-    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::time_point(std::chrono::nanoseconds(-1)), "%F %T"),
-              "1969-12-31 23:59:59");
+    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::time_point(std::chrono::nanoseconds(-1)), "%F %T")
+                  .value_or("an error"), "1969-12-31 23:59:59");
 
     // Test a date in the future (e.g., year 2037-12-31 23:59:59)
     auto futureTp = std::chrono::system_clock::from_time_t(timestamp2037End);
@@ -143,9 +143,9 @@ TEST(TimeUtilsTest, TimestampsStayUtcInAnotherTimeZone) {
     ASSERT_EQ(::setenv("TZ", "TST-9", 1), 0);
     ::tzset();
 
-    EXPECT_EQ(utils::formatTimestamp(unixEpochSeconds), "1970-01-01 00:00:00");
-    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::from_time_t(specificDateTimestamp), "%F %T"),
-              "2023-10-27 07:30:00");
+    EXPECT_EQ(utils::formatTimestamp(unixEpochSeconds).value_or("an error"), "1970-01-01 00:00:00");
+    EXPECT_EQ(utils::formatTimestamp(std::chrono::system_clock::from_time_t(specificDateTimestamp), "%F %T")
+                  .value_or("an error"), "2023-10-27 07:30:00");
 
     if (previous) ::setenv("TZ", previous->c_str(), 1);
     else ::unsetenv("TZ");

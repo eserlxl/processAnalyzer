@@ -621,7 +621,7 @@ TEST_F(SocketOwnerTest, UnsharedLookupsFitInMemoryWithManyUnrelatedSockets) {
     };
     EXPECT_EXIT({
         lookup();
-        ::_exit(HasFailure() ? EXIT_FAILURE : EXIT_SUCCESS);
+        exitWithAssertions();
     }, testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
