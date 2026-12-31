@@ -434,7 +434,9 @@ process.
 The tree follows the current parents. When the parent of a worker ends, another
 process, often PID 1, adopts the worker, and the tree no longer includes it. For a
 systemd service, `systemctl status NAME` lists the PIDs of all its processes. Pass
-them to `summary --pid 241,270`.
+them to `summary --pid 241,270`. A program that entered a container later, as with
+`docker exec`, is not below the first process of the container either.
+`docker top NAME` lists the PIDs of both.
 
 Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep, and `list -s T,t` for stopped and traced processes. The
@@ -729,6 +731,10 @@ process (`ps` shows the effective user, which differs for set-user-ID programs
 such as `su`). Account names come from the account database of the system where
 the program runs. In a container that shares another PID namespace, the same
 user ID can have another name or none; `--uid` is exact.
+
+For a process in a container, `exec-path`, `cwd`, open files, and memory maps show
+paths inside the container. On the host, `/proc/PID/root` leads there, so its
+`/usr/bin/python3` is `/proc/PID/root/usr/bin/python3`.
 
 Common `state` letters are `R` (running or runnable), `S` (sleeping), `D`
 (waiting without interruption, often for a disk), `T` (stopped), `t` (stopped by
