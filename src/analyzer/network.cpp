@@ -91,7 +91,7 @@ namespace {
     // Passes the connections of a table to `use`: those with a wanted inode, or all that a program holds.
     void parseNetFile(std::string content, std::string_view protocolName,
                       const std::unordered_set<uint64_t>* wanted, const auto& use) {
-        std::istringstream ss(std::move(content));
+        auto ss = Internal::textStream(std::move(content));
         std::string line;
         if (!std::getline(ss, line)) return;
 

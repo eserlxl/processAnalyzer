@@ -100,7 +100,7 @@ utils::Result<CpuSet> ProcessAnalyzer::getProcessCpuAffinity(int pid) const {
     auto content = Internal::readProcessFile(procPath, pid, "status");
     if (!content) return std::unexpected(content.error());
 
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     static constexpr std::string_view kPrefix = "Cpus_allowed_list:";
     while (std::getline(iss, line)) {

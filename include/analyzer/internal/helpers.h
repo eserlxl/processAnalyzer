@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -101,6 +102,8 @@ bool isResourceExhaustion(const std::error_code& ec);
 // `std::filesystem::directory_iterator` ends the program when it gets no memory for a name.
 utils::Result<void> visitEntries(const std::filesystem::path& path,
                                  const std::function<bool(const char* name, unsigned char type)>& visit);
+// A stream for a text that is read or written in parts. When memory runs out, it throws, so that no part gets lost.
+std::stringstream textStream(std::string text = {});
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(
     const std::filesystem::path& path);
 utils::Result<void> checkDirectory(const std::filesystem::path& path);

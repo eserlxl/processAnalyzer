@@ -76,7 +76,7 @@ bool parseCpuTimes(const std::vector<std::string_view>& fields, SystemCpuStats& 
 // The aggregate "cpu" line and lines with a broken label or time are skipped.
 std::vector<RawCpuLine> parsePerCpuLines(const std::string& content) {
     std::vector<RawCpuLine> result;
-    std::istringstream iss{content};
+    auto iss = Internal::textStream(content);
     std::string line;
     while (std::getline(iss, line)) {
         if (!line.starts_with("cpu")) continue;
@@ -169,7 +169,7 @@ utils::Result<SystemMemoryInfo> ProcessAnalyzer::getSystemMemoryInfo() const {
         {"SwapFree:", &info.swapFreeKB},
     });
 
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     while (std::getline(iss, line)) {
         for (const auto& [label, value] : targets) {
@@ -209,7 +209,7 @@ utils::Result<SystemActivityStats> ProcessAnalyzer::getSystemActivityStats() con
         return std::unexpected(content.error());
     }
     SystemActivityStats stats{};
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     while (std::getline(iss, line)) {
         const auto fields = Internal::splitFields(line);
@@ -260,7 +260,7 @@ utils::Result<SystemCpuStats> ProcessAnalyzer::getSystemCpuStats() const {
         return std::unexpected(content.error());
     }
 
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     while (std::getline(iss, line)) {
         if (!line.starts_with("cpu ")) {
@@ -372,11 +372,11 @@ utils::Result<std::vector<MountPointInfo>> ProcessAnalyzer::getSystemDiskUsage()
     };
     std::vector<MountPointInfo> entries;
     std::unordered_map<std::string, std::size_t> indexByMountPoint;
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     while (std::getline(iss, line)) {
         if (line.empty()) continue;
-        std::istringstream ls(line);
+        auto ls = Internal::textStream(line);
         MountPointInfo mp{};
         // The source can be empty, and only a literal space separates fields.
         if (!std::getline(ls, mp.mountSource, ' ') || !std::getline(ls, mp.mountPoint, ' ') ||
@@ -430,7 +430,7 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
 
     // Kernel version: entire first line of /proc/version
     {
-        std::istringstream ls(*versionContent);
+        auto ls = Internal::textStream(*versionContent);
         std::getline(ls, info.kernelVersion);
         info.kernelVersion = utils::trim(info.kernelVersion);
     }
@@ -447,7 +447,7 @@ utils::Result<SystemInfo> ProcessAnalyzer::getSystemInfo() const {
         osReleaseContent = utils::readTextFile("/etc/os-release");
     }
     if (osReleaseContent) {
-        std::istringstream ls(*osReleaseContent);
+        auto ls = Internal::textStream(*osReleaseContent);
         std::string oLine;
         while (std::getline(ls, oLine)) { // As in a shell that sources the file, the last NAME counts.
             constexpr std::size_t namePrefixLen = 5; // "NAME="

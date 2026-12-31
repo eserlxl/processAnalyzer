@@ -160,6 +160,12 @@ utils::Result<void> visitEntries(const fs::path& path, const std::function<bool(
     return {};
 }
 
+std::stringstream textStream(std::string text) {
+    std::stringstream stream(std::move(text));
+    stream.exceptions(std::ios_base::badbit);
+    return stream;
+}
+
 utils::Result<std::vector<std::pair<int, std::string>>> listNumericDirectories(const fs::path& path) {
     std::vector<std::pair<int, std::string>> entries;
     std::error_code ec;

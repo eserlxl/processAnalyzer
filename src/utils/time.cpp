@@ -60,6 +60,7 @@ static Result<::std::string> formatUtcTimestamp(long long unixTimestamp, const :
     }
 
     ::std::stringstream ss;
+    ss.exceptions(::std::ios_base::badbit); // Lets std::bad_alloc through.
     // Use std::put_time for formatting
     ss << ::std::put_time(&tmBuf, formatStr.c_str());
     if (ss.fail() || ss.view().empty()) {

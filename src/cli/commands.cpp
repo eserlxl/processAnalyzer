@@ -471,7 +471,7 @@ int printSystemJson(const SystemReport& report, std::string_view reportTime = {}
 
     const auto addSection = [&](const auto& result, std::string_view section, const auto& print) {
         if (!check(result, section)) return;
-        std::ostringstream s;
+        auto s = Internal::textStream();
         print(s, *result);
         members.push_back(s.str());
     };
@@ -733,8 +733,8 @@ int runSystem(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
         const auto report = readSystemReport(analyzer, sampleMs);
         if (args.outputFormat) return printSystemJson(report, reportTime, args.outputFormat == "ndjson");
         if (const auto size = args.watchIntervalSeconds ? beginWatchFrame(firstFrame) : std::nullopt) {
-            std::ostringstream text;
-            std::ostringstream errors;
+            auto text = Internal::textStream();
+            auto errors = Internal::textStream();
             const int status = printSystemText(report, text, errors, sampleMs);
             std::cout << fitReport(text.view(), availableRows(*size, errors.view()), size->ws_col);
             if (!errors.view().empty()) std::cerr << errors.view();
@@ -755,9 +755,8 @@ int repeatProcessFrames(const ParsedArguments& args, const ProcessAnalyzer& anal
             std::cerr << "Error reading process snapshot: " << errorMessage(filter.error()) << "\n";
             return ExitStatus::error;
         }
-        std::ostringstream out;
-        out.exceptions(std::ios_base::badbit); // Out of memory: an error is better than a part of the report.
-        std::stringstream notes;
+        auto out = Internal::textStream();
+        auto notes = Internal::textStream();
         const int rc = writeReport(*filter, reportTime, out, notes);
         if (rc == ExitStatus::error) return rc;
 
@@ -1191,9 +1190,7 @@ void printMemoryMaps(const std::vector<MemoryMapInfo>& maps) {
               << ' ' << std::setw(permWidth) << "Perms" << " Pathname\n";
     std::cout << "  " << std::string(separatorWidth, '-') << "\n";
     for (const auto& map : maps) {
-        std::ostringstream range;
-        range << std::hex << map.startAddress << "-" << map.endAddress;
-        std::cout << "  " << std::left << std::setw(addrWidth) << range.str()
+        std::cout << "  " << std::left << std::setw(addrWidth) << std::format("{:x}-{:x}", map.startAddress, map.endAddress)
                   << ' ' << std::setw(permWidth) << escapeForTerminal(map.permissions)
                   << ' ' << escapeForTerminal(map.pathname) << "\n";
     }

@@ -342,7 +342,7 @@ utils::Result<ResourceLimitInfo> ProcessAnalyzer::getProcessResourceLimits(int p
     const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
     ResourceLimitInfo info;
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     std::getline(iss, line); // skip header
     while (std::getline(iss, line)) {
@@ -364,7 +364,7 @@ utils::Result<CgroupInfo> ProcessAnalyzer::getProcessCgroupInfo(int pid) const {
     if (!content) return std::unexpected(content.error());
 
     CgroupInfo info;
-    std::istringstream iss{*content};
+    auto iss = Internal::textStream(*content);
     std::string line;
     while (std::getline(iss, line)) {
         if (line.empty()) continue;
@@ -395,11 +395,11 @@ utils::Result<std::vector<MemoryMapInfo>> ProcessAnalyzer::getProcessMemoryMaps(
     const auto parsingError = std::unexpected(utils::make_error_code(utils::UtilsError::analyzerParsingError));
 
     std::vector<MemoryMapInfo> maps;
-    std::istringstream iss{std::move(*content)};
+    auto iss = Internal::textStream(std::move(*content));
     std::string line;
     while (std::getline(iss, line)) {
         // Each line: "<start>-<end> <perms> <offset> <dev> <inode>[ <pathname>]"
-        std::istringstream ls(line);
+        auto ls = Internal::textStream(line);
         std::string addressRange;
         std::string perms;
         std::string offsetStr;
