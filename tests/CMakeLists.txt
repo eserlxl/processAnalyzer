@@ -45,7 +45,7 @@ add_program_test(DefaultListsProcesses "" 0
     "^PID +USER +NAME +STATE +RSS[(]KB[)] +VM[(]KB[)] +THREADS +CMDLINE *\n[- ]+\n[1-9][0-9]* ")
 add_program_test(ListSucceeds "list;--field;pid" 0 "^[1-9][0-9]*\n")
 add_program_test(NoMatchExitsOne "list;--pid;2147483647;--field;pid" 1 "^$")
-add_program_test(UnknownCommandFails unknown-command 2 "^$" "Error: Unknown command 'unknown-command'.\n")
+add_program_test(UnknownCommandFails unknown-command 2 "^$" "Error: Unknown command 'unknown-command'. Use list, show, pid, name, user, system, top, signal, renice, affinity, summary, or help.\n")
 add_program_test(FailedCommandFails "pid;2147483647" 1 "^$" "Error: no process with PID 2147483647.\n")
 add_test(NAME Program.OutputFailureExitsThree
     COMMAND "${CMAKE_COMMAND}" "-Dprogram=${CMAKE_CROSSCOMPILING_EMULATOR};$<TARGET_FILE:processAnalyzer>"

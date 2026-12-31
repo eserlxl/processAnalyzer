@@ -409,7 +409,8 @@ namespace {
         const bool hasTextOperand = command == "name" || command == "user";
         if (!hasPidOperand && !hasTextOperand && command != "list" && command != "show" && command != "system" &&
             command != "top" && command != "summary") {
-            std::cerr << "Error: Unknown command '" << command << "'.\n";
+            std::cerr << "Error: Unknown command '" << command << "'. Use list, show, pid, name, user, system, top, "
+                         "signal, renice, affinity, summary, or help.\n";
             return false;
         }
         args.command = command;
