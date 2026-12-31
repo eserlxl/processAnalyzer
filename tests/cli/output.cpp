@@ -121,7 +121,7 @@ TEST(OutputTest, TableShowsResidentAndVirtualMemory) {
     printProcessTable({makeProcess()}, {"rss", "vm"}, false);
     const std::string out = testing::internal::GetCapturedStdout();
 
-    EXPECT_TRUE(out.contains("\n2048       4096 ")) << out;
+    EXPECT_TRUE(out.ends_with("\n2048       4096\n")) << out;
 }
 
 TEST(OutputTest, CsvQuotesValuesContainingLineBreaks) {
@@ -342,8 +342,7 @@ TEST(OutputTest, UnknownOwnerAndPathsAreNullOrNaWhileEmptyCmdlineStaysEmpty) {
     testing::internal::CaptureStdout();
     printProcessTable({unknown}, columns, false);
     const auto table = testing::internal::GetCapturedStdout();
-    EXPECT_TRUE(table.ends_with("\nN/A             N/A        N/A                            N/A                            "
-                                "                                        \n")) << table;
+    EXPECT_TRUE(table.ends_with("\nN/A             N/A        N/A                            N/A\n")) << table;
 }
 
 TEST(OutputTest, SortColumnsShowTicksBytesAndKernelPriority) {
@@ -536,7 +535,7 @@ TEST(OutputTest, EveryColumnShowsItsOwnValue) {
         "\n1234     56       1000       alice           bash                      S            2048       4096       1536       3        "
         "bash -c true                             2009-02-13 23:31:30    {:<12} {:<16} "
         "/bin/bash                      -4     /home/alice                    {:<11} {:<16} "
-        "{:<18} 512              640              16      \n",
+        "{:<18} 512              640              16\n",
         startTicks, elapsedText, totalSec, userSec, kernelSec))) << table;
 
     testing::internal::CaptureStdout();
@@ -706,16 +705,16 @@ TEST(OutputTest, ForestShowsSelectedColumnsBeforeTheName) {
         EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
     };
     constexpr std::string_view table =
-        "RSS(KB)    PID      NAME                     \n"
+        "RSS(KB)    PID      NAME\n"
         "---------- -------- -------------------------\n"
         "120        100      parent\n"
         "300        200        worker\n";
     check({"list", "--columns", "rss,pid"}, table);
     check({"name", "e", "--columns", "rss,name,pid"}, table);
     check({"user", "alice", "--columns", "name,rss,pid"}, table);
-    check({"list", "--columns", "name"}, "NAME                     \n-------------------------\nparent\n  worker\n");
+    check({"list", "--columns", "name"}, "NAME\n-------------------------\nparent\n  worker\n");
     check({"list", "--columns", "pid", "--no-truncate-cmdline"},
-          "PID      NAME                     \n-------- -------------------------\n"
+          "PID      NAME\n-------- -------------------------\n"
           "100      parent  parent\n200        worker  worker\n");
 
     mockProc.buildProcess(300).withName("cycleA").withParent(301).withStatusField("VmRSS", "40 kB").create();
@@ -1036,13 +1035,15 @@ TEST(OutputTest, TableSeparatesUntruncatedCmdlineFromNextColumn) {
 
 TEST(OutputTest, TablePadsAndTruncatesUtf8ByDisplayWidth) {
     constexpr std::size_t width = 7;
+    constexpr std::size_t widthWithPid = width + 1 + 8;
     for (const auto& [text, columns] : {std::pair{"सीता", 4}, {"किरण", 4}, {"e\u0301", 1},
                                        {"网", 2}, {"👩‍💻", 4}, {"\u0378", 1}}) {
         SCOPED_TRACE(text);
         EXPECT_EQ(displayWidth(text), columns);
         auto info = makeProcess();
         info.cmdline = text;
-        EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + info.cmdline + std::string(width - columns, ' '));
+        EXPECT_EQ(topTableFields({"cmdline", "pid"}, widthWithPid, &info),
+                  "  " + info.cmdline + std::string(width - columns, ' ') + " 1234");
         const auto prefix = std::string(width - 1 - columns, 'a') + text;
         info.cmdline = prefix + "xy";
         EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + prefix + "~");
@@ -1109,12 +1110,13 @@ TEST(OutputTest, CutsMarksWithoutEndButKeepsFlags) {
     std::string marks = "a";
     for (int i = 0; i < manyMarks; ++i) marks += "\u0301";
     constexpr std::size_t width = 40;
+    constexpr std::size_t pidWidth = 8;
     constexpr std::size_t enough = 1000;
     auto info = makeProcess();
     info.cmdline = marks;
-    const auto cell = topTableFields({"cmdline"}, width, &info);
-    EXPECT_LT(cell.size(), enough);
-    EXPECT_TRUE(cell.ends_with("\u0301~" + std::string(width - 2, ' '))) << cell;
+    const auto row = topTableFields({"cmdline", "pid"}, width + 1 + pidWidth, &info);
+    EXPECT_LT(row.size(), enough);
+    EXPECT_TRUE(row.ends_with("\u0301~" + std::string(width - 2, ' ') + " 1234")) << row;
 
     const auto frame = fitReport("System\nOS: " + marks + "\n", 2, width);
     EXPECT_LT(frame.size(), enough);
@@ -1125,7 +1127,8 @@ TEST(OutputTest, CutsMarksWithoutEndButKeepsFlags) {
     std::string flags;
     for (std::size_t i = 0; i < width / displayWidth(flag); ++i) flags += flag;
     info.cmdline = flags;
-    EXPECT_EQ(topTableFields({"cmdline"}, width, &info), "  " + flags + std::string(width - displayWidth(flags), ' '));
+    EXPECT_EQ(topTableFields({"cmdline", "pid"}, width + 1 + pidWidth, &info),
+              "  " + flags + std::string(width - displayWidth(flags), ' ') + " 1234");
     EXPECT_EQ(fitReport("System\n" + flags + "\n", 2, width), "System\n" + flags + "\n");
 }
 

@@ -1267,9 +1267,9 @@ TEST_F(WatchFrameTest, TopKeepsFullTableOutsideSizedWatchAndWithWholeCommands) {
     const std::string clear = "\033[2J\033[H";
     const std::string heading = "=== Top processes by resident memory ===\n";
     const auto table = [&](const std::string& cmdline) {
-        return heading + "PID           RSS (KB)  CMDLINE" + std::string(33, ' ') + "\n"
+        return heading + "PID           RSS (KB)  CMDLINE\n"
             "200                300  " + cmdline + "\n"
-            "100                120  parent" + std::string(34, ' ') + "\n";
+            "100                120  parent\n";
     };
     const auto full = table(std::string(39, 'x') + "~");
     args.watchIntervalSeconds.reset();

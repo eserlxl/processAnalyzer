@@ -419,6 +419,12 @@ namespace {
         return utils::toUpper(col.name).append(col.unit);
     }
 
+    // In a window where only the text of a row fits, the padding of its last column would take a line of its own.
+    std::string withoutPadding(std::string row) {
+        row.erase(row.find_last_not_of(' ') + 1);
+        return row;
+    }
+
     std::vector<const ColumnSpec*> printTableHeader(const std::vector<std::string>& columns) {
         std::vector<const ColumnSpec*> selected;
         selected.reserve(columns.size());
@@ -429,7 +435,7 @@ namespace {
             appendCell(header, columnTitle(*col), col->width, false);
             appendCell(rule, std::string(col->width, '-'), col->width, false);
         }
-        std::cout << header << '\n' << rule << '\n';
+        std::cout << withoutPadding(std::move(header)) << '\n' << rule << '\n';
         return selected;
     }
 
@@ -470,7 +476,7 @@ std::string topTableFields(const std::vector<std::string>& columns, std::size_t 
         if (process) appendValue(row, *process, col, noTruncateCmdline);
         else appendCell(row, columnTitle(col), col.width, false);
     }
-    return "  " + row;
+    return withoutPadding("  " + row);
 }
 
 void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vector<std::string>& columns, bool noTruncateCmdline) {
@@ -478,7 +484,7 @@ void printProcessTable(const std::vector<ProcessInfo>& processes, const std::vec
 
     const auto selected = printTableHeader(columns);
     for (const auto& info : processes) {
-        std::cout << tableRow(info, selected, noTruncateCmdline) << '\n';
+        std::cout << withoutPadding(tableRow(info, selected, noTruncateCmdline)) << '\n';
     }
 }
 

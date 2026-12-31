@@ -134,7 +134,7 @@ TEST_F(CliCommandsTest, CountLimitsSortedMatches) {
         EXPECT_EQ(commandOutput(mockProc.getPath(), *parsed), expected);
         EXPECT_TRUE(err.str().empty()) << err.str();
     };
-    check({"list", "--max-rss", "400", "--columns", "pid"}, "PID     \n--------\n400     \n200     \n");
+    check({"list", "--max-rss", "400", "--columns", "pid"}, "PID\n--------\n400\n200\n");
     check({"name", "worker", "--columns", "pid", "-o", "csv"}, "pid\n400\n200\n");
     check({"list", "--max-rss", "400", "--columns", "pid", "-o", "json"},
           "[\n  {\n    \"pid\": 400\n  },\n  {\n    \"pid\": 200\n  }\n]\n");
@@ -1492,7 +1492,7 @@ TEST_F(CliCommandsTest, PidUsesSelectedOutput) {
         return out.str();
     };
     // Each of these options replaces the detailed report on its own.
-    EXPECT_TRUE(output().starts_with("PID      NAME  ")) << out.str();
+    EXPECT_TRUE(output().starts_with("PID      NAME\n")) << out.str();
     args.selectedColumns.clear();
     args.singleField = "name";
     EXPECT_EQ(output(), "worker\n");
@@ -1991,7 +1991,7 @@ TEST_F(CliCommandsTest, DescendantsAsTree) {
     expectSuccess();
     EXPECT_TRUE(out.str().ends_with(
         "\nDescendants:\n"
-        "PID      USER            STATE        RSS(KB)    NAME                     \n"
+        "PID      USER            STATE        RSS(KB)    NAME\n"
         "-------- --------------- ------------ ---------- -------------------------\n"
         "100      N/A             R            120        parent\n"
         "200      N/A             R            300          worker\n"
