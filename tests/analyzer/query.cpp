@@ -941,7 +941,7 @@ TEST_F(SortUnknownLastTest, CpuTimeCanExceedSignedTickRange) {
     EXPECT_EQ(sortedPids(ProcessSortField::cpuTime), (std::vector<pid_t>{kHighPid, kLowPid}));
 }
 
-// ── Item 7: cmdlineRegex and executablePathRegex filter tests ──────────────
+// ── cmdlineRegex and executablePathRegex filter tests ──────────────────────
 
 TEST(QueryCmdlineRegexFilter, FilterByCmdlineRegexMatchesSubset) {
     constexpr pid_t kPidA = 830;
@@ -1151,7 +1151,7 @@ TEST_F(QueryUidUserFilterTest, FilterByUidFilterNoMatch) {
     EXPECT_TRUE(result.value().empty());
 }
 
-// Item 4 — userFilter integration (uses username string match)
+// The user filter compares the name as text.
 TEST_F(QueryUidUserFilterTest, FilterByUserFilterMatches) {
     ProcessFilter filter;
     filter.userFilter = "100";

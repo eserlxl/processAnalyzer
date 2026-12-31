@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "gtest/gtest.h"
-#include "utils/testing_framework.h" // Assuming MockProc is defined here
+#include "utils/testing_framework.h" // For MockProc
 #include <sstream>
 #include <optional>
 #include <vector>
@@ -15,36 +15,36 @@ namespace fs = std::filesystem;
 namespace {
 
 // Define constants for common magic numbers
-[[maybe_unused]] constexpr unsigned long kbInBytes = 1024;
-[[maybe_unused]] constexpr unsigned long mbInBytes = 1024 * kbInBytes;
-[[maybe_unused]] constexpr int sixteenGB = 16;
-[[maybe_unused]] constexpr int eightGB = 8;
-[[maybe_unused]] constexpr int twoGB = 2;
+constexpr unsigned long kbInBytes = 1024;
+constexpr unsigned long mbInBytes = 1024 * kbInBytes;
+constexpr int sixteenGB = 16;
+constexpr int eightGB = 8;
+constexpr int twoGB = 2;
 
 
 // Constants for test values
-[[maybe_unused]] constexpr unsigned long totalMemMb = 1024;
-[[maybe_unused]] constexpr unsigned long freeMemMb = 512;
+constexpr unsigned long totalMemMb = 1024;
+constexpr unsigned long freeMemMb = 512;
 
-[[maybe_unused]] constexpr unsigned long long user100 = 100;
-[[maybe_unused]] constexpr unsigned long long idle200 = 200;
-[[maybe_unused]] constexpr unsigned long long ctxt5000 = 5000;
-[[maybe_unused]] constexpr unsigned long long processes10 = 10;
-[[maybe_unused]] constexpr unsigned long long user200 = 200;
-[[maybe_unused]] constexpr unsigned long long idle400 = 400;
-[[maybe_unused]] constexpr double uptimeSec = 1234.56;
-[[maybe_unused]] constexpr double idleSec = 789.01;
-[[maybe_unused]] constexpr unsigned long long rxBytes1000 = 1000;
-[[maybe_unused]] constexpr unsigned long long txBytes2000 = 2000;
+constexpr unsigned long long user100 = 100;
+constexpr unsigned long long idle200 = 200;
+constexpr unsigned long long ctxt5000 = 5000;
+constexpr unsigned long long processes10 = 10;
+constexpr unsigned long long user200 = 200;
+constexpr unsigned long long idle400 = 400;
+constexpr double uptimeSec = 1234.56;
+constexpr double idleSec = 789.01;
+constexpr unsigned long long rxBytes1000 = 1000;
+constexpr unsigned long long txBytes2000 = 2000;
 
 // Constants for magic numbers in tests
-[[maybe_unused]] constexpr unsigned long long memTotalDefault = 10000;
-[[maybe_unused]] constexpr unsigned long long userDefault = 999;
-[[maybe_unused]] constexpr unsigned long long rxBytesDefault = 100;
-[[maybe_unused]] constexpr unsigned long long memTotalInterleaved = 1000;
-[[maybe_unused]] constexpr unsigned long long memFreeInterleaved = 500;
-[[maybe_unused]] constexpr double uptimeInterleaved = 100.0;
-[[maybe_unused]] constexpr double idleTimeInterleaved = 50.0;
+constexpr unsigned long long memTotalDefault = 10000;
+constexpr unsigned long long userDefault = 999;
+constexpr unsigned long long rxBytesDefault = 100;
+constexpr unsigned long long memTotalInterleaved = 1000;
+constexpr unsigned long long memFreeInterleaved = 500;
+constexpr double uptimeInterleaved = 100.0;
+constexpr double idleTimeInterleaved = 50.0;
 
 // Helper to read file content for verification
 std::optional<std::string> readFileContent(const fs::path& filePath) {

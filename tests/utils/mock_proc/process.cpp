@@ -3,7 +3,7 @@
 
 #include "analyzer/core.h"
 #include "gtest/gtest.h"
-#include "utils/testing_framework.h" // Assuming MockProc is defined here
+#include "utils/testing_framework.h" // For MockProc
 #include <sstream>
 #include <optional>
 #include <vector>
@@ -267,7 +267,7 @@ TEST_F(MockProcTest, CreateStat) {
     }
 }
 
-// --- New addProcess tests ---
+// --- addProcess Tests ---
 
 TEST_F(MockProcTest, AddProcessMinimal) {
     const int testPid = 200;

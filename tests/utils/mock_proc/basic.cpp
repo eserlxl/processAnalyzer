@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "gtest/gtest.h"
-#include "utils/testing_framework.h" // Assuming MockProc is defined here
+#include "utils/testing_framework.h" // For MockProc
 #include <sstream>
 #include <memory>
 #include <optional>
