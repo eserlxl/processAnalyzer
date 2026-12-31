@@ -951,14 +951,20 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
             return info;
         };
 
-        const auto fieldWidth = asJson ? 0 : widthOfFields();
+        auto fieldWidth = asJson ? 0 : widthOfFields();
+        // A window too narrow for the longest name (15 letters) has no room for the CPU share beside the rates.
+        const bool showCpu = !args.topByIo || fieldWidth >= 15;
+        if (!showCpu) fieldWidth += cpuWidth + 1;
+        const auto cpuField = [&](std::string_view text) {
+            return showCpu ? std::format("{}{:>{}}", args.topByIo ? " " : "", text, cpuWidth) : "";
+        };
         if (!asJson) {
             out << title << (args.topByIo ? "disk I/O" : "CPU") << " (" << sample.count() << " ms sample) ===\n"
                 << std::left << std::setw(pidWidth) << "PID" << ' ' << std::right;
             if (args.topByIo) {
-                out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s" << ' ';
+                out << std::setw(ioWidth) << "Read B/s" << ' ' << std::setw(ioWidth) << "Write B/s";
             }
-            out << std::setw(cpuWidth) << "CPU%" << topTableFields(columns, fieldWidth) << "\n";
+            out << cpuField("CPU%") << topTableFields(columns, fieldWidth) << "\n";
         }
         const std::string unknownRate = asJson ? "null" : "N/A";
         std::size_t shown = 0;
@@ -983,9 +989,9 @@ int runTop(const ParsedArguments& args, const ProcessAnalyzer& analyzer) {
                 out << std::left << std::setw(pidWidth) << u.pid << ' ' << std::right;
                 if (args.topByIo) {
                     out << std::setw(ioWidth) << rateText(u.readBytesPerSec)
-                        << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec) << ' ';
+                        << ' ' << std::setw(ioWidth) << rateText(u.writeBytesPerSec);
                 }
-                out << std::setw(cpuWidth) << std::fixed << std::setprecision(1) << u.cpuPercentage
+                out << cpuField(std::format("{:.1f}", u.cpuPercentage))
                     << topTableFields(columns, fieldWidth, &*info, args.noTruncateCmdline) << "\n";
             }
             ++shown;

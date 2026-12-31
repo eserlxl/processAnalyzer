@@ -1173,6 +1173,34 @@ TEST_F(WatchFrameTest, TopColumnsWorkWithWatch) {
     }
 }
 
+TEST_F(WatchFrameTest, NarrowDiskRankingShowsTheNameInsteadOfTheCpuShare) {
+    constexpr const char* longestName = "fifteen-letters";
+    mockProc.buildProcess(workerPid).withName(longestName).withCmdline({std::string(100, 'x')}).withIoStats({}).create();
+    args.command = "top";
+    args.topByIo = true;
+    args.sampleDurationMs = 1;
+    const auto expectInWindow = [&](unsigned short windowWidth, const std::string& text) {
+        setWindow(24, windowWidth);
+        StopOnSecondMarkerBuf screen("=== Top processes by ");
+        const ScopedCoutBuf capture(&screen);
+        EXPECT_EQ(runOnTerminal(), ExitStatus::error);
+        EXPECT_TRUE(screen.str().contains(text)) << "Expected in " << windowWidth << " columns:\n" << text << "in:\n" << screen.str();
+    };
+    const std::string rates = std::format("{:<8} {:>13} {:>13}", "PID", "Read B/s", "Write B/s");
+    const std::string row = std::format("{:<8} {:>13} {:>13}", workerPid, 0, 0);
+    expectInWindow(61, std::format("{}    CPU%  NAME\n{}     0.0  {}\n", rates, row, longestName));
+    for (const unsigned short windowWidth : {60, 53}) {
+        expectInWindow(windowWidth, std::format("{}  NAME\n{}  {}\n", rates, row, longestName));
+    }
+    // The state takes 12 of the 22 columns that are left.
+    args.selectedColumns = {"cmdline", "state"};
+    expectInWindow(60, std::format("{}  {}~ R\n", row, std::string(8, 'x')));
+
+    args.selectedColumns.clear();
+    args.topByIo = false;
+    expectInWindow(30, "    CPU%  NAME\n");
+}
+
 TEST_F(WatchFrameTest, TopFitsEveryRankingAfterSampling) {
     constexpr int processes = 30;
     for (int pid = parentPid; pid < parentPid + processes - 1; ++pid) {

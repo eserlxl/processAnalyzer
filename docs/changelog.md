@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
 - `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
 - `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line: one for each process of a `top` ranking, one for a whole report of `system` or `summary`. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
-- `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON.
+- `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON. A `--watch` frame in a window narrower than 61 columns keeps that room for the names.
 - `summary --watch [SECONDS]` repeats the counts and totals as text or NDJSON.
 - `--iterations N` ends `--watch` after N reports.
 - `--local-addr` and `--local-addr-regex` filter by the local address of a connection. In the C++ library these are `localAddressContains` and `localAddressRegex`.
