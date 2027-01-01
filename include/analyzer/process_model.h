@@ -24,7 +24,6 @@ struct ProcessInfo {
     std::string state = "?";        // State letter as in ps, such as "R", "S" or "Z"
     long long residentMemoryKB = 0;
     long long virtualMemoryKB = 0;
-    long long swapKB = 0;           // Private memory in swap, without shared memory
     long threadCount = 0;
     std::string cmdline;
 
@@ -41,9 +40,10 @@ struct ProcessInfo {
     int nice = 0;                   // Nice value (stat field 19), from -20 to 19
     // False when the values could not be read; they are only placeholders then.
     bool uidKnown = false;          // uid and username
-    bool swapKnown = false;         // swapKB
     bool ioAvailable = false;       // ioReadBytes and ioWriteBytes
     bool startTimeKnown = false;    // startTimeUnix and elapsedSeconds
+    bool swapKnown = false;         // swapKB
+    long long swapKB = 0;           // Private memory in swap, without shared memory
 };
 
 enum class ProcessUsageMode : std::uint8_t { cpu, diskIo, cpuAndIo };
@@ -51,7 +51,7 @@ enum class ProcessUsageMode : std::uint8_t { cpu, diskIo, cpuAndIo };
 struct ProcessUsage {
     int pid;
     long long startTimeTicks;
-    double cpuPercentage = 0.0; // Share of one CPU: four busy threads give 400
+    double cpuPercentage = 0.0; // Percentage of one CPU: 400 means that four CPUs were busy
     long long readBytesPerSec = 0;
     long long writeBytesPerSec = 0;
     bool ioAvailable = false;
@@ -137,10 +137,6 @@ struct ProcessFilter {
     std::optional<std::regex> cmdlineRegex = std::nullopt;
     std::optional<std::string> executablePathContains = std::nullopt;
     std::optional<std::regex> executablePathRegex = std::nullopt;
-    std::optional<std::string> currentWorkingDirectoryContains = std::nullopt;
-    std::optional<std::regex> currentWorkingDirectoryRegex = std::nullopt;
-    std::optional<std::string> openFileContains = std::nullopt;
-    std::optional<std::regex> openFileRegex = std::nullopt;
 
     std::optional<uint32_t> uidFilter = std::nullopt;
     std::optional<int> minPriority = std::nullopt;
@@ -164,6 +160,10 @@ struct ProcessFilter {
 
     std::optional<ProcessPredicate> customPredicate = std::nullopt;
     std::optional<pid_t> pidFilter = std::nullopt;
+    std::optional<std::string> currentWorkingDirectoryContains = std::nullopt;
+    std::optional<std::regex> currentWorkingDirectoryRegex = std::nullopt;
+    std::optional<std::string> openFileContains = std::nullopt;
+    std::optional<std::regex> openFileRegex = std::nullopt;
 };
 
 enum class ProcessSortField : std::uint8_t {
