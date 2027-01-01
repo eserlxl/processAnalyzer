@@ -152,13 +152,13 @@ struct ProcessFilter {
     struct NetworkFilterCriteria {
         std::optional<uint16_t> localPort;
         std::optional<uint16_t> remotePort;
-        std::optional<std::string> localAddressContains;
-        std::optional<std::regex> localAddressRegex;
         std::optional<std::string> remoteAddressContains; // Substring match
         std::optional<std::regex> remoteAddressRegex;    // Regex match
         std::optional<SocketType> socketType;
         std::optional<AddressFamily> addressFamily;
         std::optional<std::string> state;    // Exact name in capital letters, such as "LISTEN" or "ESTABLISHED"
+        std::optional<std::string> localAddressContains;
+        std::optional<std::regex> localAddressRegex;
     };
     std::optional<NetworkFilterCriteria> networkConnectionFilter = std::nullopt;
 

@@ -114,7 +114,7 @@ Each function reads its counters, sleeps for `duration` and reads them again. Ra
 | Case-sensitive substring or regular expression | `nameContains`, `nameRegex`, `cmdlineContains`, `cmdlineRegex`, `executablePathContains`, `executablePathRegex`, `currentWorkingDirectoryContains`, `currentWorkingDirectoryRegex` |
 | Inclusive bounds | `minThreads`, `maxThreads`, `minPriority`, `maxPriority`, `minResidentMemoryKB`, `maxResidentMemoryKB`, `minVirtualMemoryKB`, `maxVirtualMemoryKB` |
 | One open descriptor target must match both supplied conditions | `openFileContains`, `openFileRegex` |
-| One socket must match all supplied criteria | `networkConnectionFilter` with `localPort`, `remotePort`, `localAddressContains`, `localAddressRegex`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily` or `state` |
+| One socket must match all supplied criteria | `networkConnectionFilter` with `localPort`, `remotePort`, `remoteAddressContains`, `remoteAddressRegex`, `socketType`, `addressFamily`, `state`, `localAddressContains` or `localAddressRegex` |
 | Caller-supplied test on a `ProcessInfo` | `customPredicate` |
 
 `userFilter` compares the whole `username` of a record, which is the account name if there is one. For a user ID, use `uidFilter`.
