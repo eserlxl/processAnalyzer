@@ -7,6 +7,7 @@
 #include "utils/testing_framework.h" // For MockProc
 
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <generator>
 #include <memory>
@@ -82,7 +83,8 @@ TEST_F(StreamTest, ReadsEachRecordWhenItIsAskedFor) {
 }
 
 TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
-    mockProc->createFileAt("stat", "btime 1700000000\n");
+    static constexpr std::time_t bootTime = 1700000000; // The records start with the system.
+    mockProc->createFileAt("stat", "btime " + std::to_string(bootTime) + "\n");
 
     const auto checkElapsedTime = [](const char* streamName, std::generator<ProcessInfo> records) {
         SCOPED_TRACE(streamName);
@@ -91,7 +93,7 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
         ASSERT_NE(it, records.end());
         const auto& first = *it;
         ASSERT_TRUE(first.startTimeKnown);
-        const auto firstStartTime = first.startTimeUnix;
+        EXPECT_EQ(first.startTimeUnix, bootTime);
         const auto firstElapsedSeconds = first.elapsedSeconds;
 
         std::this_thread::sleep_for(pause);
@@ -99,7 +101,7 @@ TEST_F(StreamTest, ElapsedTimeBelongsToTheMomentOfEachRecord) {
         ASSERT_NE(it, records.end());
         const auto& second = *it;
         ASSERT_TRUE(second.startTimeKnown);
-        ASSERT_EQ(second.startTimeUnix, firstStartTime);
+        ASSERT_EQ(second.startTimeUnix, bootTime);
         EXPECT_GT(second.elapsedSeconds, firstElapsedSeconds);
         // A busy machine can take its time between the two readings.
         const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());

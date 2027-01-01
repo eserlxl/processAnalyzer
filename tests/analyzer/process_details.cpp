@@ -14,8 +14,10 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -1011,30 +1013,40 @@ TEST_F(HierarchyScanTest, DescendantsScanOnce) {
         // Close events keep consecutive opens from being coalesced into one event.
         return ::inotify_add_watch(notifications.get(), (mockRootPath / file).c_str(), IN_OPEN | IN_CLOSE_NOWRITE);
     };
+    const int folder = watchFile("");
     const int bootTime = watchFile("stat");
     const int unrelated = watchFile("60/stat"); // An unrelated process has no other file read.
-    ASSERT_GE(std::min({bootTime, unrelated, watchFile("60/status")}), 0);
+    ASSERT_GE(std::min({folder, bootTime, unrelated, watchFile("60/status")}), 0);
 
-    auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
-    ASSERT_TRUE(descendants.has_value());
-    EXPECT_EQ(pidsInOrder(*descendants),
-              (std::vector<pid_t>{childLow, childHigh, grandLow, grandHigh}));
-
+    const std::map<int, int> once{{folder, 1}, {bootTime, 1}, {unrelated, 1}};
     std::map<int, int> opens;
-    while (true) {
-        inotify_event event{};
-        const auto size = ::read(notifications.get(), &event, sizeof(event));
-        if (size < 0 && errno == EAGAIN) break;
-        ASSERT_EQ(size, static_cast<ssize_t>(sizeof(event)));
-        if ((event.mask & IN_OPEN) != 0U) ++opens[event.wd];
+    // A program that searches the temporary folder opens this one as well.
+    for (int attempts = 5; opens != once && attempts > 0; --attempts) {
+        const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(rootPid);
+        ASSERT_TRUE(descendants.has_value());
+        EXPECT_EQ(pidsInOrder(*descendants),
+                  (std::vector<pid_t>{childLow, childHigh, grandLow, grandHigh}));
+
+        opens.clear();
+        alignas(inotify_event) std::array<char, 4096> buffer{};
+        ssize_t size = 0;
+        while ((size = ::read(notifications.get(), buffer.data(), buffer.size())) > 0) {
+            inotify_event event{};
+            for (std::size_t offset = 0; std::cmp_less(offset, size); offset += sizeof(event) + event.len) {
+                std::memcpy(&event, buffer.data() + offset, sizeof(event));
+                // An event with a name is about an entry of the folder.
+                if (event.len == 0 && (event.mask & IN_OPEN) != 0U) ++opens[event.wd];
+            }
+        }
+        ASSERT_EQ(errno, EAGAIN);
     }
-    EXPECT_EQ(opens, (std::map<int, int>{{bootTime, 1}, {unrelated, 1}}));
+    EXPECT_EQ(opens, once);
 
     // A root that has ended needs no scan, and an empty result no boot time.
     for (const auto& [root, unneeded] : {std::pair{70, "60/stat"}, std::pair{70, "stat"}, std::pair{grandHigh, "stat"}}) {
         const utils::ScopedFd watch(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
         ASSERT_GE(::inotify_add_watch(watch.get(), (mockRootPath / unneeded).c_str(), IN_OPEN), 0);
-        descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(root);
+        const auto descendants = ProcessAnalyzer(mockRootPath).getAllDescendantProcesses(root);
         ASSERT_TRUE(descendants.has_value());
         EXPECT_TRUE(descendants->empty());
         inotify_event event{};

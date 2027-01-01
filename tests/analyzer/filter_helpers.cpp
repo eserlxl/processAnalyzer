@@ -351,7 +351,9 @@ TEST(FilterHelpersTest, FiltersMatchNoMoreThanTheyName) {
     EXPECT_FALSE(matches(&Criteria::remotePort, kSshPort));
     EXPECT_FALSE(matches(&Criteria::socketType, SocketType::udp));
     EXPECT_FALSE(matches(&Criteria::addressFamily, AddressFamily::iPv4));
+    EXPECT_TRUE(matches(&Criteria::state, "CLOSE_WAIT"));
     EXPECT_FALSE(matches(&Criteria::state, "CLOSE"));
+    EXPECT_FALSE(matches(&Criteria::state, "close_wait"));
     EXPECT_FALSE(matches(&Criteria::remoteAddressContains, "127.0.0.1"));
     EXPECT_TRUE(matches(&Criteria::remoteAddressContains, "10.0.0")); // not only from the start
 }

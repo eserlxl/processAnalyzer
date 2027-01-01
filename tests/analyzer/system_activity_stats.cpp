@@ -23,9 +23,10 @@ using namespace process_analyzer;
 
 class GetSystemActivityStatsTest : public ::testing::Test {
 protected:
-    static constexpr unsigned long long kCtxt = 54321;
-    static constexpr unsigned long long kProcesses = 678;
-    static constexpr unsigned long long kIntrTotal = 1000000;
+    // The counters run since boot and soon need more than 32 bits.
+    static constexpr unsigned long long kCtxt = 54321000000;
+    static constexpr unsigned long long kProcesses = 6780000000;
+    static constexpr unsigned long long kIntrTotal = 10000000000;
 
     MockProc mockProc{"mock_proc_activity_test"};
     ProcessAnalyzer analyzer{mockProc.getPath()};
@@ -47,9 +48,9 @@ TEST_F(GetSystemActivityStatsTest, ParsesCtxtAndProcesses) {
 TEST_F(GetSystemActivityStatsTest, ParsesInterruptsTotal) {
     mockProc.createFileAt("stat",
         "cpu  100 0 50 800 0 0 0 0 0 0\n"
-        "intr 1000000 500 200 300\n"
-        "ctxt 54321\n"
-        "processes 678\n");
+        "intr 10000000000 500 200 300\n"
+        "ctxt 54321000000\n"
+        "processes 6780000000\n");
 
     auto result = analyzer.getSystemActivityStats();
     ASSERT_TRUE(result.has_value());
@@ -186,8 +187,8 @@ TEST_F(SystemRatesTest, PerCpuUsageMatchesByIdWhenCpuGoesOfflineAndNewCpuAppears
     const std::string sample2 =
         "cpu  730 0 20 2900 20 0 0 0 0 0\n"
         "cpu0 120 0 20 920 20 0 0 0 0 0\n"
-        "cpu2 400 0 0 600 0 0 0 0 0 0\n"
-        "cpu10 510 0 0 990 0 0 0 0 0 0\n";
+        "cpu10 510 0 0 990 0 0 0 0 0 0\n" // one line further up than before
+        "cpu11 400 0 0 600 0 0 0 0 0 0\n";
 
     constexpr auto noWait = std::chrono::milliseconds::zero();
     double elapsed = 0.0;

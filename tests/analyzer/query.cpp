@@ -106,6 +106,8 @@ TEST_F(QueryProcessesTest, SortDescendingByNameWithEqualKeys) {
 }
 
 TEST_F(QueryProcessesTest, FilterByNameContains) {
+    mockProc->createCmdline(kPidAlphaA, {"renamed"}); // The command line does not count.
+    mockProc->createCmdline(kPidBravo, {"alpha"});
     ProcessFilter filter;
     filter.nameContains = "alpha";
     auto result = analyzer.queryProcesses(filter, ProcessSortField::pid, SortOrder::asc);
