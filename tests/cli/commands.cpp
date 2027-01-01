@@ -551,13 +551,17 @@ TEST_F(CommandLineFilterTest, EachConnectionFilterSelectsItsProcess) {
     check("--remote-addr", "::FFFF:192", tcp6Pid);
     check("--remote-addr", "ABCD:CDAB:0:0:0:0:0200:2", udp6Pid);
     check("--remote-addr-regex", R"(^10\.)", workerPid);
+    // Only the plain texts are converted to lowercase. [^A-Z] accepts these letters unless a pattern is converted too
+    // or ignores case.
+    check("--remote-addr-regex", "^[^A-Z]{4}:", udp6Pid);
+    check("--local-addr-regex", "^[^A-Z]{4}:", udp6Pid);
     check("--net-protocol", "tcp", parentPid);
     check("--net-protocol", "udp", workerPid);
     check("--net-protocol", "tcp6", tcp6Pid);
     check("--net-protocol", "udp6", udp6Pid);
     check("--net-state", "listen", parentPid);
     check("--open-file", "socket:[10002]", workerPid);
-    check("--open-file-regex", R"(^socket:\[10003\]$)", tcp6Pid);
+    check("--open-file-regex", R"(^[^A-Z]ocket:\[10003\]$)", tcp6Pid);
 
     mockProc->buildProcess(500).withFd(3, "pipe:[10005]").create();
     for (const auto& [protocols, pids] : std::to_array<std::pair<const char*, const char*>>({
@@ -717,11 +721,12 @@ TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
         {.option = "--max-threads", .value = "1", .pid = parentPid},
         {.option = "--min-priority", .value = "20", .pid = parentPid},
         {.option = "--max-priority", .value = "19", .pid = workerPid},
-        {.option = "--name-regex", .value = "^worker$", .pid = workerPid},
-        {.option = "--cmdline-regex", .value = "batch$", .pid = workerPid},
-        {.option = "--exec-path-regex", .value = "manager$", .pid = parentPid},
+        // [^A-Z] accepts no letter at all once a pattern ignores case.
+        {.option = "--name-regex", .value = "^[^A-Z]orker$", .pid = workerPid},
+        {.option = "--cmdline-regex", .value = "[^A-Z]atch$", .pid = workerPid},
+        {.option = "--exec-path-regex", .value = "[^A-Z]anager$", .pid = parentPid},
         {.option = "--cwd", .value = "srv", .pid = workerPid},
-        {.option = "--cwd-regex", .value = "work$", .pid = workerPid},
+        {.option = "--cwd-regex", .value = "[^A-Z]ork$", .pid = workerPid},
     });
     for (const auto& [option, value, pid] : cases) {
         SCOPED_TRACE(option);
