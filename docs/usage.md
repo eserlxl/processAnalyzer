@@ -150,7 +150,7 @@ share of one CPU, here over a sample of 500 ms.
 ./processAnalyzer top
 ```
 
-100% means one CPU was busy the whole time, and a process with four busy threads shows
+100% means one CPU was busy the whole time, and a process that keeps four CPUs busy shows
 400%. There is no upper limit. `ps` uses the same scale, but shows the average since the
 start of the process. By contrast, `system` reports the whole machine from 0 to 100% and
 each CPU from 0 to 100%; on a four-CPU machine, 400% in `top` matches 100% total in
@@ -663,7 +663,8 @@ Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status
 when nothing matches. If one of these is a likely reason, a note on standard error names it:
 
 - a filter text that looks like a pattern, or an option that was taken as the text;
-- a host name, a network, or a port in the text of an address filter;
+- a host name such as `example.org`, a network such as `10.0.0.0/8`, or a port such as
+  `:443` in the text of an address filter;
 - a connection state that no process can have;
 - an unknown account, or a name longer than 15 bytes;
 - a search for `tcp` or `udp` that only an IPv6 socket matches;
@@ -927,7 +928,7 @@ It prints the other sections and exits with status 3.
 | `--maps` | Show memory mappings: hexadecimal address range (end excluded), permissions (read, write, execute, then `p` for private or `s` for shared), and a file path, a label such as `[heap]`, or nothing. |
 | `--limits` | Show resource limits (soft/hard limits for CPU, memory, files, etc.). |
 | `--cgroup` | Show cgroup membership (id, controllers, hierarchy path). |
-| `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of one CPU over the time between `stat` reads, with no upper limit (100% per busy CPU, 400% for four busy threads), unlike `system`'s 0–100% total for the whole machine. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
+| `--perf [ms]` | Wait once between scans (default 200 ms). The CPU share is a percentage of one CPU over the time between `stat` reads, with no upper limit (100% per busy CPU), unlike `system`'s 0–100% total for the whole machine. I/O rates are the increases in `read_bytes` and `write_bytes` divided by the seconds between `io` reads. Cancelled writes count. I/O shows `N/A` if either read fails. |
 
 ### General Options
 

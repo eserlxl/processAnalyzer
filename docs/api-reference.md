@@ -64,7 +64,7 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 Both `stat` reads must succeed and agree on PID and start ticks. A live process with an unreadable record can be missing. A zombie can still appear in the results until its parent collects it.
 
-`cpuPercentage` is a percentage of one CPU, never below 0 and with no upper limit: 100 means one CPU was busy the whole time, and four busy threads show 400. By contrast, `getSystemCpuUsage()` reports 0–100% of the whole machine and `getPerCpuUsage()` reports 0–100% of each CPU, so on a machine with N CPUs a process at N × 100% matches 100% total system CPU.
+`cpuPercentage` is a percentage of one CPU, never below 0 and with no upper limit: 100 means one CPU was busy the whole time, and 400 means four CPUs were. By contrast, `getSystemCpuUsage()` reports 0–100% of the whole machine and `getPerCpuUsage()` reports 0–100% of each CPU, so on a machine with N CPUs a process at N × 100% matches 100% total system CPU.
 
 For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads and clock ticks per second. It does not read `/proc/stat`, so it still works when that file is hidden.
 
