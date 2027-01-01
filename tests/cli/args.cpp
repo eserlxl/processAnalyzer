@@ -732,7 +732,8 @@ TEST(ArgsTest, ParseCommandLineRejectsOutOfRangePositionalPid) {
 }
 
 TEST(ArgsTest, ParseCommandLineRejectsOutOfRangePpid) {
-    ASSERT_FALSE(parseCommand({"list", "--ppid", "-9223372036854775807"}));
+    EXPECT_FALSE(parseCommand({"list", "--ppid", "-9223372036854775807"}));
+    EXPECT_FALSE(parseCommand({"list", "--ppid", "4294967297"})); // 1 in 32 bits.
 }
 
 TEST(ArgsTest, ParseNumericLimits) {

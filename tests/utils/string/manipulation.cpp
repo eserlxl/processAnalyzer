@@ -67,8 +67,7 @@ TEST(StringManipulationTest, ToLowerEmptyString) {
 }
 
 TEST(StringManipulationTest, ToLowerNonASCII) {
-    // Should not change non-ASCII characters
-    EXPECT_EQ(utils::toLower("Grüße"), "grüße"); // 'ü' is not in A-Z,a-z
+    EXPECT_EQ(utils::toLower("GRÜN Größe"), "grÜn größe"); // 'Ü' and 'ö' are not converted as they are non-ASCII.
 }
 
 // --- toUpper ---
