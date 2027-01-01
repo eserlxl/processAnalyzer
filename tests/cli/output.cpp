@@ -662,8 +662,7 @@ TEST(JsonEscapeTest, ShortControlEscapes) {
 }
 
 TEST(JsonEscapeTest, LowControlBytesUseUnicodeEscape) {
-    EXPECT_EQ(jsonEscape(std::string(1, '\0')), "\\u0000");
-    EXPECT_EQ(jsonEscape(std::string(1, '\x1f')), "\\u001f");
+    EXPECT_EQ(jsonEscape(std::string("\0\x01\x1f", 3)), "\\u0000\\u0001\\u001f");
 }
 
 TEST(JsonEscapeTest, ControlsAndLineEndsOutsideAsciiAreEscaped) {
@@ -1137,8 +1136,11 @@ TEST(OutputTest, CutsMarksWithoutEndButKeepsFlags) {
 }
 
 TEST(OutputTest, DisplayWidthRestoresThreadLocale) {
+    const auto own = ::newlocale(LC_CTYPE_MASK, "C", nullptr);
+    const auto before = ::uselocale(own);
     EXPECT_EQ(displayWidth("सीता网"), 6U);
-    EXPECT_EQ(::uselocale(nullptr), LC_GLOBAL_LOCALE); // Not the state before: an earlier test may have left a locale behind.
+    EXPECT_EQ(::uselocale(before), own);
+    ::freelocale(own);
 }
 
 TEST(OutputTest, ForestPreservesInputOrderForRootsAndSiblings) {
