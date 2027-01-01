@@ -50,17 +50,17 @@ Scripts written for 1.0.0 need no change if they follow [Compatibility](compatib
 - When memory runs out, a program that uses the library gets `std::bad_alloc` or an error. Before, `getProcessMemoryMaps()`, `getNetworkConnections()`, and others could return a part of a list as if it were complete, and listing processes, threads, or open files could end the program with `std::terminate()`.
 - A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
 - `show PID --descendants` and `getAllDescendantProcesses()` leave out a child that started before its parent, because it belongs to a former process with that PID.
-- `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case `show` ended with exit status 3 instead of 1.
 - `--remote-addr` ignores case and takes a complete IPv6 address in its long form, so `2001:DB8:0:0:0:0:0:1` finds `2001:db8::1`.
+- `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8.
+- `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does. An image that appends its own name no longer shows the one of its base.
+- `top --watch` looks up the account of `--user` for every report, so it follows one that is created or gets another number in the meantime. When its output goes to a file or a pipe, it also prints a note that begins to apply in a later frame.
+- `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case `show` ended with exit status 3 instead of 1.
 - JSON and NDJSON write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and `splitlines()` in Python splits an NDJSON record at some of them. Text reports escape U+2028 and U+2029 as well.
 - With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
 - `list --output tree` and `show PID --descendants` also print a very long chain of processes in which each one started the next. A chain of some 50,000 processes ended them with a segmentation fault.
-- `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8.
 - A search for a connection state that no process can have, such as `--net-state time_wait`, says so instead of asking for root. `top --io` names both capabilities that the counters of another user's process take. `CAP_SYS_PTRACE` alone is not enough.
 - In a short window, such as half of a split terminal, `system --watch` shows the first sections with their values. Before, many or even all headings stood there without one. In a narrow window, the number of hidden lines stays visible behind a long heading. The frame stays in the window when an error message takes more than one row, and device names stand beside mount points with letters such as `é`.
-- `top --watch` looks up the account of `--user` for every report, so it follows one that is created or gets another number in the meantime. When its output goes to a file or a pipe, it also prints a note that begins to apply in a later frame.
 - `system` keeps its tables aligned with counters of more than 14 digits, disk names of more than 14 characters, and file systems of 10,000 GiB or more.
-- `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does. An image that appends its own name no longer shows the one of its base.
 - On older kernels, such as Linux 7.0, `show PID --env` and `getProcessEnvironment()` report an empty environment for a zombie instead of denied access.
 - A program that is compiled with `-Wextra` can name single filters, as in `ProcessFilter{.nameContains = "bash"}`, without a warning for every other member.
 - On 32-bit systems with glibc 2.34 or newer, `formatTimestamp()` accepts times before December 1901 and after January 2038.
