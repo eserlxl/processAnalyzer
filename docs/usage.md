@@ -2,7 +2,7 @@
 
 This document provides detailed instructions for using the `processAnalyzer` command-line interface (CLI). For C++ library usage, see the [Code Examples](code-examples.md).
 
-On GitHub, the branch `main` can describe more than your version has. Open this page at the tag of the version that `processAnalyzer --version` prints, for example [`v1.0.0`](https://github.com/eserlxl/processAnalyzer/blob/v1.0.0/docs/usage.md).
+On GitHub, the branch `main` can describe more than your version has. Open this page at the tag of the version that `processAnalyzer --version` prints, for example [`v1.1.0`](https://github.com/eserlxl/processAnalyzer/blob/v1.1.0/docs/usage.md).
 
 ---
 

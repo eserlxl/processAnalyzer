@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html); see [Compatibility](compatibility.md) for what stays stable in 1.x.
 
-## [Unreleased]
+## [1.1.0] - 2027-01-01
 
 Scripts written for 1.0.0 need no change if they follow [Compatibility](compatibility.md): JSON reports have new keys, and some text reports look different. A program that uses the library has to be built again together with it. Faults of 1.0.0 that could give a wrong answer without an error stand first under Fixed.
 
