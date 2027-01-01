@@ -723,18 +723,26 @@ TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsResourceErrorsAndSkipsVani
 }
 
 TEST_F(QueryNetworkFilterTest, DescriptorSearchReportsThatItHasNoDescriptorLeft) {
-    for (const bool sockets : {false, true}) {
+    // On Linux, processes share a namespace. The second one there uses the tables that the first one has read.
+    for (const auto& [sockets, sharedNamespace, limitedPid] : {
+             std::tuple{false, false, kNetPid}, {true, false, kNetPid}, {true, true, kNetPid}, {true, true, kSilentPid},
+         }) {
+        for (const pid_t pid : {kNetPid, kSilentPid}) {
+            if (sharedNamespace) mockProc->createSymlinkAt(std::to_string(pid) + "/ns/net", "net:[4026531840]");
+        }
         for (const auto free : std::array<rlim_t, 3>{0, 1, RLIM_INFINITY}) {
-            SCOPED_TRACE(std::format("sockets: {}, free descriptors: {}", sockets, free));
+            SCOPED_TRACE(std::format("sockets: {}, shared namespace: {}, process {}, free descriptors: {}",
+                                     sockets, sharedNamespace, limitedPid, free));
             ProcessFilter filter;
-            filter.pidFilter = kNetPid;
+            if (limitedPid == kNetPid) filter.pidFilter = kNetPid; // Otherwise, the next process would report the error.
             if (sockets) {
                 filter.networkConnectionFilter.emplace().localPort = kListeningPort;
             } else {
                 filter.openFileContains = "socket:";
             }
             // It runs between the record of the process and the search.
-            if (free != RLIM_INFINITY) filter.customPredicate = [free](const ProcessInfo&) {
+            if (free != RLIM_INFINITY) filter.customPredicate = [free, limitedPid](const ProcessInfo& process) {
+                if (process.pid != limitedPid) return true;
                 const utils::ScopedFd next(::open("/dev/null", O_RDONLY | O_CLOEXEC));
                 const auto count = static_cast<rlim_t>(next.get()) + free;
                 const rlimit limit{.rlim_cur = count, .rlim_max = count};
