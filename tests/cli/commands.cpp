@@ -676,13 +676,14 @@ TEST_F(CliCommandsTest, SystemNdjsonHoldsTheJsonObject) {
     args.sampleDurationMs = 1;
     const auto report = [&](const char* format) {
         args.outputFormat = format;
-        auto text = commandOutput(mockProc.getPath(), args);
-        std::erase_if(text, [](char ch) { return ch == ' ' || ch == '\n'; });
+        const auto text = commandOutput(mockProc.getPath(), args);
         return text.substr(text.find(',')); // After the report time.
     };
-    const auto json = report("json");
-    EXPECT_TRUE(json.contains(R"("cpu_ticks":{"user":100,)")) << json;
-    EXPECT_EQ(report("ndjson"), json);
+    // Only the line breaks and the indentation differ.
+    auto json = std::regex_replace(report("json"), std::regex(",\n *"), ", ");
+    json = std::regex_replace(json, std::regex("\n *"), "");
+    EXPECT_TRUE(json.contains(R"("cpu_ticks": {"user": 100, )")) << json;
+    EXPECT_EQ(report("ndjson"), json + '\n');
 }
 
 TEST_F(CommandLineFilterTest, EachStaticFilterSelectsItsProcess) {
@@ -1641,15 +1642,14 @@ TEST_F(CliCommandsTest, ShowPrintsDetailsAndChildren) {
     args.pid = parentPid;
     args.selectedColumns.clear();
     args.showChildren = true;
+    mockProc.createStat(300, {.pid = 300, .comm = "grandchild", .ppid = workerPid});
 
     expectSuccess();
 
     const std::string output = out.str();
     EXPECT_TRUE(output.starts_with("PID:"));
     EXPECT_NE(output.find("parent\n"), std::string::npos);
-    const auto children = output.find("\nChildren:\n");
-    ASSERT_NE(children, std::string::npos);
-    EXPECT_NE(output.find("worker", children), std::string::npos);
+    EXPECT_TRUE(std::regex_search(output, std::regex("\nChildren:\nPID .*\n-.*\n200 .* worker .*\n$"))) << output;
 }
 
 TEST_F(CliCommandsTest, ResourceLimitsFitIn80Columns) {
@@ -1726,6 +1726,8 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     const utils::ScopedFd log(::open(logPath.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
     ASSERT_EQ(::ftruncate(log.get(), logSize), 0);
     ASSERT_TRUE(fs::remove(logPath));
+    const utils::ScopedFd sameLog(::fcntl(log.get(), F_DUPFD_CLOEXEC, 0)); // As after 2>&1.
+    ASSERT_GE(sameLog.get(), 0);
     const auto emptyPath = logPath.parent_path() / "empty.log";
     const utils::ScopedFd empty(::open(emptyPath.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
     const utils::ScopedFd device(::open("/dev/null", O_RDONLY | O_CLOEXEC));
@@ -1743,8 +1745,9 @@ TEST_F(CliCommandsTest, ShowListsEveryOpenFile) {
     for (const auto& file : files) {
         EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: ", file.fd))) << file.fd << out.str();
     }
-    EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {} (deleted), 6291456 B\n", log.get(), logPath.string())))
-        << out.str();
+    for (const int fd : {log.get(), sameLog.get()}) {
+        EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {} (deleted), 6291456 B\n", fd, logPath.string()))) << out.str();
+    }
     EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: {}, 0 B\n", empty.get(), emptyPath.string()))) << out.str();
     EXPECT_TRUE(out.str().contains(std::format("\n  fd {:>3}: /dev/null\n", device.get()))) << out.str();
 }
@@ -1953,13 +1956,14 @@ TEST_F(ShowSectionOwnerTest, MissingProcessDoesNotReportEmptyChildrenOrDescendan
 }
 
 TEST_F(CliCommandsTest, PortsAreShown) {
-    mockProc.createFdDir(parentPid, {{2, "socket:[10001]"}, {3, "socket:[10002]"}, {4, "socket:[10003]"}});
+    mockProc.createFdDir(parentPid, {{2, "socket:[10001]"}, {3, "socket:[10002]"}, {4, "socket:[10003]"}, {5, "socket:[10004]"}});
     mockProc.createSymlinkAt("net", "100/net"); // on Linux a link to self/net
     constexpr bool littleEndian = std::endian::native == std::endian::little;
     const std::string loopback4 = littleEndian ? "0100007F" : "7F000001";
     const std::string loopback6 = littleEndian ? "00000000000000000000000001000000" : "00000000000000000000000000000001";
     const std::string rest = " 00000000:00000000 00:00000000 00000000 1000 0 ";
-    mockProc.createFileAt("100/net/tcp", "header\n0: " + loopback4 + ":1F90 " + loopback4 + ":0050 01" + rest + "10001\n");
+    mockProc.createFileAt("100/net/tcp", "header\n0: " + loopback4 + ":1F90 " + loopback4 + ":0050 01" + rest + "10001\n"
+                                         "1: 00000000:1F90 00000000:0000 0A" + rest + "10004\n");
     mockProc.createFileAt("100/net/tcp6",
         "header\n0: " + loopback6 + ":1F90 00000000000000000000000000000000:0000 0A" + rest + "10002\n"
         "1: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1F90 FFFFFFFFFFFFFFFFFFFFFFFF00000000:FFFF 01" + rest + "10003\n");
@@ -1975,6 +1979,7 @@ TEST_F(CliCommandsTest, PortsAreShown) {
         "  Proto    Local Address                                  Remote Address                          State\n"
         "  -----------------------------------------------------------------------------------------------------------\n"
         "  TCP      127.0.0.1:8080                                 127.0.0.1:80                            ESTABLISHED\n"
+        "  TCP      0.0.0.0:8080                                   *:*                                     LISTEN\n"
         "  TCP6     [::1]:8080                                     *:*                                     LISTEN\n"
         "  TCP6     [ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:8080 [ffff:ffff:ffff:ffff:ffff:ffff::]:65535 ESTABLISHED\n");
 }

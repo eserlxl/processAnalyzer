@@ -177,7 +177,6 @@ TEST_F(UsageSamplingTest, PerfShowsUsage) {
 }
 
 TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
-    mockProc->createStat(parentPid, {.pid = parentPid, .comm = "idle"});
     const auto first = MockProc::ProcStatData{.pid = workerPid, .comm = "busy"}.toString();
     const auto ticksPerSecond = ProcessAnalyzer::getSystemClockTicksPerSecond().value();
     constexpr unsigned long cpuSeconds = 10;
@@ -193,6 +192,10 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
         }
         mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = busyTicks});
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
+        // The other one has the smaller PID and uses more than one CPU as well.
+        mockProc->createStat(parentPid, {.pid = parentPid, .comm = "second", .utime = busyTicks / 2});
+        const auto secondChange = serveFirstReads(mockRootPath / std::to_string(parentPid) / "stat",
+                                                  MockProc::ProcStatData{.pid = parentPid, .comm = "second"}.toString());
         const auto start = std::chrono::steady_clock::now();
         const auto output = commandOutput(mockRootPath, *args);
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
@@ -703,19 +706,21 @@ TEST_F(CliCommandsTest, ReportTimeIsTakenBeforeReading) {
     const auto now = [] { return floor<seconds>(system_clock::now()); };
     args.outputFormat = "json";
     mockProc.createFileAt("loadavg", "");
-    for (const std::string report : {"system", "summary", "top --mem", "top", "summary --subtree"}) {
+    const auto parentStat = MockProc::ProcStatData{.pid = parentPid, .comm = "parent"}.toString();
+    // The first file that each report reads below a process, and what the delayed read gives.
+    for (const auto& [report, file, text] : std::to_array<std::array<std::string, 3>>({
+             {"system", "loadavg", "0.25 0.5 1.5 1/2 200\n"}, {"summary", "100/status", ""}, {"top --mem", "100/status", ""},
+             {"top", "100/stat", ""}, {"summary --subtree", "100/stat", parentStat},
+         })) {
         SCOPED_TRACE(report);
         args.command = report.substr(0, report.find(' '));
         args.topByMem = report == "top --mem";
         if (report == "summary --subtree") args.subtreePid = parentPid;
         if (args.command == "top") args.outputFormat = "ndjson";
         out.str("");
-        const bool system = report == "system";
-        const auto processFile = report == "top" ? "100/stat" : "100/status";
-        const auto file = analyzer.getProcPath() / (system ? "loadavg" : processFile);
         sys_seconds reading;
         // Hold the read open until a timestamp taken at the end would differ.
-        auto delay = serveFirstReads(file, system ? "0.25 0.5 1.5 1/2 200\n" : "", 1, [&] {
+        auto delay = serveFirstReads(analyzer.getProcPath() / file, text, 1, [&] {
             reading = now();
             std::this_thread::sleep_until(reading + seconds(1));
         });
@@ -2124,24 +2129,33 @@ TEST_F(CliCommandsTest, TopByIoShowsUnreadableCountersLast) {
 }
 
 TEST_F(CliCommandsTest, TopByIoBreaksTiesByPidNotCpu) {
-    mockProc.createProcFile(parentPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
-    mockProc.createProcFile(workerPid, "io", "read_bytes: 0\nwrite_bytes: 0\n");
     mockProc.createStat(workerPid, {.pid = workerPid, .comm = "worker", .utime = hoursOfTicks});
     args.command = "top";
     args.topByIo = true;
-    args.sampleDurationMs = 1;
+    args.sampleDurationMs = 510;
     args.outputFormat = "json";
-    {
-        const auto first = serveFirstReads(analyzer.getProcPath() / "200/stat",
-                                           MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString());
-        expectSuccess();
+    const std::string none = "read_bytes: 0\nwrite_bytes: 0\n";
+    const std::string reader = "read_bytes: 1\nwrite_bytes: 0\n";
+    const std::string writer = "read_bytes: 0\nwrite_bytes: 1\n";
+    // One byte is one byte per second in any sample between half a second and one.
+    for (const auto& [parent, worker] : {std::pair{reader, writer}, std::pair{writer, reader}}) {
+        mockProc.createProcFile(parentPid, "io", parent);
+        mockProc.createProcFile(workerPid, "io", worker);
+        out.str("");
+        {
+            const auto parentIo = serveFirstReads(analyzer.getProcPath() / "100/io", none);
+            const auto workerIo = serveFirstReads(analyzer.getProcPath() / "200/io", none);
+            const auto workerStat = serveFirstReads(analyzer.getProcPath() / "200/stat",
+                                                    MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString());
+            expectSuccess();
+        }
+        std::smatch match;
+        const auto json = out.str();
+        ASSERT_TRUE(std::regex_match(json, match, std::regex(
+            R"re(\[\{"pid": 100, "read_bytes_per_sec": [01], "write_bytes_per_sec": [01], "cpu_percent": 0, "name": "parent"\}, )re"
+            R"re(\{"pid": 200, "read_bytes_per_sec": [01], "write_bytes_per_sec": [01], "cpu_percent": ([0-9.eE+-]+), "name": "worker"\}\]\n)re"))) << json;
+        EXPECT_GT(std::stod(match[1]), 0.0) << json;
     }
-    std::smatch match;
-    const auto json = out.str();
-    ASSERT_TRUE(std::regex_match(json, match, std::regex(
-        R"re(\[\{"pid": 100, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": 0, "name": "parent"\}, )re"
-        R"re(\{"pid": 200, "read_bytes_per_sec": 0, "write_bytes_per_sec": 0, "cpu_percent": ([0-9.eE+-]+), "name": "worker"\}\]\n)re"))) << json;
-    EXPECT_GT(std::stod(match[1]), 0.0) << json;
 }
 
 TEST_F(CliCommandsTest, TopWithoutMatchesExitsNoMatch) {
