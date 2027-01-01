@@ -1,12 +1,6 @@
 # API Reference
 
-Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `swapKnown` for `swapKB`, `ioAvailable` for I/O counters, and `startTimeKnown` for the Unix start time and elapsed time.
-
-Scans require permission to list the configured proc directory. A direct lookup such as `getProcessDetails(pid)` can succeed with only search permission on that directory. If the PID directory is missing, the analyzer checks the proc directory separately and reports any error opening it. A missing proc directory gives `fileNotFound`, a regular file `notADirectory`, and denied access `analyzerPermissionDenied`. Other errors keep their system code.
-
-The meaning of `analyzerProcessNotFound` depends on the call. In a saved tree without `<pid>/fd`, `getProcessOpenFileDetails(pid)` and `getNetworkConnections(pid)` can return it even when `getProcessDetails(pid)` succeeds.
-
-If reading a process fails with `std::errc::too_many_files_open`, `std::errc::too_many_files_open_in_system` or `std::errc::not_enough_memory`, queries, snapshots and usage scans stop and return that error.
+Process snapshots and queries are **best effort**. The analyzer reads processes one at a time, so records can reflect different instants. It leaves out processes that disappear or become inaccessible before it can read their details. An exited process can remain visible as a zombie until its parent collects it. A record can be partial. Check `uidKnown` for the owner, `swapKnown` for `swapKB`, `ioAvailable` for I/O counters, and `startTimeKnown` for the Unix start time and elapsed time. See [Error Handling](#error-handling) for a scan that fails.
 
 -   [`include/analyzer/core.h`](../include/analyzer/core.h): Defines the main `ProcessAnalyzer` class.
 -   [`include/analyzer/process_model.h`](../include/analyzer/process_model.h): Defines data structures related to individual processes (`ProcessInfo`, `ThreadInfo`, `ProcessFilter`, etc.).
@@ -70,7 +64,9 @@ Each call for threads, environment, memory maps, resource limits, cgroups or CPU
 
 Both `stat` reads must succeed and agree on PID and start ticks. A live process with an unreadable record can be missing. A zombie can still appear in the results until its parent collects it.
 
-For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads and clock ticks per second. It does not read `/proc/stat`, so it still works when that file is hidden. The result is a percentage of one CPU, never below 0 and with no upper limit: 100 means one CPU was busy the whole time, and four busy threads show 400. By contrast, `getSystemCpuUsage()` reports 0–100% of the whole machine and `getPerCpuUsage()` reports 0–100% of each CPU, so on a machine with N CPUs a process at N × 100% matches 100% total system CPU.
+`cpuPercentage` is a percentage of one CPU, never below 0 and with no upper limit: 100 means one CPU was busy the whole time, and four busy threads show 400. By contrast, `getSystemCpuUsage()` reports 0–100% of the whole machine and `getPerCpuUsage()` reports 0–100% of each CPU, so on a machine with N CPUs a process at N × 100% matches 100% total system CPU.
+
+For each process, the analyzer records the time on a monotonic clock just after each read of `/proc/<pid>/stat` and `/proc/<pid>/io`. CPU usage is the increase in user and kernel ticks divided by the seconds between the two `stat` reads and clock ticks per second. It does not read `/proc/stat`, so it still works when that file is hidden.
 
 Read and write rates are the increases in bytes divided by the seconds between the two `io` reads. When a parent collects an exited child's status, the kernel adds the child's I/O to the parent's counters, so the parent's rates can jump. A falling counter contributes zero, as does a zero-length interval. If either read of `/proc/<pid>/io` fails, `ioAvailable` is false and both rates are zero placeholders.
 
@@ -166,6 +162,12 @@ if (!result) {
 }
 std::cout << "RSS: " << result->residentMemoryKB << " KB\n";
 ```
+
+Scans require permission to list the configured proc directory. A direct lookup such as `getProcessDetails(pid)` can succeed with only search permission on that directory. If the PID directory is missing, the analyzer checks the proc directory separately and reports any error opening it. A missing proc directory gives `fileNotFound`, a regular file `notADirectory`, and denied access `analyzerPermissionDenied`. Other errors keep their system code.
+
+If reading a process fails with `std::errc::too_many_files_open`, `std::errc::too_many_files_open_in_system` or `std::errc::not_enough_memory`, queries, snapshots and usage scans stop and return that error.
+
+The meaning of `analyzerProcessNotFound` depends on the call. In a saved tree without `<pid>/fd`, `getProcessOpenFileDetails(pid)` and `getNetworkConnections(pid)` can return it even when `getProcessDetails(pid)` succeeds.
 
 ---
 

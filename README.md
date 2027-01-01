@@ -22,6 +22,8 @@
 
 ## Quick start
 
+This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them.
+
 ```bash
 git clone https://github.com/eserlxl/processAnalyzer.git
 cd processAnalyzer
@@ -29,7 +31,7 @@ cmake --preset default && cmake --build --preset default
 ./build/processAnalyzer top
 ```
 
-This needs Linux, CMake 3.21, Ninja, and GCC 14, or newer versions of them. If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. To build only the program, in about a quarter of the time, configure with `-DBUILD_TESTING=OFF`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
+If your default compiler is older, configure with `cmake --preset default -DCMAKE_CXX_COMPILER=g++-14`. To build only the program, in about a quarter of the time, configure with `-DBUILD_TESTING=OFF`. The [Build Guide](docs/build.md) lists the packages to install and shows how to build with Clang or with Make.
 
 ## Install
 
@@ -55,7 +57,9 @@ processAnalyzer summary                                 # counts by state, threa
 processAnalyzer summary --net-state established         # processes with established connections
 ```
 
-For scripts, these commands accept `--output json` and `--output ndjson`. Of the two, `--watch` takes only `ndjson`: `top` writes one JSON object per ranked process, `system` and `summary` write one per report. The extra sections of `show`, such as `--open-files`, exist only in its default text report. The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
+For scripts, these commands accept `--output json` and `--output ndjson`. Of the two, `--watch` takes only `ndjson`: `top` writes one JSON object per ranked process, `system` and `summary` write one per report. The extra sections of `show`, such as `--open-files`, exist only in its default text report.
+
+The [Usage Guide](docs/usage.md) explains every command and option. [Features](docs/features.md) is the short list.
 
 ## Use as a library
 

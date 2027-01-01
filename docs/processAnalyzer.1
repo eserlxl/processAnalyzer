@@ -70,16 +70,15 @@ Set the sample length in whole milliseconds (1\-2147483647).
 The default is 500 for \fBtop\fR and \fBtop \-\-io\fR, and 200 for CPU usage and all rates in \fBsystem\fR.
 CPU time counts in clock ticks (usually 10 ms each), so very short samples give coarse percentages.
 .IP "\fB\-\-watch\fR [\fISECONDS\fR]"
-Refresh \fBsystem\fR, \fBtop\fR, or \fBsummary\fR every \fISECONDS\fR (whole seconds, default 2), measured from start to start without catching up on missed frames.
-If a report takes longer, the next starts immediately.
-All three commands fit each text frame to the terminal window when its size is known.
-\fBtop\fR keeps the highest-ranked processes in view.
-Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.
-Use \fB\-\-output ndjson\fR to flush each complete report without blank lines or screen controls, even on a terminal.
+Refresh \fBsystem\fR, \fBtop\fR, or \fBsummary\fR every \fISECONDS\fR (whole seconds, default 2) as text or with \fB\-\-output ndjson\fR, but not with \fB\-\-output json\fR.
+The interval runs from start to start. If a report takes longer, the next starts immediately and missed frames are skipped.
 \fBtop\fR and \fBsummary\fR check the filters for every report and keep watching when nothing matches.
 \fBsummary\fR prints zero totals in that case.
+.IP
+Text frames are fitted to the terminal window when its size is known. \fBtop\fR keeps the highest-ranked processes in view.
+Redirecting the output or using \fBtop \-\-no\-truncate\-cmdline\fR keeps the full frame.
+NDJSON reports are flushed one by one, without blank lines or screen controls, even on a terminal.
 Notes go to standard error once for redirected text or NDJSON and below each affected frame on a text terminal.
-\fB\-\-watch\fR cannot be combined with \fB\-\-output json\fR.
 .IP "\fB\-\-iterations\fR \fIN\fR"
 Requires \fB\-\-watch\fR with \fBtop\fR, \fBsystem\fR, or \fBsummary\fR.
 Stop after \fIN\fR reports, including empty ones. Use a whole number from 1 to 2147483647.

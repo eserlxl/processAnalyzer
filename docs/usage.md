@@ -14,6 +14,7 @@ On GitHub, the branch `main` can describe more than your version has. Open this 
   - [`show`](#show-command)
   - [`system`](#system-command)
   - [`top`](#top-command)
+  - [Watch Frames](#watch-frames)
   - [`summary`](#summary-command)
   - [Process Management](#process-management-commands)
 - [Options Reference](#%EF%B8%8F-options-reference)
@@ -37,18 +38,15 @@ On GitHub, the branch `main` can describe more than your version has. Open this 
 
 ## 🚀 Getting Started
 
-The `processAnalyzer` CLI allows you to monitor and inspect running processes. The basic syntax is:
+Run the examples that start with `./processAnalyzer` from the build directory. The basic syntax is:
 
 ```text
 processAnalyzer [command] [options]
 ```
 
--   **`[command]`**: The action to perform, such as `list` or `show`. If no command is provided, `list` is used by default.
--   **`[options]`**: Flags to filter, sort, limit, or format the output.
-
-The CLI reports unsupported options and conflicting combinations on standard error and exits with status 2.
-Use `help`, `--help`, or `-h` to display help, and `--version` or `-V` to print the program version. The flags also work after a command other than `help`.
-Run examples that start with `./processAnalyzer` from the build directory.
+Without a command, `processAnalyzer` lists the processes. The options filter, sort, limit, or format the output.
+`help`, `--help`, or `-h` displays help, and `--version` or `-V` prints the program version.
+An unsupported option or a conflicting combination gives a message on standard error and exit status 2.
 
 **Common Commands:**
 
@@ -63,35 +61,26 @@ Run examples that start with `./processAnalyzer` from the build directory.
 
 ### `list` Command
 
-The `list` command filters and sorts readable processes. It is the default
-command. `name <text>` and `user <username>` apply `--name` and `--user` with the
-brief columns. All three commands show every match by default. Use `--count N`
-to keep the first N matches after sorting.
-
-Each row represents one process. For individual threads, use
-`show <PID> --threads` or `ps -L`. Processes can end while the list is made.
-The mounted `/proc` determines which processes are visible. A container can
-have a private PID namespace or share one with other containers or the host.
+`list` is the default command. It shows every readable process that passes the filters.
+`name <text>` and `user <username>` apply `--name` and `--user` with the brief columns.
+All three show every match by default. Use `--count N` to keep the first N matches after sorting.
 
 ```bash
 # Show the five processes owned by www-data that use the most resident memory
 ./processAnalyzer list --user www-data --sort-by rss --sort-order desc --count 5
 ```
 
+Each row represents one process. For individual threads, use
+`show <PID> --threads` or `ps -L`. Processes can end while the list is made.
+The mounted `/proc` determines which processes are visible. A container can
+have a private PID namespace or share one with other containers or the host.
+
 ### `show` Command
 
-The `show` command reports details for one process (`show <PID>`,
-`show --pid <PID>` / `-p <PID>`, or `pid <PID>`). Inspection options add ancestors,
-children, descendants, open files, sockets, threads, environment, maps, limits,
-cgroups, affinity, and live performance. Some details require `sudo` (see [Safety](#safety)).
-
-The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), swap memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
-
-With `hidepid` or systemd's `ProtectProc`, even root can lack access.
-For a hidden PID, `show` can report no such process (status 1). If access to
-the PID directory or its `stat` file is denied, `show` reports permission denied
-(status 3). The `$$` examples assume `/proc` uses the shell's PID namespace.
-If it shows another namespace, take the PID from `list`.
+`show <PID>` reports details for one process. You can also write `show --pid <PID>`,
+`show -p <PID>`, or `pid <PID>`. [Inspection options](#inspection-options) add
+sections, for example for open files, sockets, threads, or children. Some of them
+require `sudo` (see [Safety](#safety)).
 
 ```bash
 # Inspect the current shell, including its children and open files
@@ -101,24 +90,40 @@ If it shows another namespace, take the PID from `list`.
 ./processAnalyzer show "$$" --ancestors
 ```
 
+The `$$` examples assume that `/proc` uses the PID namespace of the shell. If it shows
+another namespace, take the PID from `list`.
+
+The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), swap memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
+
+With `hidepid` or systemd's `ProtectProc`, even root can lack access.
+For a hidden PID, `show` can report no such process (status 1). If access to
+the PID directory or its `stat` file is denied, `show` reports permission denied
+(status 3).
+
 ### `system` Command
 
-The `system` command prints a snapshot of system-wide resource usage (`./processAnalyzer system`).
+`./processAnalyzer system` prints a snapshot of system-wide resource usage. Add
+`--watch [SECONDS]` to repeat it (see [Watch Frames](#watch-frames)). `--sample MS` sets
+the sample length for CPU usage and all rates. The default is 200 ms.
+
+```bash
+./processAnalyzer system --watch 1
+./processAnalyzer system --sample 1000 --watch 2
+```
+
 Use `--output json` for one snapshot or `--output ndjson` for one JSON object
 per line. Both formats include the same fields and units.
-Use `--sample MS` to set the sample length for CPU usage and all rates.
-The default is 200 ms.
 
 **Output sections:**
 - **System Information** — hostname, OS name, kernel version, and uptime.
 - **Load Average** — 1-minute, 5-minute, and 15-minute load averages.
-- **CPU Usage** — overall CPU utilization percentage, the shares of I/O wait and steal (`cpu_iowait_percent` and `cpu_steal_percent` in JSON), and per-logical-CPU breakdown. Total CPU usage is the share of the whole machine (0–100%), and each core line is the share of that one CPU (0–100%); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100). `guest` is part of `user`, and `guest_nice` is part of `nice`.
+- **CPU Usage** — the use of all CPUs together (0–100% of the whole machine), the shares of I/O wait and steal, and one line for each logical CPU (0–100% of that CPU); compare with [`top`](#top-command). I/O wait is idle time in which a process waited for a disk. Steal is time that the host of a virtual machine used for others, and it counts as busy. JSON adds the times since boot in clock ticks (`cpu_ticks`), so that a script can compute the usage between two calls; `getconf CLK_TCK` prints the ticks per second (usually 100).
 - **Memory (MiB)** — total, free, available (what new programs can use), buffers, cached RAM (`free` also counts reclaimable kernel memory as cache); swap total and free (if swap is present).
 - **Disk Usage** — total, free, and available space (in GiB, or MiB below 1 GiB), mount point, and device of each filesystem with nonzero capacity. This includes `overlay` and FUSE mounts but excludes `tmpfs`, `squashfs` and [kernel virtual filesystems](api-reference.md#system-wide-information--statistics). JSON adds the filesystem type and names the source `mount_source`. As in `df`, available is what ordinary users can still write. The space of a read-only mount is still reported, although nothing can be written there. `system` skips entries where `statvfs()` fails, for example when you cannot search a parent directory. Octal escapes in `/proc/mounts` paths are decoded, and when several mounts share a path only the last is used. Each bind mount has a row of its own with the numbers of the whole filesystem. An unresponsive network mount can still block `statvfs()`, as with `df`.
 - **Network Interfaces** — for each network interface: RX/TX bytes and packets. JSON adds the counts of errors and dropped packets. The counters belong to the current network namespace.
 - **Network Interface Rates** — per-interface RX/TX bytes per second in the current network namespace. JSON adds the packets per second.
-- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds the merged requests, the time that all reads and all writes took, the requests in progress, how long there were any (`io_time_ms`), and the same time weighted by their number (`weighted_io_time_ms`). The same disk can appear in several rows (disk, partition, mapped device), so do not add rows together.
-- **Disk I/O Rates** — per-device reads and writes per second. JSON adds the sectors read and written per second. As in Disk I/O Stats, do not add rows together.
+- **Disk I/O Stats** — for each block device: reads, writes, sectors read, sectors written (512 bytes each). JSON adds merged requests, requests in progress, and times. The same disk can appear in several rows (disk, partition, mapped device), so do not add rows together.
+- **Disk I/O Rates** — per-device reads and writes per second. JSON adds the sectors read and written per second. Do not add these rows together either.
 - **System Activity** — total context switches, interrupts, and processes and threads created since boot.
 - **System Activity Rates** — context switches, interrupts, and processes and threads created per second.
 
@@ -134,54 +139,44 @@ JSON and NDJSON give `swap_total` and `swap_free` as 0 in that case. They give
 memory in KB, filesystem space in bytes, and rates that can have a fraction.
 See [`system` JSON](#system-json) for every key.
 
-For **live monitoring**, pass `--watch [SECONDS]` with text or NDJSON output.
-Add `--iterations N` to stop after `N` reports, as described under [`top`](#top-command).
-
-```bash
-./processAnalyzer system --watch 1
-./processAnalyzer system --sample 1000 --watch 2
-```
-
 ---
 
 ### `top` Command
 
-By default, `top` ranks processes by their share of one CPU during the sample,
-as `top(1)` does. 100% means one CPU was busy the whole time, and a process with
-four busy threads shows 400%. There is no upper limit. `ps` uses the same scale,
-but shows the average since the start of the process. By contrast, `system`
-reports the whole machine from 0 to 100% and each CPU from 0 to 100%; on a
-four-CPU machine, 400% in `top` matches 100% total in `system`.
-For CPU and I/O rankings, `top` applies filters first, waits between scans
-(500 ms by default) and measures the time between reads for each process. The
-columns show each process after the wait, so `--state R` can list one that sleeps
-by then. Within a sample, `top` skips a PID if its directory in `/proc` disappears
-or its start time changes. A process that starts during the sample is missing too,
-so many short commands can keep a CPU busy without a row of their own.
-`system --sample 500` shows the use of each CPU and, as `Forks/s`, the number of
-new processes and threads per second.
-A zombie can still appear until its parent collects it. In all three rankings,
-ties stay in ascending PID order.
+`top` lists up to 15 processes that use the most CPU, with their PID, live CPU%, and name.
 
-**Syntax:**
 ```bash
 ./processAnalyzer top
 ```
 
-It lists up to 15 processes with their PID, live CPU%, and name — useful for
-quickly spotting the heaviest consumers during performance diagnosis.
+Like `top(1)`, it ranks processes by their share of one CPU, here over a sample of
+500 ms. 100% means one CPU was busy the whole time, and a process with four busy
+threads shows 400%. There is no upper limit. `ps` uses the same scale, but shows the
+average since the start of the process. By contrast, `system` reports the whole
+machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU machine, 400% in
+`top` matches 100% total in `system`.
+
+For CPU and I/O rankings, `top` applies filters first, waits between two scans,
+and measures the time between reads for each process. The columns show each
+process after the wait, so `--state R` can list one that sleeps by then.
+
+A process that starts or ends during the sample is missing, so many short commands
+can keep a CPU busy without a row of their own. `system --sample 500` shows the use
+of each CPU and, as `Forks/s`, the number of new processes and threads per second. A
+zombie can still appear until its parent collects it. In all three rankings, ties
+stay in ascending PID order.
 
 **Options:**
 - `--count N` — limit the output to the top `N` processes (default 15).
-- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. The table shows `Read B/s`, `Write B/s`, then `CPU%` from the same sample. When a window has no room for `CPU%` beside the names or the `--columns`, a frame of `--watch` leaves it out. When a parent collects a child's exit status, it inherits the child's I/O counters. A shell can therefore rank high without writing anything itself. Processes with unreadable I/O counters come last. Their rates appear as `N/A` in text and `null` in JSON and NDJSON. Their CPU share still appears. A note on standard error explains this. Without root, expect this for other users' processes and some of your own, such as set-user-ID programs.
+- `--io` — rank by the sum of the `read_bytes` and `write_bytes` rates in bytes per second, including cancelled writes. When a parent collects a child's exit status, it inherits the child's I/O counters, so a shell can rank high without writing anything itself. The table shows `Read B/s`, `Write B/s`, then `CPU%` from the same sample. A frame of `--watch` leaves `CPU%` out when the window has no room for it beside the names or the `--columns`. Processes with unreadable I/O counters come last. Their CPU share still appears, but their rates are `N/A` in text and `null` in JSON and NDJSON, and a note on standard error explains this. Without root, expect it for other users' processes and some of your own, such as set-user-ID programs.
 - `--mem` — rank by resident memory (no sampling delay). Cannot be combined with `--io` or `--sample`.
 - `--sample MS` — set the sample length for CPU or disk I/O. Use whole milliseconds from 1 to 2147483647, as for `system`. Longer samples smooth out brief spikes. CPU time counts in clock ticks (usually 10 ms each), so a single tick in a sample of 20 ms already shows as 50%. Reading the processes before and after the sample takes a few milliseconds more, and rates use the time measured for each process.
 - `--columns <col1,col2,...>` — keep the PID and ranking values, then show the chosen [list columns](#column-reference) in place of the name. Include `name` to keep it. The PID and, with `--mem`, RSS appear only once, even if selected.
 - `--no-truncate-cmdline` — show the entire recorded command line (up to 128 KiB) in the `cmdline` column of the `top` table.
 - `--output json` — emit the ranking as a JSON array instead of a table (see [`top` JSON](#top-json)).
 - `--output ndjson` — write one JSON object per process per line in rank order. Every process in the ranking has the same `report_time`. An empty ranking writes nothing.
-- `--watch [SECONDS]` — repeat `top`, `system`, or `summary` every `SECONDS` whole seconds (2 by default). If a report takes longer, the next starts at once. Missed frames are skipped. Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
-- `--iterations N` — stop `--watch` after `N` reports. Use a whole number from 1 to 2147483647. In `top`, `--count` limits the rows in each report.
+- `--watch [SECONDS]` — repeat the ranking every two or every `SECONDS` seconds, as text or NDJSON (see [Watch Frames](#watch-frames)).
+- `--iterations N` — stop `--watch` after `N` reports. `--count` limits the rows in each report.
 - All [filters](#filtering-options), including connection filters, work in all three modes. When one is set, the heading of the table says `filtered`. With `--watch`, `top` checks them again for each report.
 
 `top --pid <PID> --watch 1` follows the PID (`show` has no `--watch`). The watch
@@ -209,17 +204,20 @@ window, and every other table 80 columns. A trailing `~` marks a cut. With
 of every other table. In a complete report, many columns or long command lines can
 still wrap.
 
-**Watch frames**
+### Watch Frames
 
-The first report starts immediately. By default the watch runs until you
-interrupt it or a failure ends it. With `--iterations N`, it stops after
-`N` reports without waiting after the last one. Each report counts, even
-when an empty `top` ranking produces no NDJSON lines or `summary` reports
-zero matches.
+`--watch` repeats the report of `top`, `system`, or `summary`. The first report starts
+immediately and the next ones every two seconds, or every `SECONDS` whole seconds with
+`--watch SECONDS`. If a report takes longer, the next starts at once, and missed frames
+are skipped. The watch runs until you interrupt it or a failure ends it. With
+`--iterations N`, it stops after `N` reports without waiting after the last one. Each
+report counts, even when an empty `top` ranking produces no NDJSON lines or `summary`
+reports zero matches.
 
-With `--output ndjson`, `top`, `system`, and `summary` flush each report as soon as it is ready.
-They never clear the screen, shorten a report or add blank lines, even on a terminal.
-To record ten summaries five seconds apart, run this command.
+Use text or `--output ndjson`. You cannot combine `--watch` with `--output json`.
+In NDJSON, each report is flushed as soon as it is ready. Nothing clears the screen,
+shortens a report, or adds blank lines, even on a terminal. This command records ten
+summaries five seconds apart.
 
 ```bash
 ./processAnalyzer summary --watch 5 --iterations 10 -o ndjson > run.ndjson
@@ -241,32 +239,28 @@ If you stop the command while it writes, the last line can be incomplete.
 Messages go to standard error, so keep that stream out of the file.
 `report_time` has whole seconds, so two reports can have the same value.
 
-Redirected text separates frames with an empty line and contains no screen controls.
-In text mode on a terminal, the previous frame stays visible during each reading.
-All three commands check the window size and clear the screen
-just before the new frame appears. They leave room for the cursor and messages.
-`top` shows the heading, the table header and as many of the highest-ranked
+On a terminal, a text frame is fitted to the window. `(+3 lines)` after a heading
+means three lines are missing, and a final `~` marks a cut line. For a complete
+report, run the command without `--watch`, send its output to a file or pipe, or use
+`top --no-truncate-cmdline`. Frames also stay complete when the window size is unknown.
+
+`top` shows the heading, the table header, and as many of the highest-ranked
 processes as fit. In `system` and `summary`, each section gets a heading.
 The sections then take turns using the remaining rows, starting at the top.
-With fewer than two rows for each section of `system`, only the first sections appear, each with at least one value.
+With fewer than two rows for each section of `system`, only the first sections
+appear, each with at least one value. The previous frame stays visible during each
+reading. All three commands check the window size and clear the screen just before
+the new frame appears. They leave room for the cursor and messages.
 
-`(+3 lines)` after a heading means three lines are missing. A final `~` marks
-a cut line. For a complete report, run the command without `--watch` or
-send its output to a file or pipe. Frames also stay complete when the window
-size is unknown or you use `top --no-truncate-cmdline`.
+Redirected text separates frames with an empty line and contains no screen controls.
 
 ### `summary` Command
 
-`summary` counts only readable processes, skipping those whose `/proc/<pid>/stat`
-it cannot read. It reports the total count, counts by state, zombies, threads,
-and sums of resident (RSS) and virtual memory. Total RSS can count shared pages
-several times, once per process that has them resident. Use any
-[filter](#filtering-options) to select the processes to count. The heading of the
-text report then says `filtered`.
-For a single report, use text, `--output json`, or `--output ndjson` (see [`summary` JSON](#summary-json)).
-With `--watch [SECONDS]`, `summary` applies the filters again for each report.
-It prints zero totals when nothing matches. These reports count toward `--iterations N`.
-Use text or `--output ndjson`, as for [`top`](#top-command).
+`summary` reports the number of processes, in total and by state, the number of zombies
+and threads, and the sums of resident (RSS) and virtual memory. Total RSS can count
+shared pages several times, once per process that has them resident. Processes whose
+`/proc/<pid>/stat` cannot be read are left out. Use any [filter](#filtering-options) to
+select the processes to count. The heading of the text report then says `filtered`.
 
 ```bash
 # Summary of readable processes
@@ -284,6 +278,10 @@ Use text or `--output ndjson`, as for [`top`](#top-command).
 # Machine-readable JSON (a single object) for automation
 ./processAnalyzer summary --output json
 ```
+
+For a single report, use text, `--output json`, or `--output ndjson` (see [`summary` JSON](#summary-json)).
+With [`--watch`](#watch-frames), use text or `--output ndjson`. `summary` then applies the
+filters again for each report and prints zero totals when nothing matches.
 
 ### Process Management Commands
 
@@ -357,27 +355,10 @@ the last value counts. This also applies when you mix `-o` and
 
 `list`, `name`, `user`, `top`, and `summary` accept these filters. The arguments to
 `name` and `user` already set their filters, so `name` rejects `--name` and `user`
-rejects `--user` and `-u`.
-
-Regular expression filters are case-sensitive and use the ECMAScript syntax of
-C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
-backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
-`\b`, while `\<` and `\|` stand for the characters `<` and `|`.
-
-Searches by process name, command line, executable path, working directory,
-or open file leave out the running `processAnalyzer`, like `pgrep`.
-A `sudo` or shell that started it can still match. A search by user alone
-can include `processAnalyzer`.
-Command line searches and sorting use the same recorded text, at most the
-first 128 KiB.
-To look for two strings in any order, use
-`--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a text such as
-`debug`, use `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long command
-lines. A pattern with a back-reference (such as `\1`) can also take very long on
-some command lines, because the regular expression library has no fast way for
-it. A `.` matches no line break. If the command line can contain a script of
-several lines, write `[\s\S]` instead. A letter outside ASCII counts as several
-characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
+rejects `--user` and `-u`. Notes on [text searches](#text-searches),
+[regular expressions](#regular-expressions), [subtrees](#subtrees), [states](#states),
+[open files and mounts](#open-files-and-mounts), [connections](#connections), and
+[processes you cannot inspect](#processes-you-cannot-inspect) follow below the table.
 
 | Option | Description | Example |
 | :--- | :--- | :--- |
@@ -411,8 +392,35 @@ characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
 | `--local-addr-regex <pattern>` | Match the local address with a regular expression. | `--local-addr-regex '^::$'` |
 | `--remote-addr <text>` | Filter by a connection's remote address (substring). | `--remote-addr 10.0.0` |
 | `--remote-addr-regex <pattern>` | Filter by remote address using a regular expression. An IPv6 socket shows an IPv4 client as `::ffff:192.168.1.5`. | `--remote-addr-regex '^(::ffff:)?192\.168\.'` |
-| `--net-protocol <proto,...>` | Match TCP or UDP over IPv4, or TCP6 or UDP6 over IPv6. Separate names with commas and no spaces. Case, order, and repetitions do not matter. | `--net-protocol tcp,tcp6` |
+| `--net-protocol <proto,...>` | Match TCP or UDP over IPv4, or TCP6 or UDP6 over IPv6. Give one protocol, two of the same type (`tcp,tcp6` or `udp,udp6`), two of the same family (`tcp,udp` or `tcp6,udp6`), or all four for any TCP or UDP socket, separated by commas and no spaces. Other combinations are rejected. Case, order, and repetitions do not matter. | `--net-protocol tcp,tcp6` |
 | `--net-state <state>` | Filter by connection state. Accepted names are ESTABLISHED, SYN_SENT, SYN_RECV, FIN_WAIT1, FIN_WAIT2, TIME_WAIT, CLOSE, CLOSE_WAIT, LAST_ACK, LISTEN, CLOSING, UNKNOWN, and UNCONN. Names are case-insensitive. A UDP socket that waits for data is UNCONN, not LISTEN. | `--net-state listen` |
+
+#### Text Searches
+
+Searches by process name, command line, executable path, working directory,
+or open file leave out the running `processAnalyzer`, like `pgrep`.
+A `sudo` or shell that started it can still match. A search by user alone
+can include `processAnalyzer`. Command line searches and sorting use the same
+recorded text, at most the first 128 KiB.
+
+#### Regular Expressions
+
+Regular expression filters are case-sensitive and use the ECMAScript syntax of
+C++ `std::regex`. The characters `|`, `(`, `{` and `+` are special without a
+backslash, as in `grep -E`: `--name-regex '^(fire|chrom)'`. A word boundary is
+`\b`, while `\<` and `\|` stand for the characters `<` and `|`.
+
+To look for two strings in any order, use
+`--cmdline-regex '^(?=.*java)(?=.*worker)'`, and to leave out a text such as
+`debug`, use `'^(?!.*debug).*java'`. Without the `^`, this can take seconds for long
+command lines. A pattern with a back-reference (such as `\1`) can also take very long
+on some of them.
+
+A `.` matches no line break. If the command line can contain a script of
+several lines, write `[\s\S]` instead. A letter outside ASCII counts as several
+characters, none of them a letter for `\b`: write `(ğ|ş)` instead of `[ğş]`.
+
+#### Subtrees
 
 Use `summary --subtree PID` to see the memory of a service and all its
 workers. Shared pages can count more than once in the RSS sum. For a service
@@ -425,18 +433,20 @@ and display the tree with memory use.
 ./processAnalyzer list --subtree 241 -o tree --columns pid,user,rss
 ```
 
-Other filters apply to each process in the tree. A child can match even if its
-parent does not. A missing root gives no matches and a single report exits
-with status 1. A watch finds the tree again for each report, so new children
-can appear. If the PID is reused between reports, the watch follows the new
-process.
-
 The tree follows the current parents. When the parent of a worker ends, another
 process, often PID 1, adopts the worker, and the tree no longer includes it. For a
 systemd service, `systemctl status NAME` lists the PIDs of all its processes. Pass
 them to `summary --pid 241,270`. A program that entered a container later, as with
 `docker exec`, is not below the first process of the container either.
 `docker top NAME` lists the PIDs of both.
+
+Other filters apply to each process in the tree. A child can match even if its
+parent does not. A missing root gives no matches and a single report exits
+with status 1. A watch finds the tree again for each report, so new children
+can appear. If the PID is reused between reports, the watch follows the new
+process.
+
+#### States
 
 Use `list --state R,D` to see running or runnable processes and those in
 uninterruptible sleep, and `list -s T,t` for stopped and traced processes. The
@@ -445,7 +455,37 @@ state is that of the main thread. The load average counts every thread in `R` or
 busy. `top` ranks it by the CPU time of all its threads, and
 `show PID --threads` lists the state of each.
 
-Open file searches use the link targets listed by `show PID --open-files`,
+#### Open Files and Mounts
+
+A deleted file can still fill the disk while a process holds it open. These commands
+find such processes. The second one leaves out files under `/memfd:` and `/dev/shm/`,
+which are in memory and take no disk space. `show PID --open-files` then gives the size
+of each regular file that one of the processes holds.
+
+```bash
+./processAnalyzer list --open-file '(deleted)'
+./processAnalyzer list --open-file-regex '^/(?!memfd:|dev/shm/).*\(deleted\)$'
+```
+
+To find what keeps a mount busy, check open files, working directories, and
+executable paths separately.
+
+```bash
+./processAnalyzer list --open-file /mnt/backup
+./processAnalyzer list --cwd /mnt/backup
+./processAnalyzer list --exec-path /mnt/backup
+```
+
+A shell may still have its working directory on the mount, or a program may run from it
+without an open file there. A file that is only mapped, such as a shared library, keeps
+the mount busy as well. So does another mount below it, which `findmnt -R /mnt/backup`
+lists. A process in a container shows the paths of its own mounts, so the search can also
+find one that uses another filesystem at the same path. `fuser -m /mnt/backup` leaves it out.
+
+Use the pattern `'^/mnt/backup(/.*)?$'` with `--open-file-regex`, `--cwd-regex`, or
+`--exec-path-regex` to include subdirectories and exclude paths such as `/mnt/backup2`.
+
+The open file filters look at the link targets that `show PID --open-files` lists,
 including `socket:[12345]`, `pipe:[12345]` and names ending in ` (deleted)`,
 but not the size behind them. If you give both options, one descriptor must
 match both. A connection filter can match a different descriptor. The search
@@ -454,77 +494,11 @@ their file status. It misses a file that is only mapped into memory, such as a
 shared library that a program still uses after an update has deleted it.
 `show PID --maps` lists those files.
 
-A deleted file can still fill the disk while a process holds it open. The first
-command below finds such processes. Then `show PID --open-files` gives the size
-of each regular file that one of them holds. Files under `/memfd:` and
-`/dev/shm/` are in memory and take no disk space. The second command leaves
-them out.
+#### Connections
 
-```bash
-./processAnalyzer list --open-file '(deleted)'
-./processAnalyzer list --open-file-regex '^/(?!memfd:|dev/shm/).*\(deleted\)$'
-```
-
-To find what keeps a mount busy, check open files, working directories, and
-executable paths separately. A shell may still have its working directory on the
-mount, or a program may run from it without an open file there. A file that is
-only mapped, such as a shared library, keeps the mount busy as well. So does
-another mount below it, which `findmnt -R /mnt/backup` lists. A process in a
-container shows the paths of its own mounts, so the search can also find one that
-uses another filesystem at the same path. `fuser -m /mnt/backup` leaves it out.
-
-```bash
-./processAnalyzer list --open-file /mnt/backup
-./processAnalyzer list --cwd /mnt/backup
-./processAnalyzer list --exec-path /mnt/backup
-```
-
-Use the pattern `'^/mnt/backup(/.*)?$'` with `--open-file-regex`, `--cwd-regex`, or
-`--exec-path-regex` to include subdirectories and exclude paths such as `/mnt/backup2`.
-
-Filters for executable paths, working directories, open files, and connections
-skip processes you cannot inspect. These include other users' processes and
-some of your own, such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
-them. For open files and connections it can also need `CAP_DAC_READ_SEARCH`
-or `CAP_DAC_OVERRIDE`.
-An unknown executable path or working directory never matches a filter on it,
-even with `.*`. The path of a replaced or removed program ends in ` (deleted)`.
-
-Connection filters look for a socket that matches all the criteria. They search
-the network namespace of the process and that of `processAnalyzer` itself, from
-which systemd or a container engine can pass a socket on to a program in another
-namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
-sockets that are closed or only bound, so none of them can match a process. A
-UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
-as in `ss`. A socket without a peer, such as a listening one, has the remote
-address `*`. `--local-addr` and `--remote-addr` ignore case and also take a
-complete IPv6 address in its long form, such as `2001:DB8:0:0:0:0:0:1` for
-`2001:db8::1`. They look for a part of the address, so both forms also find
-`2001:db8::10`. For one address alone, use a regular expression such as
-`'^2001:db8::1$'`.
-
-A socket can match although the search finds no process: another user's process,
-one that another filter excludes, one outside the container, or the kernel can
-hold it. A note on standard error then says that a socket matches. It covers the
-network namespace of `processAnalyzer` and leaves out connections that no program
-holds, such as those in `TIME_WAIT` or `SYN_RECV`.
-
-For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON,
-whether or not it finds a process. A server that listens only inside a container
-with its own network does not count. The exit status is still 1 when no process
-was found, which ends a script that uses `set -e`:
-
-```bash
-# Does anybody listen on TCP port 5432 here? Prints true or false, or null if that is unknown.
-report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
-jq .socket_found <<< "$report"
-```
-
-With `--net-protocol`, give one protocol, a pair with the same type
-(`tcp,tcp6` or `udp,udp6`) or the same family (`tcp,udp` or `tcp6,udp6`),
-or all four for any TCP or UDP socket. Other combinations are rejected.
-A server listening on `[::]` uses TCP6 even if it accepts IPv4 clients.
-List TCP listeners on both families with one command.
+Connection filters look for one socket that matches all the criteria. List TCP
+listeners on both address families with one command. A server listening on `[::]`
+uses TCP6 even if it accepts IPv4 clients.
 
 ```bash
 ./processAnalyzer list --net-protocol tcp,tcp6 --net-state listen
@@ -546,6 +520,46 @@ clients, because the pattern matches their remote address `*`.
 ```bash
 ./processAnalyzer list --net-state established --remote-addr-regex '^(?!127\.|::1$|::ffff:127\.)'
 ```
+
+`--local-addr` and `--remote-addr` ignore case and also take a complete IPv6 address in
+its long form, such as `2001:DB8:0:0:0:0:0:1` for `2001:db8::1`. They look for a part of
+the address, so both forms also find `2001:db8::10`. For one address alone, use a regular
+expression such as `'^2001:db8::1$'`.
+
+The search covers the network namespace of the process and that of `processAnalyzer`
+itself, from which systemd or a container engine can pass a socket on to a program in
+another namespace. The kernel lists `TIME_WAIT` sockets without an owner and omits TCP
+sockets that are closed or only bound, so none of them can match a process. A
+UDP socket with a fixed peer is `ESTABLISHED`. Other UDP sockets are `UNCONN`,
+as in `ss`. A socket without a peer, such as a listening one, has the remote
+address `*`.
+
+A socket can match although the search finds no process: another user's process,
+one that another filter excludes, one outside the container, or the kernel can
+hold it. A note on standard error then says that a socket matches. It covers the
+network namespace of `processAnalyzer` and leaves out connections that no program
+holds, such as those in `TIME_WAIT` or `SYN_RECV`.
+
+For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON,
+whether or not it finds a process. A server that listens only inside a container
+with its own network does not count. The exit status is still 1 when no process
+was found, which ends a script that uses `set -e`:
+
+```bash
+# Does anybody listen on TCP port 5432 here? Prints true or false, or null if that is unknown.
+report=$(./processAnalyzer summary --local-port 5432 --net-state listen -o json) || [ $? -eq 1 ]
+jq .socket_found <<< "$report"
+```
+
+#### Processes You Cannot Inspect
+
+Filters for executable paths, working directories, open files, and connections
+skip processes you cannot inspect. These include other users' processes and
+some of your own, such as set-user-ID programs. In a container, root needs `CAP_SYS_PTRACE` for
+them. For open files and connections it can also need `CAP_DAC_READ_SEARCH`
+or `CAP_DAC_OVERRIDE`.
+An unknown executable path or working directory never matches a filter on it,
+even with `.*`. The path of a replaced or removed program ends in ` (deleted)`.
 
 ### Sorting Options
 
@@ -587,16 +601,15 @@ When sorting by `uid`, `user`, `swap`, `io-read`, or `io-write`, unknown values 
 
 ### Output Control
 
-Use these options with `list`, `name`, `user`, `show`, or `pid`. The `--brief`
-option applies only to `list`, `name`, and `user`. For `top`, `system`, and
-`summary`, omit `--output` for text or choose `json` or `ndjson`.
+Use these options with `list`, `name`, `user`, `show`, or `pid`. For these commands, JSON
+emits an array of objects, NDJSON one compact JSON object per line, and CSV a header row
+followed by one row per process. All three use the machine keys in
+[Column Reference](#column-reference) (snake_case with units where applicable). Numeric
+columns are JSON numbers. The `--brief` option applies only to `list`, `name`, and `user`.
+
+For `top`, `system`, and `summary`, omit `--output` for text or choose `json` or `ndjson`.
 With `--watch`, the only explicit format is `ndjson`.
 [`top`](#top-command) also accepts `--columns` and `--no-truncate-cmdline`.
-
-If you repeat `--output` or `-o`, every value must name a format in the table.
-Only the last format has to work with the command. For example,
-`summary -o table -o json` prints JSON. `summary -o text -o json` fails because
-`text` is an unknown format.
 
 | Option | Description |
 | :--- | :--- |
@@ -605,6 +618,16 @@ Only the last format has to work with the command. For example,
 | `--field <NAME>` | Print one column's raw value for each process without a header or quoting. Use it without `--output` or `--columns`. |
 | `--no-truncate-cmdline` | Show the entire recorded command line (up to 128 KiB) in the `cmdline` table column. Put this column last, because a long command line moves the columns after it. In trees, append it after each name. |
 | `--brief`, `-b` | Use the short set of default columns (`pid`, `user`, `name`, `state`, `rss`) for `list`; `name` and `user` use it already. |
+
+`--columns` and `--field` take column names. `--sort-by` accepts the
+[sort keys](#sort-field-reference). `--field` prints the machine-format value
+(`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole seconds for `elapsed-time`, seconds with
+two decimals for CPU times, and `N/A` when unknown).
+
+If you repeat `--output` or `-o`, every value must name a format in the table.
+Only the last format has to work with the command. For example,
+`summary -o table -o json` prints JSON. `summary -o text -o json` fails because
+`text` is an unknown format.
 
 Table, CSV, JSON, and NDJSON output without `--columns` uses default columns.
 `list` prints the short set, `vm`, `threads`, and `cmdline`, or only the short
@@ -637,26 +660,17 @@ report the error on standard error and exit with status 1 for a missing PID.
 Empty listings print only the header in CSV and nothing with
 `--field`. Table, vertical, and tree listings report that no processes matched.
 Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status 1
-when nothing matches. They add a note on standard error if:
+when nothing matches. A note on standard error names a likely reason:
 
-- the text of a filter was one of the program's own options, or looks like a pattern,
-  such as `nginx*` or `^ssh`;
-- no address can hold the text of an address filter, such as a host name or an
-  address with a port;
-- an account name was not found;
-- the searched name was longer than 15 bytes;
-- no process can have a connection in the wanted state, such as `LISTEN` for UDP or
-  `TIME_WAIT`;
-- only an IPv6 socket matches a search for `tcp` or `udp`;
-- a socket matches but the process that holds it was not found;
-- a filter for executable paths, working directories, open files, or connections had
-  to skip processes that only root can inspect.
+- a filter text that looks like a pattern or like an option;
+- an address that no socket can have, or a state that no process can have a connection in;
+- an unknown account, or a name longer than 15 bytes;
+- a search for `tcp` or `udp` that only an IPv6 socket matches;
+- a socket that matches although the process that holds it was not found;
+- processes that only root can inspect.
 
-The IPv6 note suggests `--net-protocol TCP,TCP6` or `--net-protocol UDP,UDP6`
-for both families.
-With `top --watch` or `summary --watch`, notes still go to standard error.
-Each note appears once when text is redirected or you use NDJSON. On a text
-terminal, it appears below every frame where it applies.
+With `top --watch` or `summary --watch`, each note appears once when text is redirected
+or you use NDJSON. On a text terminal, it appears below every frame where it applies.
 The same rule applies to the note about unreadable I/O counters in `top --io`.
 
 Unknown UIDs, usernames, swap sizes, UTC start times, elapsed times, executable paths,
@@ -665,19 +679,9 @@ reports, CSV, and `--field` output, and as `null` in JSON and NDJSON. An empty
 command line stays an empty string (`""` in JSON, NDJSON, and single-column
 CSV), because kernel threads and ended processes have none.
 
-For `list`, `name`, `user`, `show`, and `pid`, JSON emits an array of objects,
-NDJSON emits one compact JSON object per line, and CSV emits a header row
-followed by one row per process. All three use the machine keys in
-[Column Reference](#column-reference) (snake_case with units
-where applicable). Numeric columns are JSON numbers. `--columns` and `--field`
-take column names. `--sort-by` accepts the [sort keys](#sort-field-reference).
-`--field` prints the machine-format value (`YYYY-MM-DDTHH:MM:SSZ` for `start-time`, whole
-seconds for `elapsed-time`, seconds with two decimals for CPU times, and `N/A`
-when unknown).
-
-Tables and the text frames of `--watch` add up the terminal columns of all characters
-as the C library gives them (`wcwidth`): `é` takes one, `网` two and `सीता` four.
-Your terminal may show some characters, especially emoji, with a different width.
+Tables and the text frames of `--watch` are aligned by the widths that the C library gives
+(`wcwidth`), such as two columns for `网`. Your terminal may show some characters,
+especially emoji, with a different width.
 
 Text reports are UTF-8 in every locale. Table, vertical, and tree output, and the
 text reports of `show`, `top`, `system`, and `summary`, print control characters
@@ -811,15 +815,6 @@ Both omit unreadable sections (the three CPU usage keys together) and show a
 readable empty list as `[]`. If all sections fail, neither writes a report.
 CPU percentages and all rates use the sample length set by `--sample MS` (default 200 ms).
 
-Specifically, `system_info` is omitted if `/proc/uptime` or `/proc/version`
-fails; `load_average` if `/proc/loadavg` fails; `cpu_usage_percent` /
-`cpu_iowait_percent` / `cpu_steal_percent`, `per_cpu`, `cpu_ticks`,
-`system_activity`, and `system_activity_rates` if their `/proc/stat` reads
-fail; `memory_kb` if `/proc/meminfo` fails or has zero `MemTotal`; `disk_usage`
-if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
-`/proc/net/dev` fails; and `disk_io_stats` and `disk_io_rates` if
-`/proc/diskstats` fails.
-
 | Key | Type and unit | Meaning |
 | :--- | :--- | :--- |
 | `report_time` | string (ISO 8601 UTC) | Start of the report. |
@@ -896,16 +891,27 @@ if `/proc/mounts` fails; `network_interfaces` and `network_interface_rates` if
 | `system_activity_rates.interrupts_per_sec` | number (1/s) | Interrupts per second over the sample. |
 | `system_activity_rates.forks_per_sec` | number (1/s) | Processes and threads created per second over the sample. |
 
+These keys are left out when a file below `/proc` cannot be read:
+
+| File | Keys |
+| :--- | :--- |
+| `uptime` or `version` | `system_info` |
+| `loadavg` | `load_average` |
+| `stat` | `cpu_usage_percent`, `cpu_iowait_percent`, `cpu_steal_percent`, `per_cpu`, `cpu_ticks`, `system_activity`, `system_activity_rates` |
+| `meminfo`, also with zero `MemTotal` | `memory_kb` |
+| `mounts` | `disk_usage` |
+| `net/dev` | `network_interfaces`, `network_interface_rates` |
+| `diskstats` | `disk_io_stats`, `disk_io_rates` |
+
 ### Inspection Options
 
-Use these options with the default detailed report from `show` or `pid`, which
-is also `--output vertical`, to include additional sections. Some sections may
-require `sudo` (see [Safety](#safety)). If a section cannot be read, the process
-record is gone, or the PID now belongs to another process, the command skips
-that section and reports the error on standard error. It prints the other
-sections and exits with status 3.
-Inspection options conflict with `--columns`, `--field`, and explicit table,
-CSV, JSON, NDJSON, or tree output.
+These options add sections to the default detailed report of `show` or `pid`, which is
+also `--output vertical`. They conflict with `--columns`, `--field`, and every other
+output format. Some sections may require `sudo` (see [Safety](#safety)).
+
+If a section cannot be read, the process record is gone, or the PID now belongs to
+another process, the command skips that section and reports the error on standard error.
+It prints the other sections and exits with status 3.
 
 | Option | Description |
 | :--- | :--- |

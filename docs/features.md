@@ -16,26 +16,21 @@
 
 `list`, `name`, `user`, `top`, and `summary` accept these [process filters](usage.md#filtering-options).
 `name` refuses `--name` and `user` refuses `--user`, because the argument of the command is that filter.
-Use `--pid 241,270` to select several processes in one report. Separate positive PIDs with commas and no spaces.
-Use `--subtree 241` for a process and all its descendants. A watch finds new children on each report.
-Use `--state R,D` for the states that contribute to the load average or `-s T,t` for both kinds of stop. The state is that of the main thread.
-Use `--net-protocol tcp,tcp6` for TCP on both address families or `--net-protocol tcp,udp` for both IPv4 protocols.
 
 | Match | Options |
 | :--- | :--- |
-| Process, parent, owner, or state | `--pid`, `--subtree`, `--ppid`, `--user`, `--uid`, `--state` |
+| Process, parent, owner, or state | `--pid` and `--state` (one or several), `--subtree` (with all descendants), `--ppid`, `--user`, `--uid` |
 | Substring | `--name` (ignores ASCII case), `--cmdline`, `--exec-path`, `--cwd`, `--open-file` |
 | Regular expression | `--name-regex`, `--cmdline-regex`, `--exec-path-regex`, `--cwd-regex`, `--open-file-regex` |
 | Resident or virtual memory in KB | `--min-rss`, `--max-rss`, `--min-vm`, `--max-vm` |
 | Thread count or kernel priority | `--min-threads`, `--max-threads`, `--min-priority`, `--max-priority` |
 | Socket, including one in another network namespace | `--local-port`, `--remote-port`, `--local-addr`, `--local-addr-regex`, `--remote-addr`, `--remote-addr-regex`, `--net-protocol`, `--net-state` |
 
-Use `list --open-file '(deleted)'` to find processes that still hold deleted files open. `show <pid> --open-files` gives the size of each regular file.
-For a busy mount, check `list --open-file /mnt/backup`, `list --cwd /mnt/backup`, and `list --exec-path /mnt/backup` separately.
+`list --open-file '(deleted)'` finds processes that still hold deleted files open. See [Open Files and Mounts](usage.md#open-files-and-mounts) for the size of these files and for what keeps a mount busy.
 
 `list`, `name`, and `user` also support the following options.
 
-- Choose a [sort key](usage.md#sort-field-reference) with `--sort-by` and set `--sort-order` to `asc` or `desc`. The keys are `pid`, `ppid`, `uid`, `user`, `name`, `state`, `rss`, `vm`, `swap`, `threads`, `start-time`, `cmdline`, `exec-path`, `cwd`, `cpu-time`, `cpu-user-time`, `cpu-kernel-time`, `io-read`, `io-write`, and `priority`.
+- Choose a [sort key](usage.md#sort-field-reference) with `--sort-by`, such as `rss` or `cpu-time`, and set `--sort-order` to `asc` or `desc`.
 - Keep the first `N` matches after sorting with `--count N`. By default, listings show all matches.
 
 ## Output
