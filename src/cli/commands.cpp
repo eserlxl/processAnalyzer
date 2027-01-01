@@ -320,9 +320,12 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
     paths.executablePathRegex = std::exchange(remaining.executablePathRegex, {});
     paths.currentWorkingDirectoryContains = std::exchange(remaining.currentWorkingDirectoryContains, {});
     paths.currentWorkingDirectoryRegex = std::exchange(remaining.currentWorkingDirectoryRegex, {});
+    const auto hasUnknownPath = [&](const ProcessInfo& process) {
+        return (executable && process.executablePath.empty()) || (cwd && process.currentWorkingDirectory.empty());
+    };
     remaining.customPredicate = [&, search = std::move(remaining.customPredicate)](const ProcessInfo& process) {
-        const bool unknown = (executable && process.executablePath.empty()) || (cwd && process.currentWorkingDirectory.empty());
-        return (unknown || (descriptors && Internal::passesStaticFilters(paths, process))) && (!search || (*search)(process));
+        return (hasUnknownPath(process) || (descriptors && Internal::passesStaticFilters(paths, process))) &&
+            (!search || (*search)(process));
     };
     for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
@@ -331,7 +334,7 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
             return ::readlink((folder / link).c_str(), &firstLetter, 1) < 0 && errno == EACCES;
         };
         bool skipped = (executable && locked("exe")) || (cwd && locked("cwd"));
-        if (!skipped && descriptors && Internal::passesStaticFilters(paths, process)) {
+        if (!skipped && !hasUnknownPath(process)) { // The paths match, and only the descriptors are left.
             // Access to the directory and to the links inside it can differ.
             const auto access = Internal::ProcessDirectory::open(analyzer.getProcPath(), process.pid)
                 .and_then([&](const auto& directory) {
