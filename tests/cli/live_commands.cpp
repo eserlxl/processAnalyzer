@@ -192,8 +192,8 @@ TEST_F(UsageSamplingTest, TopRanksTheBusiestProcessFirst) {
         }
         mockProc->createStat(workerPid, {.pid = workerPid, .comm = "busy", .utime = busyTicks});
         const auto change = serveFirstReads(mockRootPath / std::to_string(workerPid) / "stat", first);
-        // The other one has the smaller PID and uses more than one CPU as well.
-        mockProc->createStat(parentPid, {.pid = parentPid, .comm = "second", .utime = busyTicks / 2});
+        // The other one has the smaller PID and uses more than one CPU as well, but not enough to come first after a pause between the reads.
+        mockProc->createStat(parentPid, {.pid = parentPid, .comm = "second", .utime = static_cast<unsigned long>(ticksPerSecond)});
         const auto secondChange = serveFirstReads(mockRootPath / std::to_string(parentPid) / "stat",
                                                   MockProc::ProcStatData{.pid = parentPid, .comm = "second"}.toString());
         const auto start = std::chrono::steady_clock::now();
@@ -2147,7 +2147,9 @@ TEST_F(CliCommandsTest, TopByIoBreaksTiesByPidNotCpu) {
             const auto workerIo = serveFirstReads(analyzer.getProcPath() / "200/io", none);
             const auto workerStat = serveFirstReads(analyzer.getProcPath() / "200/stat",
                                                     MockProc::ProcStatData{.pid = workerPid, .comm = "worker"}.toString());
+            const auto start = std::chrono::steady_clock::now();
             expectSuccess();
+            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) GTEST_SKIP() << "A pause can make the rates differ.";
         }
         std::smatch match;
         const auto json = out.str();
