@@ -313,13 +313,17 @@ std::optional<bool> explainNoMatch(const ParsedArguments& args, const ProcessFil
     remaining.networkConnectionFilter.reset();
     remaining.openFileContains.reset();
     remaining.openFileRegex.reset();
-    // The paths can be unreadable, so the search leaves them out and the loop checks them. The other filters have already
-    // matched there, and a pattern needs long to search a long command line again.
+    // The paths can be unreadable, so the search takes a process without one and the loop looks for the reason. A pattern
+    // needs long to search a long command line, so a path that is known and does not match comes first.
     ProcessFilter paths;
     paths.executablePathContains = std::exchange(remaining.executablePathContains, {});
     paths.executablePathRegex = std::exchange(remaining.executablePathRegex, {});
     paths.currentWorkingDirectoryContains = std::exchange(remaining.currentWorkingDirectoryContains, {});
     paths.currentWorkingDirectoryRegex = std::exchange(remaining.currentWorkingDirectoryRegex, {});
+    remaining.customPredicate = [&, search = std::move(remaining.customPredicate)](const ProcessInfo& process) {
+        const bool unknown = (executable && process.executablePath.empty()) || (cwd && process.currentWorkingDirectory.empty());
+        return (unknown || (descriptors && Internal::passesStaticFilters(paths, process))) && (!search || (*search)(process));
+    };
     for (const auto& process : analyzer.streamQueryProcesses(std::move(remaining))) {
         const auto folder = analyzer.getProcPath() / std::to_string(process.pid);
         const auto locked = [&](const char* link) {

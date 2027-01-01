@@ -14,6 +14,7 @@
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <cstdlib>
@@ -1078,6 +1079,9 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
     }
     args.executablePathFilter = "/bin/worker";
     EXPECT_TRUE(note().contains("CAP_DAC_READ_SEARCH")) << err.str();
+    args.name = "parent";
+    EXPECT_EQ(note(), "");
+    args.name.reset();
     args.executablePathFilter = "/no such program";
     EXPECT_EQ(note(), "");
     args.networkLocalPort.reset();
@@ -1099,6 +1103,22 @@ TEST_F(CliCommandsTest, EmptyListingNamesTheLikelyReason) {
             EXPECT_EQ(note(), "");
             (args.*path).reset();
         }
+    }
+}
+
+TEST_F(CliCommandsTest, EmptySearchTriesNoPatternOnAnotherProgram) {
+    mockProc.createCmdline(workerPid, {"java", std::string(40000, 'x')}); // The pattern takes many seconds for this text.
+    mockProc.createSymlinkAt("200/exe", "/bin/worker");
+    mockProc.createSymlinkAt("200/cwd", "/srv/work");
+    for (auto words : std::to_array<std::vector<std::string>>({
+             {"--exec-path", "/nowhere"}, {"--exec-path-regex", "/nowhere", "--local-port", "1"},
+             {"--cwd", "/nowhere"}, {"--cwd-regex", "/nowhere", "--open-file", "/data"}})) {
+        words.insert(words.begin(), {"list", "--cmdline-regex", "java.*(?!.*debug)"});
+        const auto parsed = parseCommand(words);
+        ASSERT_TRUE(parsed);
+        const auto start = std::chrono::steady_clock::now();
+        EXPECT_EQ(runCommand(*parsed, analyzer), ExitStatus::noMatch);
+        ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5)) << words[3];
     }
 }
 
