@@ -82,6 +82,9 @@ have a private PID namespace or share one with other containers or the host.
 sections, for example for open files, sockets, threads, or children. Some of them
 require `sudo` (see [Safety](#safety)).
 
+In these examples, `$$` is the PID of your shell. If `/proc` shows another PID
+namespace, take the PID from `list` instead.
+
 ```bash
 # Inspect the current shell, including its children and open files
 ./processAnalyzer show --pid "$$" --children --open-files
@@ -89,9 +92,6 @@ require `sudo` (see [Safety](#safety)).
 # Trace the current shell back through its parents
 ./processAnalyzer show "$$" --ancestors
 ```
-
-The `$$` examples assume that `/proc` uses the PID namespace of the shell. If it shows
-another namespace, take the PID from `list`.
 
 The vertical output includes PID, PPID, UID, user, name, state, nice value, RSS memory (KB), virtual memory (KB), swap memory (KB), thread count, start time (UTC), elapsed time, executable path, working directory, CPU user time (s), CPU kernel time (s), I/O read bytes, I/O write bytes, and the recorded command line (up to 128 KiB).
 
@@ -143,18 +143,18 @@ See [`system` JSON](#system-json) for every key.
 
 ### `top` Command
 
-`top` lists up to 15 processes that use the most CPU, with their PID, live CPU%, and name.
+`top` lists the PID, CPU%, and name of up to 15 processes, ranked like `top(1)` by their
+share of one CPU, here over a sample of 500 ms.
 
 ```bash
 ./processAnalyzer top
 ```
 
-Like `top(1)`, it ranks processes by their share of one CPU, here over a sample of
-500 ms. 100% means one CPU was busy the whole time, and a process with four busy
-threads shows 400%. There is no upper limit. `ps` uses the same scale, but shows the
-average since the start of the process. By contrast, `system` reports the whole
-machine from 0 to 100% and each CPU from 0 to 100%; on a four-CPU machine, 400% in
-`top` matches 100% total in `system`.
+100% means one CPU was busy the whole time, and a process with four busy threads shows
+400%. There is no upper limit. `ps` uses the same scale, but shows the average since the
+start of the process. By contrast, `system` reports the whole machine from 0 to 100% and
+each CPU from 0 to 100%; on a four-CPU machine, 400% in `top` matches 100% total in
+`system`.
 
 For CPU and I/O rankings, `top` applies filters first, waits between two scans,
 and measures the time between reads for each process. The columns show each
@@ -660,10 +660,11 @@ report the error on standard error and exit with status 1 for a missing PID.
 Empty listings print only the header in CSV and nothing with
 `--field`. Table, vertical, and tree listings report that no processes matched.
 Without `--watch`, `list`, `name`, `user`, `top`, and `summary` exit with status 1
-when nothing matches. A note on standard error names a likely reason:
+when nothing matches. If one of these is a likely reason, a note on standard error names it:
 
-- a filter text that looks like a pattern or like an option;
-- an address that no socket can have, or a state that no process can have a connection in;
+- a filter text that looks like a pattern, or an option that was taken as the text;
+- a host name, a network, or a port in the text of an address filter;
+- a connection state that no process can have;
 - an unknown account, or a name longer than 15 bytes;
 - a search for `tcp` or `udp` that only an IPv6 socket matches;
 - a socket that matches although the process that holds it was not found;
