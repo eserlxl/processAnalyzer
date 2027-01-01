@@ -7,73 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Scripts written for 1.0.0 need no change if they follow [Compatibility](compatibility.md): JSON reports have new keys, and some text reports look different. A program that uses the library has to be built again together with it. Faults of 1.0.0 that could give a wrong answer without an error stand first under Fixed.
+
 ### Added
 
+- `--subtree PID` selects a process and all its descendants in `list`, `name`, `user`, `top`, and `summary`. In the same commands, `--pid 241,270` takes several processes and `--state R,D` several states.
 - `--count N` for `list`, `name`, and `user` keeps the first N matches after sorting, in every output format and with `--field`.
-- The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot and the same PID and time namespaces.
-- `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
-- `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`.
-- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line: one for each process of a `top` ranking, one for a whole report of `system` or `summary`. With `--watch`, they write report after report, so that a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
+- `summary --watch [SECONDS]` repeats the counts and totals, and `--iterations N` ends any `--watch` after N reports.
+- `--output ndjson` for `top`, `system`, and `summary` writes one JSON object per line: one for each process of a `top` ranking, one for a whole report of `system` or `summary`. With `--watch`, a script can record them over time. Each object has the time of its report as `report_time`, and so do the JSON reports of `system` and `summary`.
 - `top --io` also shows the CPU share of the same sample, as `cpu_percent` in JSON and NDJSON. A `--watch` frame leaves it out when the window has no room for it beside the names or the chosen columns.
-- `summary --watch [SECONDS]` repeats the counts and totals as text or NDJSON.
-- `--iterations N` ends `--watch` after N reports.
-- `--local-addr` and `--local-addr-regex` filter by the local address of a connection. In the C++ library these are `localAddressContains` and `localAddressRegex`.
-- `--pid` takes several process IDs in `list`, `name`, `user`, `top`, and `summary`, as in `--pid 241,270`.
+- `--sample MS` sets the length of the sample for `top` (default 500 ms) and `system` (default 200 ms).
+- `--cwd` and `--cwd-regex` filter by working directory, `--open-file` and `--open-file-regex` by the target of an open file descriptor. `list --open-file '(deleted)'` finds processes that hold deleted files open.
+- `show PID --open-files` shows the size of each regular file, also of a deleted one that still fills the disk.
 - `show PID --ancestors` shows the parent of a process, the parent of that one, and so on.
-- `list`, `name`, and `user` accept `--columns` with `--output tree` and show the columns before the indented names.
-- `--state` accepts several states, as in `--state R,D` or `-s T,t`.
-- `--net-protocol` accepts pairs by socket type or address family, as in `--net-protocol tcp,tcp6`, or all four protocols.
-- `--cwd` and `--cwd-regex` filter by working directory. In the C++ library these are `currentWorkingDirectoryContains` and `currentWorkingDirectoryRegex`.
-- `--open-file` and `--open-file-regex` filter by the target of an open file descriptor. In the C++ library these are `openFileContains` and `openFileRegex`.
-- `--subtree PID` selects a process and all its descendants in `list`, `name`, `user`, `top`, and `summary`.
-- `show PID --open-files` shows the size of each regular file, also of a deleted one that still fills the disk. In the C++ library this is `sizeBytes` in `OpenFileDescriptorInfo`.
+- `top` and `summary` accept the connection filters, such as `--local-port` and `--net-state`. `--local-addr` and `--local-addr-regex` filter by the local address. `--net-protocol` accepts pairs by socket type or address family, as in `tcp,tcp6`, or all four protocols.
 - When a search with a connection filter finds no process, a note says if a socket in the network namespace of `processAnalyzer` matches. A port in use by another user's process no longer looks free. For scripts, `summary` gives this answer as `socket_found` in JSON and NDJSON.
-- The column and sort key `swap` give the private memory of a process that is in swap, as `swap_kb` in the machine formats. The vertical report shows it as `Swap Memory`. In the C++ library these are `swapKB` with `swapKnown` in `ProcessInfo`, and `ProcessSortField::swap`.
+- The column and sort key `swap` give the private memory of a process that is in swap, as `swap_kb` in the machine formats and `Swap Memory` in the vertical report.
+- The column `start-ticks` gives the clock ticks from boot to the start of a process. Unlike `start-time`, it does not move when the clock is set. Together with the PID it identifies a process across reports from one boot and the same namespaces.
+- `list`, `name`, and `user` accept `--columns` with `--output tree` and show the columns before the indented names.
+- The C++ library has the new filters as `currentWorkingDirectoryContains`, `currentWorkingDirectoryRegex`, `openFileContains`, and `openFileRegex` in `ProcessFilter`, and as `localAddressContains` and `localAddressRegex` in its `NetworkFilterCriteria`. `ProcessInfo` has `swapKB` with `swapKnown`, `ProcessSortField` has `swap`, and `OpenFileDescriptorInfo` has `sizeBytes`.
 
 ### Changed
 
-- `summary`, `top`, and `system` follow the rule that the last `--output` counts, so `summary -o table -o json` prints JSON. An unknown format is still an error.
-- Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
 - On a terminal, `top --watch` shows as many of the first processes as fit in the window, and the `cmdline` column adapts to its width. With `--no-truncate-cmdline`, or when the output goes to a file or a pipe, the table stays complete.
-- The rows of a process table end at their last text. Before, spaces filled the last column, so in a window of 100 to 134 columns an empty line followed every short row of `list`.
-- On a terminal, `--watch` sends the codes that clear the screen together with the new report, and the messages of `system --watch` follow below it. Before, the screen was empty for a moment, which made it flicker, for example over SSH.
-- When a filter chose the processes, the heading of a text report of `top` or `summary` says `filtered`, so a frame of `--watch` or a saved report does not pass for the whole machine.
-- The disk table of `system` shows every size below 1 GiB in MiB. Before, any free space from 52 to 153 MiB appeared as `0.1 GiB`, for example on `/boot/efi`.
-- For a frame that shows processes, `top` reads the list of processes, the boot time, and each account name only once. Only `--subtree` needs a second look at the list. `top --mem --output json` needs less memory for large results.
-- Reading a saved process tree needs less memory when it holds command lines of more than 128 KiB.
-- `show PID --descendants` and `getAllDescendantProcesses()` read the full records of the descendants only. This saves time and memory on machines with many processes. A child that started before its parent no longer counts, because it belongs to a former process with that PID.
-- The connection filters read only the socket tables that can hold a match. As soon as they know that no socket matches, they stop going through the open files of processes. This saves time on machines with many sockets.
+- On a terminal, `--watch` clears the screen together with the new report, so it flickers less, for example over SSH. The messages of `system --watch` follow below the report.
+- When a filter chose the processes, the heading of a text report of `top` or `summary` says `filtered`.
+- The rows of a process table end at their last text. The spaces behind it made an empty line after every short row of `list` in a window of 100 to 134 columns.
+- Tables and the frames of `system --watch` measure text in terminal columns, so they stay aligned with wide characters such as `网`.
+- The disk table of `system` shows every size below 1 GiB in MiB. Before, 80 MiB appeared as `0.1 GiB`.
+- `summary`, `top`, and `system` follow the rule that the last `--output` counts, so `summary -o table -o json` prints JSON. An unknown format is still an error.
+- The message for an unknown command names the commands, and the hint after an unknown option only options that fit. `--sort-by -rss`, `--watch .5`, `--perf .5`, and a name or user that begins with a dash get a message with the right form.
+- When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
+- `top` reads the list of processes, the boot time, and each account name once for a frame that shows processes. Only `--subtree` needs a second look at the list.
+- `show PID --descendants` and `getAllDescendantProcesses()` read the full records of the descendants only. This saves time and memory unless nearly all processes are among them.
+- The connection filters read only the socket tables that can hold a match, and stop going through the open files of processes when no socket matches.
 - When a search with `--exec-path` and `--cmdline-regex` finds nothing, the program no longer tries the pattern on processes whose path rules them out. With long command lines, this could take seconds.
+- `top --mem --output json` needs less memory for large results, and so does reading a saved process tree with command lines of more than 128 KiB.
 
 ### Fixed
 
-- `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does that reads the file. An image that appends its own name no longer shows the one of its base.
-- `system` keeps its tables aligned when a counter of a network interface or a disk has more than 14 digits, the name of a disk has more than 14 characters, or a file system has 10,000 GiB or more.
-- The message for an unknown command names the commands.
-- The hint after an unknown option names only options that the command accepts, and no filter that the command line already has.
-- For a name or a user that begins with a dash, the message suggests `list --brief` with `--name TEXT` or `--user TEXT`, which prints the same five columns as `name` and `user`.
-- `--sort-by -rss`, as `ps` writes it, gets a message that names `--sort-by rss --sort-order desc`.
-- After a value such as `.5`, `--watch` and `--perf` say which numbers they accept.
-- When a search such as `name 'nginx|sshd'`, `list --remote-addr example.org`, or `list --remote-addr 10.0.0.5:443` finds nothing, a note says what the filter compares and names the options for a regular expression and for a port.
-- `--remote-addr` ignores case and takes a complete IPv6 address in its long form, such as `2001:DB8:0:0:0:0:0:1` for `2001:db8::1`. Before, it looked for the text as given and found neither the capitals that some routers print nor the long form that Java prints.
-- A search for a connection state that no process can have, such as `--net-protocol udp --net-state listen` or `--net-state time_wait`, says so. Before, a note asked for root, which does not help.
-- `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8, and a test failed.
-- `list --output tree` and `show PID --descendants` also print a very long chain of processes in which each one started the next, as a script leaves that starts itself again and again. A chain of some 50,000 processes ended them with a segmentation fault.
-- `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case the answer was `File or directory not found`, and `show` ended with status 3 instead of 1.
-- When `top --io` cannot read the counters of another user's process, its note names both capabilities that this takes. `CAP_SYS_PTRACE` alone is not enough.
+- When memory runs out, `system --output json` and `top --mem --output json` end with exit status 3. Before, they could print a part of the report and end with status 0.
+- When memory runs out, a program that uses the library gets `std::bad_alloc` or an error. Before, `getProcessMemoryMaps()`, `getNetworkConnections()`, and others could return a part of a list as if it were complete, and listing processes, threads, or open files could end the program with `std::terminate()`.
 - A search with a connection filter reports an error when it runs out of file descriptors or memory while it looks for the sockets of a process, and so does `queryProcesses()`. It left that process out before.
-- When memory runs out while the library lists processes, threads, or open files, a program that uses it gets `std::bad_alloc` or an error. Before, this could end the program with `std::terminate()`. When a signal interrupts the opening of a folder, the library tries again instead of reporting an error.
-- When memory runs out, the library no longer returns a part of a list as if it were complete, for example from `getProcessMemoryMaps()` or `getNetworkConnections()`, and `system --output json` no longer prints a cut JSON object with exit status 0. A program that uses the library gets `std::bad_alloc`, and the command ends with status 3.
-- When its output goes to a file or a pipe, `top --watch` also prints a note that begins to apply in a later frame, such as the one about skipped processes.
-- `top --watch` and `summary --watch` look up the account of `--user` for every report, so they follow one that is created or gets another number in the meantime.
-- `system --watch` keeps the frame in the window when an error message takes more than one row, and shows device names beside mount points with letters such as `é`.
+- `show PID --descendants` and `getAllDescendantProcesses()` leave out a child that started before its parent, because it belongs to a former process with that PID.
+- `show` and `getProcessDetails()` also treat a process as gone that ends just after they have opened its folder in `/proc`. In that rare case `show` ended with exit status 3 instead of 1.
+- `--remote-addr` ignores case and takes a complete IPv6 address in its long form, so `2001:DB8:0:0:0:0:0:1` finds `2001:db8::1`.
+- JSON and NDJSON write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and `splitlines()` in Python splits an NDJSON record at some of them. Text reports escape U+2028 and U+2029 as well.
+- With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
+- `list --output tree` and `show PID --descendants` also print a very long chain of processes in which each one started the next. A chain of some 50,000 processes ended them with a segmentation fault.
+- `show PID --affinity` and `affinity` leave out CPUs that are switched off or missing, as `taskset` does. On a virtual machine with 2 CPUs and room for 8, they named all 8.
+- A search for a connection state that no process can have, such as `--net-state time_wait`, says so instead of asking for root. `top --io` names both capabilities that the counters of another user's process take. `CAP_SYS_PTRACE` alone is not enough.
+- In a short window, such as half of a split terminal, `system --watch` shows the first sections with their values. Before, many or even all headings stood there without one. In a narrow window, the number of hidden lines stays visible behind a long heading. The frame stays in the window when an error message takes more than one row, and device names stand beside mount points with letters such as `é`.
+- `top --watch` looks up the account of `--user` for every report, so it follows one that is created or gets another number in the meantime. When its output goes to a file or a pipe, it also prints a note that begins to apply in a later frame.
+- `system` keeps its tables aligned with counters of more than 14 digits, disk names of more than 14 characters, and file systems of 10,000 GiB or more.
+- `system` and `getSystemInfo()` take the last `NAME` when `os-release` holds several, as a shell does. An image that appends its own name no longer shows the one of its base.
 - On older kernels, such as Linux 7.0, `show PID --env` and `getProcessEnvironment()` report an empty environment for a zombie instead of denied access.
 - A program that is compiled with `-Wextra` can name single filters, as in `ProcessFilter{.nameContains = "bash"}`, without a warning for every other member.
 - On 32-bit systems with glibc 2.34 or newer, `formatTimestamp()` accepts times before December 1901 and after January 2038.
-- JSON and NDJSON also write the control characters U+007F to U+009F and the line ends U+2028 and U+2029 as escapes. Some terminals obey such control characters, and functions such as `splitlines()` in Python split an NDJSON record at U+0085, U+2028, and U+2029. Text reports escape U+2028 and U+2029 as well.
-- In a narrow window, `system --watch` shortens a long heading and keeps the number of hidden lines behind it.
-- In a short window, such as half of a split terminal, `system --watch` shows the first sections with values. Before, many or even all headings had no value there.
-- With GCC 16, a build with `-O1` or `-O2`, such as one with `-DCMAKE_BUILD_TYPE=RelWithDebInfo`, no longer stops at a warning.
+- When a signal interrupts the opening of a folder, the library tries again instead of reporting an error.
 
 ## [1.0.0] - 2026-12-29
 
